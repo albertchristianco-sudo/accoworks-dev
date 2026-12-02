@@ -18,6 +18,7 @@
   var presenting = document.documentElement.getAttribute('data-deck-mode') === 'present';
   var API = '/api/rotary-talk';
   var POLL_MS = 1500;
+  var RELEASED_POLL_MS = 60000; // everything is open; only watch for a later "lock"
   // Number of slides the viewer may see (1-based count). Audience starts locked to slide 1.
   var cap = presenting ? total : 1;
 
@@ -310,13 +311,24 @@
         applyState({ slide: d.slide, mode: d.mode === 'released' ? 'released' : 'follow' });
       })
       .catch(function () {})
-      .then(function () { clearTimeout(timer); polling = false; });
+      .then(function () { clearTimeout(timer); polling = false; schedulePoll(); });
+  }
+
+  // Fast poll while following the presenter, slow once all slides are released. The next
+  // poll is scheduled when the last one finishes, so a "lock" switches back to fast at once.
+  var pollTimer = 0;
+  function schedulePoll() {
+    if (presenting) return;
+    clearTimeout(pollTimer);
+    pollTimer = setTimeout(function () {
+      if (polling || document.hidden) schedulePoll(); // poll() would skip; keep the loop alive
+      else poll();
+    }, lastMode === 'released' ? RELEASED_POLL_MS : POLL_MS);
   }
 
   if (!presenting) {
     if (follow) follow.hidden = false;
     poll();
-    setInterval(poll, POLL_MS);
     document.addEventListener('visibilitychange', function () { if (!document.hidden) poll(); });
     window.addEventListener('focus', poll);
   }

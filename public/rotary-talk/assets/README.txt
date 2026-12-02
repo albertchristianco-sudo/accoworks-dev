@@ -40,3 +40,7 @@ PRESENTER SYNC
 Audience phones can only see slides up to the presenter's current slide.
 The presenter page is /rotary-talk/present/ and needs the presenter key, which is not in this repo.
 The slide cap is served by functions/api/rotary-talk.js.
+Phones check the slide position every 1.5 seconds while following, and about once a minute
+after "Release all slides". The position is cached briefly at the edge, so most phones
+follow within a few seconds, but a phone reaching a different Cloudflare location can lag
+by up to about 60 seconds. If that matters, wait a moment on key slides.

@@ -35,11 +35,11 @@ async function getState(e) {
   return { res, body: await res.json() };
 }
 
-test('GET defaults to slide 1 when KV is empty, no-store, open CORS', async () => {
+test('GET defaults to slide 1 when KV is empty, short public cache, open CORS', async () => {
   const { res, body } = await getState(env());
   assert.equal(res.status, 200);
   assert.deepEqual(body, { slide: 1, mode: 'follow' });
-  assert.equal(res.headers.get('cache-control'), 'no-store');
+  assert.equal(res.headers.get('cache-control'), 'public, max-age=2');
   assert.equal(res.headers.get('access-control-allow-origin'), '*');
   assert.equal(res.headers.get('access-control-allow-credentials'), null);
 });
@@ -114,10 +114,39 @@ test('missing env secret is 503 even with a key', async () => {
   assert.deepEqual((await getState(e)).body, { slide: 1, mode: 'follow' });
 });
 
-test('per-IP limiter returns 429; limiter KV errors fail open but never skip the key check', async () => {
+const rlKey = (ip = '203.0.113.7') => `rotary-talk:rl:${ip}:${Math.floor(Date.now() / 1000 / 600)}`;
+
+test('limiter counts only failed auth: wrong keys hit 429, the presenter is never limited', async () => {
   const e = env();
-  e.REACTIONS.map.set('rotary-talk:ip:203.0.113.7', '300');
-  assert.equal((await onRequestPost({ request: post({ slide: 3 }, bearer()), env: e })).status, 429);
+  for (let i = 0; i < 60; i++) {
+    assert.equal((await onRequestPost({ request: post({ slide: 3 }, bearer('nope')), env: e })).status, 401, `attempt ${i}`);
+  }
+  assert.equal(e.REACTIONS.map.get(rlKey()), '60');
+  assert.equal((await onRequestPost({ request: post({ slide: 3 }, bearer('nope')), env: e })).status, 429);
+  assert.equal((await onRequestPost({ request: post({ slide: 3 }), env: e })).status, 429);
+  // The presenter on the same IP (venue wifi) still gets through, and is not counted.
+  assert.equal((await onRequestPost({ request: post({ slide: 4 }, bearer()), env: e })).status, 200);
+  assert.equal(e.REACTIONS.map.get(rlKey()), '60');
+
+  const e2 = env();
+  for (let i = 0; i < 100; i++) {
+    assert.equal((await onRequestPost({ request: post({ slide: (i % 25) + 1 }, bearer()), env: e2 })).status, 200);
+  }
+  assert.equal([...e2.REACTIONS.map.keys()].filter((k) => k.startsWith('rotary-talk:rl:')).length, 0);
+});
+
+test('limiter uses a fixed window key with a one-window TTL', async () => {
+  const puts = [];
+  const kv = fakeKv();
+  const inner = kv.put;
+  kv.put = async (k, v, opts) => { puts.push({ k, opts }); return inner(k, v); };
+  await onRequestPost({ request: post({ slide: 3 }, bearer('nope')), env: env({ REACTIONS: kv }) });
+  await onRequestPost({ request: post({ slide: 3 }, bearer('nope')), env: env({ REACTIONS: kv }) });
+  assert.equal(puts.length, 2);
+  assert.ok(puts.every((p) => p.k === rlKey() && p.opts?.expirationTtl === 600));
+});
+
+test('limiter KV errors fail open but never skip the key check', async () => {
 
   let cursor = null;
   const flaky = {
@@ -128,6 +157,93 @@ test('per-IP limiter returns 429; limiter KV errors fail open but never skip the
   assert.equal((await onRequestPost({ request: post({ slide: 3 }, bearer('wrong')), env: e2 })).status, 401);
   assert.equal((await onRequestPost({ request: post({ slide: 3 }, bearer()), env: e2 })).status, 200);
   assert.deepEqual(JSON.parse(cursor), { slide: 3, mode: 'follow' });
+});
+
+test('release-all sticks: a later slide POST stays released; only lock returns to follow at 1', async () => {
+  const e = env();
+  assert.equal((await onRequestPost({ request: post({ slide: 9 }, bearer()), env: e })).status, 200);
+  assert.equal((await onRequestPost({ request: post({ action: 'release-all' }, bearer()), env: e })).status, 200);
+
+  const res = await onRequestPost({ request: post({ slide: 4 }, bearer()), env: e });
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), { slide: 25, mode: 'released' });
+  assert.deepEqual((await getState(e)).body, { slide: 25, mode: 'released' });
+
+  assert.deepEqual(await (await onRequestPost({ request: post({ action: 'lock' }, bearer()), env: e })).json(), { slide: 1, mode: 'follow' });
+  assert.deepEqual((await getState(e)).body, { slide: 1, mode: 'follow' });
+  assert.deepEqual(await (await onRequestPost({ request: post({ slide: 2 }, bearer()), env: e })).json(), { slide: 2, mode: 'follow' });
+});
+
+test('empty presenter key is 401 even when the secret is set', async () => {
+  const e = env();
+  for (const h of [{ authorization: 'Bearer ' }, { authorization: 'Bearer    ' }, { 'x-presenter-key': '' }, { 'x-presenter-key': '   ' }]) {
+    assert.equal((await onRequestPost({ request: post({ slide: 5 }, h), env: e })).status, 401, JSON.stringify(h));
+  }
+  assert.deepEqual((await getState(e)).body, { slide: 1, mode: 'follow' });
+});
+
+test('oversized bodies are 413 by content-length before reading, and by length after', async () => {
+  const e = env();
+  let read = false;
+  const big = new Request(URL_, { method: 'POST', headers: { ...bearer(), 'content-length': '5000' }, body: '{}' });
+  const req = { headers: big.headers, text: async () => { read = true; return '{}'; } };
+  assert.equal((await onRequestPost({ request: req, env: e })).status, 413);
+  assert.equal(read, false);
+
+  const noLength = { headers: new Headers(bearer()), text: async () => JSON.stringify({ slide: 3, pad: 'x'.repeat(2000) }) };
+  assert.equal((await onRequestPost({ request: noLength, env: e })).status, 413);
+  assert.deepEqual((await getState(e)).body, { slide: 1, mode: 'follow' });
+});
+
+test('GET reads KV with cacheTtl 60 and is served from the edge cache; POST stays no-store', async (t) => {
+  const store = new Map();
+  const cache = {
+    async match(req) { return store.get(req.url)?.clone(); },
+    async put(req, res) { store.set(req.url, res); },
+  };
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'caches');
+  Object.defineProperty(globalThis, 'caches', { configurable: true, value: { default: cache } });
+  t.after(() => {
+    if (descriptor) Object.defineProperty(globalThis, 'caches', descriptor);
+    else delete globalThis.caches;
+  });
+
+  const kv = fakeKv();
+  let gets = 0;
+  const innerGet = kv.get;
+  kv.get = async (k, opts) => { gets++; assert.deepEqual(opts, { cacheTtl: 60 }); return innerGet(k); };
+  const e = env({ REACTIONS: kv });
+  const waits = [];
+  const ctx = (q = '') => ({ request: new Request(URL_ + q), env: e, waitUntil: (p) => waits.push(p) });
+
+  const first = await onRequestGet(ctx());
+  await Promise.all(waits);
+  assert.equal(first.headers.get('cache-control'), 'public, max-age=2');
+  assert.deepEqual(await first.json(), { slide: 1, mode: 'follow' });
+  const second = await onRequestGet(ctx('?bust=1'));
+  assert.deepEqual(await second.json(), { slide: 1, mode: 'follow' });
+  assert.equal(gets, 1, 'second GET (even with a query string) came from the edge cache');
+  assert.deepEqual([...store.keys()], [URL_]);
+
+  kv.get = innerGet;
+  const res = await onRequestPost({ request: post({ slide: 3 }, bearer()), env: e });
+  assert.equal(res.headers.get('cache-control'), 'no-store');
+  assert.equal((await onRequestPost({ request: post({ slide: 3 }), env: e })).headers.get('cache-control'), 'no-store');
+});
+
+test('GET errors are no-store and not cached', async (t) => {
+  const store = new Map();
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'caches');
+  Object.defineProperty(globalThis, 'caches', { configurable: true, value: { default: { async match() {}, async put(r, s) { store.set(r.url, s); } } } });
+  t.after(() => {
+    if (descriptor) Object.defineProperty(globalThis, 'caches', descriptor);
+    else delete globalThis.caches;
+  });
+  const e = env({ REACTIONS: { async get() { throw new Error('kv down'); }, async put() {} } });
+  const { res } = await getState(e);
+  assert.equal(res.status, 503);
+  assert.equal(res.headers.get('cache-control'), 'no-store');
+  assert.equal(store.size, 0);
 });
 
 test('cursor write failure is 503 so the presenter page retries', async () => {
