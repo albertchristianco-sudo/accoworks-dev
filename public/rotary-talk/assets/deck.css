@@ -90,8 +90,9 @@ button { font: inherit; color: inherit; }
 ::selection { background: var(--oak-pale); color: var(--char); }
 
 :focus-visible {
-  outline: 3px solid currentColor;
-  outline-offset: 4px;
+  outline: 3px solid var(--ink);
+  outline-offset: 3px;
+  box-shadow: 0 0 0 6px var(--paper); /* taste-skill-ignore: focus ring halo, not a resting shadow */
 }
 
 .skip {
@@ -275,6 +276,11 @@ button { font: inherit; color: inherit; }
 .brand-col { display: flex; flex-direction: column; gap: clamp(18px, 4dvh, 48px); }
 .s-brand .sub { font-weight: 700; max-width: 20ch; }
 .s-brand .wordmark.has-img { min-height: clamp(110px, 26dvh, 320px); width: 100%; }
+.split--brand .ph--photo { max-height: 50dvh; }
+@media (orientation: landscape) and (max-width: 639px) {
+  .s-brand .wordmark.has-img { min-height: 22dvh; }
+  .s-suzy .suzy-cap { font-size: var(--fs-head); }
+}
 
 /* ---------- 5 number ---------- */
 .s-number .inner { display: flex; flex-direction: column; gap: clamp(18px, 4dvh, 56px); }
@@ -650,10 +656,11 @@ button { font: inherit; color: inherit; }
   .org__groups { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(12px, 1.6vw, 28px); }
 }
 
-/* ---------- Motion: one signature move, the headline rising from behind its baseline ---------- */
+/* ---------- Motion: one signature move per slide, the headline rising from behind its baseline.
+   The rest of the slide only fades up after it (repo rule: one signature motion moment). ---------- */
 
 @media (prefers-reduced-motion: no-preference) {
-  .js .slide.is-active :is(.h-hero .ln, .h-number, .h-line:not(.stair), .stair .st, .h-title, .question, .hybrid__words, .vs__card p, .oldnew p, .wordmark__text) {
+  .js .slide.is-active :where(.h-hero .ln, .h-number, .h-line:not(.stair), .stair .st, .h-title, .question, .hybrid__words, .vs__card p, .oldnew p, .wordmark__text) {
     animation: riseMask 0.9s var(--ease-out) both;
   }
   .js .slide.is-active .h-hero .ln--2 { animation-delay: 110ms; }
@@ -669,23 +676,14 @@ button { font: inherit; color: inherit; }
   }
 
   /* The parts around the headline follow in a short stagger. */
-  .js .slide.is-active :is(.venue, .title-foot, .sub, .lead, .caption, .loop__list li, .versus__item, .flow__row, .pair__item, .org__group, .org__top, .org__chief, .mail, .phone, .suzy-wrap) {
+  .js .slide.is-active :where(.venue, .title-foot, .sub:not(.title-foot .sub), .lead, .caption, .loop__list li, .versus__item, .flow__row, .pair__item, .org__group, .org__top, .org__chief, .mail, .phone, .suzy-wrap) {
     animation: partIn 0.7s var(--ease-out) both;
     animation-delay: 240ms;
   }
   .js .slide.is-active :is(.loop__list li:nth-child(2), .versus__item:nth-child(2), .flow__row:nth-child(2), .pair__item:nth-child(2), .org__group:nth-child(2)) { animation-delay: 320ms; }
   .js .slide.is-active :is(.loop__list li:nth-child(3), .org__group:nth-child(3)) { animation-delay: 400ms; }
   .js .slide.is-active .loop__list li:nth-child(4) { animation-delay: 480ms; }
-  .js .slide.is-active .s-suzy .suzy-wrap, .js .s-suzy.is-active .suzy-wrap { animation: dropPrint 0.9s var(--ease-out) 200ms both; }
   @keyframes partIn { from { opacity: 0; transform: translateY(24px); } }
-  @keyframes dropPrint { from { opacity: 0; transform: translateY(-40px) rotate(-9deg) scale(1.04); } to { transform: rotate(-4deg); } }
-
-  /* One moving picture: each photo settles slowly when its slide opens. */
-  .js .slide.is-active .ph > .ph__img:not(.ph--homelab > .ph__img) { animation: settle 6s var(--ease-out) both; }
-  @keyframes settle { from { transform: scale(1.07); } }
-}
-@media (prefers-reduced-motion: no-preference) and (orientation: portrait), (prefers-reduced-motion: no-preference) and (max-width: 639px) {
-  .js .s-suzy.is-active .suzy-wrap { animation: partIn 0.7s var(--ease-out) 200ms both; }
 }
 
 /* ---------- Chrome: progress, bar, help ---------- */
@@ -693,6 +691,8 @@ button { font: inherit; color: inherit; }
 .progress { position: fixed; top: 0; left: 0; right: 0; height: 6px; z-index: 20; background: transparent; }
 .progress__bar { height: 100%; width: 0; background: var(--ink); }
 body.theme-dark .progress__bar { background: var(--oak-pale); }
+/* Slide 17 is half concrete, half charcoal: brick reads on both. */
+body:has(.s-vs.is-active) .progress__bar { background: var(--brick); }
 @media (prefers-reduced-motion: no-preference) { .progress__bar { transition: width 0.4s var(--ease-out); } }
 
 /* The bar is a solid strip of the current field, so scrolled content never sits under the buttons. */
@@ -734,6 +734,8 @@ body.theme-dark .btn[aria-expanded="true"] { background: var(--dark-ink); color:
 .help__card dl div { display: flex; justify-content: space-between; gap: 16px; padding: 6px 8px; background: var(--paper-2); }
 .help__card dt { font-weight: 700; }
 .help__card dd { margin: 0; text-align: right; color: var(--ink-2); }
+.help__card .btn, body.theme-dark .help__card .btn { background: rgba(18, 18, 18, 0.08); color: var(--ink); }
+.help__card .btn:hover, body.theme-dark .help__card .btn:hover { background: rgba(18, 18, 18, 0.16); }
 
 /* Fullscreen on a projector: hide the control bar until the pointer moves. */
 .idle .bar, .idle .progress { opacity: 0; pointer-events: none; }
@@ -743,6 +745,7 @@ body.theme-dark .btn[aria-expanded="true"] { background: var(--dark-ink); color:
 .no-js .slide { min-height: 100dvh; }
 
 @media print {
+  .slide, .slide * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .bar, .progress, .help, .skip { display: none !important; }
   .js .slide.is-locked, .js .slide.is-locked[hidden] { display: none !important; }
   .js, .js body { overflow: visible; height: auto; }
@@ -760,6 +763,11 @@ body.theme-dark .btn[aria-expanded="true"] { background: var(--dark-ink); color:
   .versus__item .ph--poster { height: 34dvh; width: 100%; aspect-ratio: auto; }
   .versus__item .ph--poster > .ph__img { object-fit: contain; }
   .versus__item figcaption { font-size: var(--fs-body); }
+}
+
+/* Narrow landscape windows (560-639px): the two posters still stand side by side. */
+@media (orientation: landscape) and (min-width: 560px) and (max-width: 639px) {
+  .versus { grid-template-columns: 1fr 1fr; }
 }
 
 /* Portrait tablets: the two posters stay side by side and keep the whole ad in frame. */
