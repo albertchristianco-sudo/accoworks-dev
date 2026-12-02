@@ -49,6 +49,8 @@
   --fs-head: clamp(28px, calc(8px + 3.7 * var(--u)), 84px);
   --fs-line: clamp(32px, calc(8px + 5.6 * var(--u)), 124px);
   --fs-display: clamp(46px, calc(6px + 10.2 * var(--u)), 210px);
+  /* Presentation text: the supporting sentences, readable from the back of the room (about 43px at 1080p). */
+  --fs-say: clamp(19px, calc(6px + 2.15 * var(--u)), 48px);
 
   --bar-h: 60px;
   --pad-x: clamp(20px, 4.2vw, 96px);
@@ -190,7 +192,7 @@ button { font: inherit; color: inherit; }
   max-width: 100%;
   overflow-wrap: break-word;
 }
-.ph__label strong { font-size: var(--fs-lead); font-weight: 750; line-height: 1.05; letter-spacing: -0.02em; text-wrap: balance; max-width: 18ch; }
+.ph__label strong { font-size: var(--fs-body); font-weight: 750; line-height: 1.05; letter-spacing: -0.02em; text-wrap: balance; max-width: 18ch; }
 .ph__file { font-size: var(--fs-small); overflow-wrap: anywhere; opacity: 0.85; }
 .chip {
   display: inline-flex; align-items: center; gap: 0.5em;
@@ -581,13 +583,13 @@ button { font: inherit; color: inherit; }
   /* 3, 8, 15: the photo bleeds off the left, top and bottom edges. */
   .s-photo-line { padding-left: 0; padding-top: 0; padding-bottom: 0; }
   .s-photo-line .inner { margin: 0; flex: 1; }
-  .s-photo-line .split--photo { height: 100%; grid-template-columns: 58% 1fr; align-items: center; }
+  .s-photo-line .split--photo { height: 100%; grid-template-columns: 44% 1fr; align-items: center; column-gap: clamp(24px, 4vw, 80px); }
   .s-photo-line .split--photo > .ph--photo { height: 100%; max-height: none; aspect-ratio: auto; }
   .s-photo-line .split--photo > :last-child { padding-bottom: var(--bar-h); }
   .s-photo-line .ph__label, .s-brief .ph__label { padding-bottom: calc(var(--bar-h) + clamp(14px, 2.2vw, 40px)); }
   /* The shop photo is a wide shot of the signboard: show it whole, bled off the left edge. */
   .s-photo-line .split--photo > .ph--photo.has-img[data-img$="father-shop.jpg"] { height: auto; aspect-ratio: 1470 / 796; }
-  .s-photo-line .split--photo:has(> [data-img$="father-shop.jpg"].has-img) { grid-template-columns: 64% 1fr; }
+  .s-photo-line .split--photo:has(> [data-img$="father-shop.jpg"].has-img) { grid-template-columns: 50% 1fr; }
 
   /* 4: logo and line left, the tall showroom photo runs top to bottom on the right. */
   .s-brand { padding-top: 0; padding-right: 0; padding-bottom: 0; }
@@ -598,8 +600,8 @@ button { font: inherit; color: inherit; }
 
   /* 6: heading above the slot on the left, the phone on the right. */
   .split--gate { grid-template-columns: 1.6fr 1fr; align-items: end; }
-  .s-gate .h-title { font-size: var(--fs-display); line-height: 0.88; letter-spacing: -0.045em; }
-  .gate-photo .ph--photo { max-height: 46dvh; }
+  .s-gate .h-title { font-size: var(--fs-line); line-height: 0.92; letter-spacing: -0.045em; }
+  .gate-photo .ph--photo { max-height: 34dvh; }
 
   /* 11: the staircase steps right line by line. */
   .s-line .h-line.stair { font-size: clamp(32px, calc(8px + 4.9 * var(--u)), 108px); line-height: 1; }
@@ -617,39 +619,46 @@ button { font: inherit; color: inherit; }
 
   /* 9: the two posters stand side by side, the question beside them. */
   .versus { grid-template-columns: auto auto; width: auto; }
-  .versus__item .ph--poster { height: calc(100dvh - var(--pad-top) - var(--pad-bottom) - 4.4 * var(--fs-head)); max-height: none; width: auto; }
+  .s-versus .inner { display: grid; grid-template-columns: auto minmax(32vw, 1fr); align-items: end; column-gap: var(--gap); }
+  /* Posters as tall as the screen allows, but never wider than the room left after the text column. */
+  .versus__item .ph--poster { height: min(calc(100dvh - var(--pad-top) - var(--pad-bottom) - 1.6 * var(--fs-lead)), calc((100vw - 2 * var(--pad-x) - 32vw - 2 * var(--gap)) / 2 * 1.25)); max-height: none; width: auto; }
+  .versus-text { padding-bottom: calc(1.6 * var(--fs-lead)); }
 
   /* 12: "Meet Suzy." huge on the left; the grid sits over its end like a dropped print. */
   .s-suzy .inner { display: grid; grid-template-columns: 1fr; align-items: center; justify-items: start; height: 100%; margin: 0; }
-  .s-suzy .suzy-wrap, .s-suzy .suzy-cap { grid-row: 1; grid-column: 1; }
+  .s-suzy .suzy-wrap, .s-suzy .suzy-text { grid-row: 1; grid-column: 1; }
+  .s-suzy .suzy-text { align-self: end; max-width: 44vw; position: relative; z-index: 0; }
   .s-suzy .suzy-wrap { justify-self: end; width: auto; margin-right: 4vw; z-index: 1; transform: rotate(-4deg); }
   .s-suzy .suzy-grid { width: min(calc(100dvh - var(--pad-top) - var(--pad-bottom) - 2rem), 46vw); }
-  .s-suzy .suzy-cap { font-size: clamp(60px, min(calc(6px + 14 * var(--u)), 13vw), 300px); align-self: end; max-width: 6ch; position: relative; z-index: 0; }
+  .s-suzy .suzy-cap { font-size: clamp(60px, min(calc(6px + 12 * var(--u)), 12vw), 260px); max-width: 6ch; }
 
   /* 17: the field splits in two, side by side. */
   .vs { grid-template-rows: none; grid-template-columns: 1fr 1fr; }
 
   /* 20: two tall photos with their captions beside each. */
-  .pair { grid-template-columns: auto auto; justify-content: start; column-gap: clamp(24px, 5vw, 120px); }
-  .pair__item .ph--photo { max-height: none; height: calc(100dvh - var(--pad-top) - var(--pad-bottom) - 1.3 * var(--fs-head) - 3.2 * var(--fs-body)); width: auto; }
+  .pair { grid-template-columns: 1fr; row-gap: clamp(14px, 3dvh, 40px); }
+  .pair__item { flex-direction: row; align-items: center; gap: var(--gap); }
+  .pair__item .ph--photo { max-height: none; height: calc((100dvh - var(--pad-top) - var(--pad-bottom) - clamp(14px, 3dvh, 40px)) / 2); width: auto; flex: none; }
+  .pair__item figcaption { font-size: var(--fs-say); line-height: 1.28; max-width: 36ch; }
   .pair__item figcaption strong { white-space: nowrap; }
-  .pair__item figcaption { max-width: 22ch; }
 
   /* 21 */
   /* Heading, then Albert, then the Chief of Staff down the left; the three teams on the right. */
-  .s-org .inner { display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto auto minmax(0, 1fr); column-gap: calc(var(--gap) * 1.4); row-gap: 0; align-items: start; justify-items: start; height: 100%; margin: 0; }
+  .s-org .inner { display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto auto auto minmax(0, 1fr); column-gap: calc(var(--gap) * 1.4); row-gap: 0; align-items: start; justify-items: start; height: 100%; margin: 0; }
   .s-org .h-title { grid-column: 1; grid-row: 1; max-width: 9ch; font-size: var(--fs-line); line-height: 0.94; margin-bottom: clamp(16px, 4dvh, 56px); }
   .s-org .org { display: contents; }
   .s-org .org__top { grid-column: 1; grid-row: 2; }
   .s-org .org__line { grid-column: 1; display: block; }
   .s-org .org__top + .org__line { grid-row: 3; }
   .s-org .org__chief { grid-column: 1; grid-row: 4; }
-  .s-org .org__chief + .org__line { display: none; }
+  .s-org .org__chief ~ .org__line { display: none; }
+  .s-org .org__notes { grid-column: 1; grid-row: 5; order: 0; margin-top: clamp(16px, 3dvh, 40px); max-width: 22ch; }
   .org__groups { grid-column: 2; grid-row: 1 / -1; margin-top: 0; align-self: start; padding-top: clamp(0px, 4dvh, 64px); }
 
   /* 22 */
   .s-brief .inner.brief-layout { flex-direction: row; align-items: stretch; }
-  .brief-photo.ph--photo { height: auto; width: 32%; }
+  .brief-side { width: 34%; flex: none; display: flex; flex-direction: column; gap: clamp(14px, 3dvh, 36px); }
+  .brief-photo.ph--photo { height: auto; width: 100%; flex: 1 1 auto; min-height: 0; }
 }
 
 @media (min-width: 640px) and (orientation: landscape), (min-width: 900px) {
@@ -676,7 +685,7 @@ button { font: inherit; color: inherit; }
   }
 
   /* The parts around the headline follow in a short stagger. */
-  .js .slide.is-active :where(.venue, .title-foot, .sub:not(.title-foot .sub), .lead, .caption, .loop__list li, .versus__item, .flow__row, .pair__item, .org__group, .org__top, .org__chief, .mail, .phone, .suzy-wrap) {
+  .js .slide.is-active :where(.venue, .title-foot, .sub:not(.title-foot .sub), .lead, .caption, .loop__list li, .versus__item, .flow__row, .pair__item, .org__group, .org__top, .org__chief, .mail, .phone, .suzy-wrap, .say, .org__notes) {
     animation: partIn 0.7s var(--ease-out) both;
     animation-delay: 240ms;
   }
@@ -822,4 +831,101 @@ body.theme-dark .btn[aria-expanded="true"] { background: var(--dark-ink); color:
 @media (prefers-reduced-motion: no-preference) {
   .follow__dot { animation: followPulse 2.4s ease-in-out infinite; }
   @keyframes followPulse { 50% { opacity: 0.35; } }
+}
+
+/* ================= Presentation text (2026-12-03) =================
+   Albert asked for slides that read like a presentation: a heading plus the supporting
+   sentences from his script, not keywords. The fields and type stay; the core line steps
+   down one size so the sentences fit beside it at a readable size. */
+
+.say {
+  font-size: var(--fs-say);
+  line-height: 1.28;
+  font-weight: 500;
+  letter-spacing: -0.012em;
+  max-width: 40ch;
+  text-wrap: pretty;
+}
+.say b { font-weight: 800; color: var(--fg-2); }
+
+/* Statement slides: the core line plus its sentences. */
+.s-line:has(.say) .h-line { font-size: var(--fs-line); max-width: 19ch; }
+.s-line .say { max-width: 44ch; }
+.s-line .say--lead { font-size: var(--fs-say); font-weight: 600; max-width: 40ch; }
+
+/* 3, 8, 16: words beside the photo */
+.side-text { display: flex; flex-direction: column; gap: clamp(16px, 3.5dvh, 44px); }
+.side-text .h-line--side, .loop .h-line--side { font-size: var(--fs-head); max-width: 18ch; }
+.loop .say { max-width: 34ch; }
+.loop__list { font-size: var(--fs-say); }
+
+/* 4, 5, 6, 7 */
+.s-brand .say { max-width: 30ch; font-weight: 600; }
+.s-number .h-number { font-size: clamp(40px, calc(8px + 7.6 * var(--u)), 170px); }
+.s-number .say { max-width: 50ch; }
+.s-gate .say { max-width: 40ch; }
+.s-flow .say { max-width: 50ch; margin-top: calc(-1 * clamp(8px, 3dvh, 48px)); }
+
+/* 9 */
+.versus-text { display: flex; flex-direction: column; gap: clamp(14px, 3dvh, 36px); }
+.versus-text .say { max-width: 30ch; }
+
+/* 12 SEO and AEO: two definitions side by side, the point underneath in the second ink */
+.s-seo .inner { display: flex; flex-direction: column; gap: clamp(20px, 5dvh, 72px); }
+.terms { display: grid; gap: clamp(16px, 3dvh, 40px); }
+.terms .say { max-width: 30ch; }
+.terms .say b { font-size: 1.5em; letter-spacing: -0.03em; }
+.seo-point { font-size: var(--fs-head); max-width: 30ch; color: var(--fg-2); line-height: 1.02; }
+@media (orientation: landscape) and (min-width: 640px) {
+  .terms { grid-template-columns: 1fr 1fr; column-gap: var(--gap); }
+}
+
+/* 13 */
+.suzy-text { display: flex; flex-direction: column; gap: clamp(12px, 2.5dvh, 32px); }
+.suzy-text .say { max-width: 22ch; color: var(--ink); }
+
+/* 16 */
+.oldnew p.say { font-size: var(--fs-say); font-weight: 500; letter-spacing: -0.012em; line-height: 1.28; max-width: 32ch; margin-top: 0.4em; }
+
+/* 18 */
+.vs__card { flex-direction: column; justify-content: flex-end; align-items: flex-start; gap: clamp(14px, 3dvh, 40px); }
+.vs__card p.say { font-size: var(--fs-say); font-weight: 500; letter-spacing: -0.012em; line-height: 1.28; max-width: 32ch; }
+.vs__card--strong p.say { color: var(--paper); }
+
+/* 20 home lab: the words beside the photo */
+.lab-text { display: flex; flex-direction: column; justify-content: center; gap: clamp(14px, 3dvh, 40px); padding-block: var(--pad-top) clamp(14px, 3dvh, 40px); }
+.lab-text .h-line { font-size: var(--fs-line); max-width: 14ch; color: var(--fg-2); }
+.lab-text .say { max-width: 24ch; }
+@media (orientation: landscape) and (min-width: 640px) {
+  .s-wide .inner { justify-content: flex-start; gap: clamp(32px, 6vw, 120px); }
+  .s-wide .lab-text { flex: 1; order: -1; }
+}
+
+/* 22 org chart notes */
+.org__notes { display: grid; gap: 0.6em; font-size: var(--fs-body); font-weight: 500; line-height: 1.3; margin-top: 18px; order: 1; }
+.org__notes p:last-child { font-weight: 700; }
+
+/* 23 brief */
+.brief-side { display: flex; flex-direction: column; gap: clamp(12px, 2.5dvh, 32px); }
+.brief-side .say { font-weight: 600; }
+
+/* 24 hybrid: discs on the left, the words on the right */
+.hybrid-text { display: flex; flex-direction: column; gap: clamp(14px, 3dvh, 40px); align-items: flex-start; text-align: left; }
+.hybrid-text .say { max-width: 46ch; }
+@media (orientation: landscape) and (min-width: 640px) {
+  .s-hybrid .inner { display: grid; grid-template-columns: 34% minmax(0, 1fr); grid-template-rows: auto auto; column-gap: clamp(32px, 5vw, 100px); row-gap: clamp(10px, 3dvh, 32px); align-items: center; text-align: center; }
+  .s-hybrid .hybrid__words { grid-column: 1; grid-row: 1; align-self: end; font-size: var(--fs-lead); }
+  .s-hybrid .h-line--small { max-width: 26ch; }
+  .s-hybrid .hybrid { grid-column: 1; grid-row: 2; align-self: start; --d: clamp(90px, min(16vw, 26dvh), 300px); }
+  .s-hybrid .hybrid-text { grid-column: 2; grid-row: 1 / 3; }
+}
+
+@media (orientation: landscape) and (min-width: 640px) {
+  .mail { font-size: clamp(16px, calc(6px + 1.05 * var(--u)), 30px); padding-block: clamp(14px, 2dvh, 40px); }
+}
+/* 20 on portrait screens: the photo first, the words under it. */
+@media (orientation: portrait), (max-width: 639px) {
+  .s-wide .inner { flex-direction: column; align-items: center; gap: clamp(14px, 3dvh, 32px); }
+  .s-wide .ph--homelab.has-img { height: 52dvh; width: auto; flex: none; }
+  .s-wide .lab-text { padding-block: 0; align-self: stretch; }
 }

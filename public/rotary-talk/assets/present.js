@@ -280,7 +280,7 @@
     publish({ action: 'lock' });
   });
   $('p-release').addEventListener('click', function () {
-    if (!window.confirm('Release all 25 slides to the audience? Use this after the talk.')) return;
+    if (!window.confirm('Release all 26 slides to the audience? Use this after the talk.')) return;
     publish({ action: 'release-all' });
   });
   $('p-signout').addEventListener('click', function () { forgetKey('Key forgotten for this tab.'); });

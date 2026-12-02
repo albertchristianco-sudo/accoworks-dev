@@ -13,7 +13,7 @@
 // serve a value up to ~60s old, so a "released sticks" check on the server could swallow
 // slide changes right after a Lock. "Released sticks" is enforced on the presenter page,
 // which does not send ordinary slide changes while it knows all slides are released.
-// { slide } -> follow at that slide, "lock" -> follow at 1, "release-all" -> released at 25.
+// { slide } -> follow at that slide, "lock" -> follow at 1, "release-all" -> released at 26.
 //
 // Public GET is cached at the edge for GET_CACHE_SECONDS and reads KV with cacheTtl 60 (the
 // KV minimum), so many polling phones cost few KV reads. A phone served by another PoP can
@@ -32,7 +32,7 @@
 // CORS allows any origin because the presenter page may be opened from another host;
 // no cookies are used or accepted.
 
-const TOTAL = 25;
+const TOTAL = 26;
 const CURSOR_KEY = 'rotary-talk:cursor';
 const MAX_BODY_BYTES = 1024;
 // Failed-auth budget per IP per fixed window. Successful presenter POSTs are not counted.
