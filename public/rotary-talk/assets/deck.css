@@ -164,8 +164,7 @@ button { font: inherit; color: inherit; }
 .h-hero { font-size: var(--fs-display); line-height: 0.88; letter-spacing: -0.045em; }
 .h-line { font-size: var(--fs-line); line-height: 0.98; max-width: 17ch; }
 .h-title { font-size: var(--fs-line); line-height: 0.98; }
-.lead, .sub { font-size: var(--fs-lead); line-height: 1.15; font-weight: 500; letter-spacing: -0.015em; text-wrap: balance; }
-.caption { font-size: var(--fs-body); font-weight: 600; letter-spacing: -0.005em; }
+.sub { font-size: var(--fs-lead); line-height: 1.15; font-weight: 500; letter-spacing: -0.015em; text-wrap: balance; }
 
 /* ---------- Photo slots ---------- */
 
@@ -618,8 +617,8 @@ button { font: inherit; color: inherit; }
   .versus { grid-template-columns: auto auto; width: auto; }
   .s-versus .inner { display: grid; grid-template-columns: auto minmax(32vw, 1fr); align-items: end; column-gap: var(--gap); }
   /* Posters as tall as the screen allows, but never wider than the room left after the text column. */
-  .versus__item .ph--poster { height: min(calc(100dvh - var(--pad-top) - var(--pad-bottom) - 1.6 * var(--fs-lead)), calc((100vw - 2 * var(--pad-x) - 32vw - 2 * var(--gap)) / 2 * 1.25)); max-height: none; width: auto; }
-  .versus-text { padding-bottom: calc(1.6 * var(--fs-lead)); }
+  .versus__item .ph--poster { height: min(calc(100dvh - var(--pad-top) - var(--pad-bottom) - 1.4 * var(--fs-lead) - 12px), calc((100vw - 2 * var(--pad-x) - 32vw - 2 * var(--gap)) / 2 * 1.25)); max-height: none; width: auto; }
+  .versus-text { padding-bottom: calc(1.4 * var(--fs-lead) + 12px); }
 
   /* 13: "Meet Suzy." huge on the left; the grid sits over its end like a dropped print. */
   .s-suzy .inner { display: grid; grid-template-columns: 1fr; align-items: center; justify-items: start; height: 100%; margin: 0; }
@@ -649,7 +648,7 @@ button { font: inherit; color: inherit; }
   .s-org .org__top + .org__line { grid-row: 3; }
   .s-org .org__chief { grid-column: 1; grid-row: 4; }
   .s-org .org__chief ~ .org__line { display: none; }
-  .s-org .org__notes { grid-column: 1; grid-row: 5; order: 0; margin-top: clamp(16px, 3dvh, 40px); max-width: 22ch; }
+  .s-org .org__notes { grid-column: 1; grid-row: 5; order: 0; margin-top: clamp(16px, 3dvh, 40px); max-width: 22ch; font-size: clamp(16px, min(calc(6px + 2.15 * var(--u)), 3.5dvh), 48px); }
   .org__groups { grid-column: 2; grid-row: 1 / -1; margin-top: 0; align-self: start; padding-top: clamp(0px, 4dvh, 64px); }
 
   /* 23 */
@@ -813,7 +812,8 @@ body.theme-dark .btn[aria-expanded="true"] { background: var(--dark-ink); color:
   .pass__fields { font-size: 13px; gap: 2px; }
   .pass__fields div { padding: 2px 6px; }
   .pass__approved { padding: 5px; font-size: 15px; margin-top: 2px; }
-  .s-suzy .suzy-grid { width: calc(100dvh - var(--pad-top) - var(--pad-bottom) - 1rem); }
+  .s-suzy .suzy-grid { width: min(calc(100dvh - var(--pad-top) - var(--pad-bottom) - 1rem), 42vw); }
+  .versus__item figcaption { font-size: var(--fs-body); white-space: nowrap; }
   .s-org .h-title { font-size: var(--fs-head); }
 }
 
@@ -884,11 +884,11 @@ body.theme-dark .btn[aria-expanded="true"] { background: var(--dark-ink); color:
 .suzy-text .say { max-width: 22ch; color: var(--ink); }
 
 /* 16 */
-.oldnew p.say { font-size: var(--fs-say); font-weight: 500; letter-spacing: -0.012em; line-height: 1.28; max-width: 32ch; margin-top: 0.4em; }
+.oldnew p.say { text-wrap: pretty; font-size: var(--fs-say); font-weight: 500; letter-spacing: -0.012em; line-height: 1.28; max-width: 32ch; margin-top: 0.4em; }
 
 /* 18 */
 .vs__card { flex-direction: column; justify-content: flex-end; align-items: flex-start; gap: clamp(14px, 3dvh, 40px); }
-.vs__card p.say { font-size: var(--fs-say); font-weight: 500; letter-spacing: -0.012em; line-height: 1.28; max-width: 32ch; }
+.vs__card p.say { text-wrap: pretty; font-size: var(--fs-say); font-weight: 500; letter-spacing: -0.012em; line-height: 1.28; max-width: 32ch; }
 .vs__card--strong p.say { color: var(--paper); }
 
 /* 20 home lab: the words beside the photo */
@@ -903,7 +903,7 @@ body.theme-dark .btn[aria-expanded="true"] { background: var(--dark-ink); color:
 }
 
 /* 22 org chart notes */
-.org__notes { display: grid; gap: 0.6em; font-size: var(--fs-body); font-weight: 500; line-height: 1.3; margin-top: 18px; order: 1; }
+.org__notes { display: grid; gap: 0.5em; font-size: var(--fs-say); font-weight: 500; line-height: 1.3; margin-top: 18px; order: 1; }
 .org__notes p:last-child { font-weight: 700; }
 
 /* 23 brief */
@@ -945,4 +945,9 @@ body.theme-dark .btn[aria-expanded="true"] { background: var(--dark-ink); color:
   .s-photo-line .split--photo > .ph--photo { max-height: 30dvh; }
   .org__notes { order: 0; }
   .s-org .org__chief ~ .org__line { display: none; }
+}
+
+/* Slide 18 side by side: both headlines start at the same height across the split. */
+@media (orientation: landscape) and (min-width: 640px) and (min-height: 561px) {
+  .vs__card { justify-content: flex-start; padding-top: max(var(--pad-top), 16dvh); }
 }
