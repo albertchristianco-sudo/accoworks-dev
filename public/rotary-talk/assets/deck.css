@@ -280,6 +280,7 @@ button { font: inherit; color: inherit; }
 .s-number .inner { display: flex; flex-direction: column; gap: clamp(18px, 4dvh, 56px); }
 .h-number { font-size: var(--fs-display); line-height: 0.9; letter-spacing: -0.045em; max-width: 11ch; }
 .h-number .accent { white-space: nowrap; }
+.h-number .peso { letter-spacing: 0; margin-right: 0.05em; }
 .s-number .caption { font-size: var(--fs-lead); font-weight: 500; max-width: 30ch; }
 
 /* ---------- 6 gate + phone ---------- */
@@ -422,7 +423,7 @@ button { font: inherit; color: inherit; }
 .vs { display: grid; flex: 1; grid-template-rows: 1fr 1fr; padding-bottom: calc(env(safe-area-inset-bottom, 0px) + var(--bar-h)); }
 .vs__card {
   display: flex; align-items: flex-end;
-  padding: var(--pad-top) var(--pad-x) clamp(24px, 6dvh, 96px);
+  padding: var(--pad-top) calc(env(safe-area-inset-right, 0px) + var(--pad-x)) clamp(24px, 6dvh, 96px) calc(env(safe-area-inset-left, 0px) + var(--pad-x));
 }
 .vs__card p { font-size: var(--fs-line); font-weight: 800; letter-spacing: -0.04em; line-height: 0.96; text-wrap: balance; max-width: 9ch; }
 .vs__card--muted { background: var(--concrete); color: var(--ink); }
@@ -436,6 +437,7 @@ button { font: inherit; color: inherit; }
    If home-lab-rack.jpg is replaced with an ordinary photo, remove "ph--homelab" from the figure. */
 .ph--homelab { aspect-ratio: 724 / 1078; width: auto; height: 100%; max-width: 100%; }
 .ph--homelab > .ph__img { width: 347.4%; max-width: none; left: -123.6%; right: auto; object-fit: fill; }
+.ph--homelab.has-img > .ph__label { display: none; }
 .ph--homelab:not(.has-img) { aspect-ratio: 21 / 9; width: 100%; height: auto; align-self: center; }
 
 /* ---------- 20 pair: two tall photos ---------- */
@@ -609,14 +611,14 @@ button { font: inherit; color: inherit; }
 
   /* 9: the two posters stand side by side, the question beside them. */
   .versus { grid-template-columns: auto auto; width: auto; }
-  .versus__item .ph--poster { height: calc(100dvh - var(--pad-top) - var(--pad-bottom) - 3.2 * var(--fs-head)); max-height: none; width: auto; }
+  .versus__item .ph--poster { height: calc(100dvh - var(--pad-top) - var(--pad-bottom) - 4.4 * var(--fs-head)); max-height: none; width: auto; }
 
   /* 12: "Meet Suzy." huge on the left; the grid sits over its end like a dropped print. */
   .s-suzy .inner { display: grid; grid-template-columns: 1fr; align-items: center; justify-items: start; height: 100%; margin: 0; }
   .s-suzy .suzy-wrap, .s-suzy .suzy-cap { grid-row: 1; grid-column: 1; }
   .s-suzy .suzy-wrap { justify-self: end; width: auto; margin-right: 4vw; z-index: 1; transform: rotate(-4deg); }
-  .s-suzy .suzy-grid { width: calc(100dvh - var(--pad-top) - var(--pad-bottom) - 2rem); }
-  .s-suzy .suzy-cap { font-size: clamp(60px, calc(6px + 14 * var(--u)), 300px); align-self: end; max-width: 6ch; position: relative; z-index: 0; }
+  .s-suzy .suzy-grid { width: min(calc(100dvh - var(--pad-top) - var(--pad-bottom) - 2rem), 46vw); }
+  .s-suzy .suzy-cap { font-size: clamp(60px, min(calc(6px + 14 * var(--u)), 13vw), 300px); align-self: end; max-width: 6ch; position: relative; z-index: 0; }
 
   /* 17: the field splits in two, side by side. */
   .vs { grid-template-rows: none; grid-template-columns: 1fr 1fr; }
@@ -637,7 +639,7 @@ button { font: inherit; color: inherit; }
   .s-org .org__top + .org__line { grid-row: 3; }
   .s-org .org__chief { grid-column: 1; grid-row: 4; }
   .s-org .org__chief + .org__line { display: none; }
-  .org__groups { grid-column: 2; grid-row: 1 / -1; margin-top: 0; align-self: center; }
+  .org__groups { grid-column: 2; grid-row: 1 / -1; margin-top: 0; align-self: start; padding-top: clamp(0px, 4dvh, 64px); }
 
   /* 22 */
   .s-brief .inner.brief-layout { flex-direction: row; align-items: stretch; }
@@ -689,7 +691,7 @@ button { font: inherit; color: inherit; }
 /* ---------- Chrome: progress, bar, help ---------- */
 
 .progress { position: fixed; top: 0; left: 0; right: 0; height: 6px; z-index: 20; background: transparent; }
-.progress__bar { height: 100%; width: 0; background: var(--oak); }
+.progress__bar { height: 100%; width: 0; background: var(--ink); }
 body.theme-dark .progress__bar { background: var(--oak-pale); }
 @media (prefers-reduced-motion: no-preference) { .progress__bar { transition: width 0.4s var(--ease-out); } }
 
@@ -760,6 +762,14 @@ body.theme-dark .btn[aria-expanded="true"] { background: var(--dark-ink); color:
   .versus__item figcaption { font-size: var(--fs-body); }
 }
 
+/* Portrait tablets: the two posters stay side by side and keep the whole ad in frame. */
+@media (orientation: portrait) and (min-width: 560px) {
+  .versus { grid-template-columns: 1fr 1fr; }
+  .versus__item .ph--poster { height: 46dvh; max-height: none; aspect-ratio: auto; }
+  .versus__item .ph--poster > .ph__img { object-fit: contain; }
+  .split--brand .ph--photo { max-height: 46dvh; }
+}
+
 /* Gate slide on portrait phones: smaller photo and phone so it fits. */
 @media (orientation: portrait) {
   .gate-photo .ph--photo { max-height: 22dvh; }
@@ -772,10 +782,21 @@ body.theme-dark .btn[aria-expanded="true"] { background: var(--dark-ink); color:
 
 /* Short landscape screens (phones turned sideways). */
 @media (orientation: landscape) and (max-height: 560px) {
-  .versus__item .ph--poster { height: calc(100dvh - var(--pad-top) - var(--pad-bottom) - 3rem); }
+  /* Posters left, question right, so all of it fits one short screen. */
+  .s-versus .inner { display: grid; grid-template-columns: auto 1fr; align-items: end; column-gap: 20px; }
+  .versus__item .ph--poster { height: calc(100dvh - var(--pad-top) - var(--pad-bottom) - 2.2rem); }
+  .s-versus .question { font-size: var(--fs-lead); }
+  .s-gate .h-title { font-size: var(--fs-head); }
+  .hybrid { --d: clamp(90px, 30dvh, 200px); }
   .phone { aspect-ratio: auto; max-height: none; height: auto; }
-  .phone__screen { padding-top: 32px; gap: 6px; }
-  .pass__sample { top: 30px; }
+  .phone__screen { padding: 26px 12px 10px; gap: 3px; }
+  .pass__sample { top: 24px; font-size: 13px; padding: 3px 36px; }
+  .pass__title { font-size: 17px; }
+  .pass__status { font-size: 16px; }
+  .pass__check { width: 22px; height: 22px; font-size: 13px; }
+  .pass__fields { font-size: 13px; gap: 2px; }
+  .pass__fields div { padding: 2px 6px; }
+  .pass__approved { padding: 5px; font-size: 15px; margin-top: 2px; }
   .s-suzy .suzy-grid { width: calc(100dvh - var(--pad-top) - var(--pad-bottom) - 1rem); }
   .s-org .h-title { font-size: var(--fs-head); }
 }
