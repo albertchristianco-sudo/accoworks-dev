@@ -593,7 +593,7 @@ button { font: inherit; color: inherit; }
   .s-brand { padding-top: 0; padding-right: 0; padding-bottom: 0; }
   .s-brand .inner { margin: 0; flex: 1; }
   .split--brand { height: 100%; grid-template-columns: 1fr 42%; align-items: center; }
-  .split--brand > .ph--photo { height: 100%; aspect-ratio: auto; }
+  .split--brand > .ph--photo { height: 100%; max-height: none; aspect-ratio: auto; }
   .brand-col { padding-bottom: var(--bar-h); }
 
   /* 6: heading above the slot on the left, the phone on the right. */
