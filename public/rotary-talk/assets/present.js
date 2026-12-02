@@ -280,7 +280,8 @@
     publish({ action: 'lock' });
   });
   $('p-release').addEventListener('click', function () {
-    if (!window.confirm('Release all 26 slides to the audience? Use this after the talk.')) return;
+    var n = window.__deck ? window.__deck.total : document.querySelectorAll('#deck > .slide').length;
+    if (!window.confirm('Release all ' + n + ' slides to the audience? Use this after the talk.')) return;
     publish({ action: 'release-all' });
   });
   $('p-signout').addEventListener('click', function () { forgetKey('Key forgotten for this tab.'); });

@@ -337,3 +337,12 @@ test('OPTIONS preflight and method dispatch', async () => {
   assert.equal((await onRequest({ request: post({ slide: 4 }, bearer()), env: e })).status, 200);
   assert.equal((await onRequest({ request: new Request(URL_, { method: 'OPTIONS' }), env: e })).status, 204);
 });
+
+test('the API slide count matches the number of slides in the deck', async () => {
+  const { readFileSync } = await import('node:fs');
+  const html = readFileSync(new URL('../public/rotary-talk/index.html', import.meta.url), 'utf8');
+  const slides = (html.match(/<section class="slide[ "]/g) || []).length;
+  const src = readFileSync(new URL('../functions/api/rotary-talk.js', import.meta.url), 'utf8');
+  const total = Number((src.match(/const TOTAL = (\d+);/) || [])[1]);
+  assert.equal(total, slides, 'functions/api/rotary-talk.js TOTAL must equal the slide count in public/rotary-talk/index.html');
+});
