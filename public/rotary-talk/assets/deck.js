@@ -124,12 +124,61 @@
   }
 
   // The markup carries data-src / data-poster only, so the clip, its poster and any
-  // embed load once the video slide is released and not a moment earlier.
+  // embed load once the video slide is on screen and released, not a moment earlier.
   var videoIndex = videoBox ? slides.findIndex(function (sl) { return sl.contains(videoBox); }) : -1;
   var videoArmed = false;
+  var videoSource = video ? video.querySelector('source[data-src]') : null;
+  // Two takes of the same clip: 9:16 for narrow portrait screens (phones), 16:9 for the rest.
+  var portraitMq = window.matchMedia ? window.matchMedia('(max-aspect-ratio: 3/4)') : null;
+  var videoVariant = null; // 'portrait' | 'wide', the variant the frame is sized for
+
+  function wantedVariant() {
+    return portraitMq && portraitMq.matches && videoSource && videoSource.getAttribute('data-src-portrait') ? 'portrait' : 'wide';
+  }
+
+  function setVideoVariant(force) {
+    if (!videoBox || !video) return;
+    var want = wantedVariant();
+    if (want === videoVariant && !force) return;
+    // Never swap under a playing clip; the 'pause' and 'ended' listeners retry later.
+    if (videoArmed && !video.paused && !video.ended) return;
+    videoVariant = want;
+    videoBox.classList.toggle('is-portrait', want === 'portrait');
+    if (!videoArmed) return; // frame shape only; nothing is fetched before the slide is armed
+    var suffix = want === 'portrait' ? '-portrait' : '';
+    var src = videoSource.getAttribute('data-src' + suffix) || videoSource.getAttribute('data-src');
+    var poster = video.getAttribute('data-poster' + suffix) || video.getAttribute('data-poster');
+    if (poster) {
+      video.poster = poster;
+      videoBox.style.setProperty('--video-poster', 'url("' + poster + '")');
+    }
+    if (videoSource.getAttribute('src') === src) return;
+    var resumeAt = video.ended ? 0 : video.currentTime || 0;
+    videoSource.src = src;
+    video.load();
+    if (resumeAt > 0) {
+      video.addEventListener('loadedmetadata', function () {
+        try { video.currentTime = resumeAt; } catch (e) { /* ignore */ }
+      }, { once: true });
+    }
+  }
+
+  function onViewportChange() { setVideoVariant(false); }
+
+  if (video && videoSource) {
+    setVideoVariant(true);
+    if (portraitMq) {
+      if (portraitMq.addEventListener) portraitMq.addEventListener('change', onViewportChange);
+      else if (portraitMq.addListener) portraitMq.addListener(onViewportChange);
+    }
+    window.addEventListener('resize', onViewportChange);
+    window.addEventListener('orientationchange', onViewportChange);
+    video.addEventListener('pause', onViewportChange);
+    video.addEventListener('ended', onViewportChange);
+  }
 
   function armVideo() {
-    if (videoArmed || !videoBox || !released(videoIndex)) return;
+    if (videoArmed || !videoBox || !released(videoIndex) || current !== videoIndex) return;
     videoArmed = true;
     var embedUrl = (videoBox.getAttribute('data-embed-url') || '').trim();
     var src = embedUrl ? embedSrc(embedUrl) : null;
@@ -142,25 +191,21 @@
       iframe.setAttribute('playsinline', '');
       // YouTube refuses to play without a referrer; the page itself sends none.
       iframe.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
+      videoBox.classList.remove('is-portrait'); // embeds are 16:9
       video.replaceWith(iframe);
       video = null;
       return;
     }
-    if (!video) return;
-    var sources = video.querySelectorAll('source[data-src]');
-    var lastSource = sources[sources.length - 1];
-    if (lastSource) lastSource.addEventListener('error', showVideoMissing);
+    if (!video || !videoSource) return;
+    videoSource.addEventListener('error', showVideoMissing);
     video.addEventListener('error', showVideoMissing);
     video.addEventListener('loadedmetadata', hideVideoMissing);
-    Array.prototype.forEach.call(sources, function (so) { so.src = so.getAttribute('data-src'); });
-    var poster = video.getAttribute('data-poster');
-    if (poster) video.poster = poster;
-    video.load();
+    setVideoVariant(true); // attaches the chosen file and poster, then load()
     // If the element still looks sourceless, confirm with a HEAD request before
     // showing the overlay.
     setTimeout(function () {
-      if (!video || video.readyState > 0 || video.networkState !== HTMLMediaElement.NETWORK_NO_SOURCE || !lastSource) return;
-      fetch(lastSource.src, { method: 'HEAD', cache: 'no-store' })
+      if (!video || video.readyState > 0 || video.networkState !== HTMLMediaElement.NETWORK_NO_SOURCE || !videoSource.src) return;
+      fetch(videoSource.src, { method: 'HEAD', cache: 'no-store' })
         .then(function (r) { if (!r.ok && video && video.readyState === 0) showVideoMissing(); })
         .catch(function () {});
     }, 300);
@@ -212,6 +257,7 @@
     document.body.classList.toggle('theme-dark', dark);
     Array.prototype.forEach.call(themeMetas, function (m) { m.setAttribute('content', dark ? '#111111' : '#f6f3ee'); });
     if (hadFocus) deck.focus({ preventScroll: true });
+    armVideo(); // only does anything on the video slide, once it is released
     loadImages(s);
     loadImages(slides[i + 1], true);
     loadImages(slides[i - 1], true);

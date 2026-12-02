@@ -25,12 +25,19 @@ linux-server.jpg ........... slide 20, Linux server close-up
 phone-coffee.jpg ........... slide 22, phone beside a cup of coffee
 
 VIDEO (slide 14, files in assets/, not assets/img/)
-suzy-clip.mp4 .... the Suzy clip. The current file is a 4 second placeholder; overwrite it.
-suzy-poster.jpg .. the still shown before play (16:9). Replace with a frame from the clip.
-Encode the clip like this (plays on iPhone Safari and Android Chrome):
-  ffmpeg -i in.mov -c:v libx264 -profile:v high -pix_fmt yuv420p -crf 23 -preset slow -c:a aac -b:a 128k -movflags +faststart suzy-clip.mp4
+Two files of the same 15 second Suzy take. The deck picks one by screen shape:
+suzy-clip.mp4 .......... 16:9 (1920x1080), wide screens: projector, laptop, phone held sideways
+suzy-poster-16x9.jpg ... 16:9 still shown before play
+suzy-clip-9x16.mp4 ..... 9:16 (1080x1920), phones and other narrow portrait screens
+suzy-poster.jpg ........ 9:16 still shown before play
+Portrait screens at 3:4 or narrower get the 9:16 file; everything else gets 16:9. The frame
+takes the shape of the chosen file. Rotating mid-clip does not restart it: the switch waits
+until the clip is paused.
+Nothing loads until slide 14 is on screen and the presenter has released it.
+To replace a clip, overwrite the file with the same name. Encode like this (plays on iPhone Safari and Android Chrome):
+  ffmpeg -i in.mov -c:v libx264 -profile:v high -pix_fmt yuv420p -crf 23 -preset slow -c:a aac -b:a 128k -movflags +faststart out.mp4
 Aim for about 25 MB or less for a 15 to 20 second clip.
-If suzy-clip.mp4 is missing, the slide shows "Suzy clip not added yet" over the poster.
+If the chosen file is missing or fails, the slide shows "The Suzy clip failed to load." over the poster.
 To use YouTube or Vimeo instead, put the URL in data-embed-url on the video-box in index.html.
 
 ORG CHART (slide 21)

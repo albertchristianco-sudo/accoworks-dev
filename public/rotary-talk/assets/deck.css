@@ -400,12 +400,18 @@ button { font: inherit; color: inherit; }
   border-radius: var(--radius);
   overflow: hidden;
 }
+/* 9:16 take on narrow portrait screens: the frame follows the file, so the clip fills it. */
+.video-box.is-portrait {
+  width: min(100%, calc((100dvh - var(--pad-top) - var(--pad-bottom)) * 9 / 16));
+  aspect-ratio: 9 / 16;
+}
 .video-box > video, .video-box > iframe { width: 100%; height: 100%; border: 0; object-fit: contain; background: #000; }
+/* --video-poster is set by deck.js once the slide is released, so no poster loads early. */
 .video-missing {
   position: absolute; inset: 0; z-index: 3;
   display: grid; place-items: end center;
   padding: clamp(12px, 3vw, 40px);
-  background: #000 url("suzy-poster.jpg") center / cover no-repeat;
+  background: #000 var(--video-poster, none) center / cover no-repeat;
 }
 .video-missing p {
   background: rgba(0, 0, 0, 0.78); color: #fff; border: 2px dashed #ff8a4c;
@@ -678,7 +684,7 @@ body.theme-dark .bar { background: rgba(17, 17, 17, 0.94); }
 /* Missing clip: dim the poster so the message reads cleanly. */
 .video-missing {
   place-items: center;
-  background: linear-gradient(rgba(0, 0, 0, 0.72), rgba(0, 0, 0, 0.72)), #000 url("suzy-poster.jpg") center / cover no-repeat;
+  background: linear-gradient(rgba(0, 0, 0, 0.72), rgba(0, 0, 0, 0.72)), #000 var(--video-poster, none) center / cover no-repeat;
 }
 
 .suzy-wrap.has-img-inside > .ph-note { display: none; }

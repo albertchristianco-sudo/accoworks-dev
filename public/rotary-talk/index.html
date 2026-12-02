@@ -35,7 +35,11 @@
     assets/img/linux-server.jpg         slide 20  Linux server close-up
     assets/img/phone-coffee.jpg         slide 22  phone beside a cup of coffee
 
-  VIDEO (slide 14): assets/suzy-clip.mp4 and assets/suzy-poster.jpg. See the comment above the <video>.
+  VIDEO (slide 14), in assets/ (not assets/img/). See the comment above the <video>.
+    assets/suzy-clip.mp4          16:9 clip, wide screens
+    assets/suzy-poster-16x9.jpg   16:9 poster
+    assets/suzy-clip-9x16.mp4     9:16 clip, phones in portrait
+    assets/suzy-poster.jpg        9:16 poster
   The same list is in assets/README.txt.
 -->
 </head>
@@ -229,24 +233,27 @@
   <div class="inner">
     <div class="video-box" data-embed-url="">
       <!--
-        SUZY CLIP: drop the real clip into the repo at
-          public/rotary-talk/assets/suzy-clip.mp4
-        It is served at /rotary-talk/assets/suzy-clip.mp4 (replace the placeholder file of the same name).
-        Recommended encode (plays on iPhone Safari and Android Chrome):
-          ffmpeg -i in.mov -c:v libx264 -profile:v high -pix_fmt yuv420p -crf 23 -preset slow -c:a aac -b:a 128k -movflags +faststart suzy-clip.mp4
-        Keep it to about 25 MB or less for a 15 to 20 second clip.
-        Optional: replace assets/suzy-poster.jpg with a still from the clip.
-        The clip and poster are referenced with data-src / data-poster on purpose: deck.js attaches
-        them only once the presenter has released this slide, so nothing loads early.
+        SUZY CLIP: two files of the same 15 second take, in public/rotary-talk/assets/
+          suzy-clip.mp4          16:9, 1920x1080  wide screens: projector, laptop, phone in landscape
+          suzy-poster-16x9.jpg   16:9 still shown before play
+          suzy-clip-9x16.mp4     9:16, 1080x1920  phones and other narrow portrait screens
+          suzy-poster.jpg        9:16 still shown before play
+        Served at /rotary-talk/assets/<name>. deck.js picks one file by screen shape
+        (portrait at 3:4 or narrower gets 9:16, everything else 16:9) and sizes the frame to match.
+        On rotate it switches only while the clip is paused, so a rotate mid-clip does not restart it.
+        Encode (plays on iPhone Safari and Android Chrome):
+          ffmpeg -i in.mov -c:v libx264 -profile:v high -pix_fmt yuv420p -crf 23 -preset slow -c:a aac -b:a 128k -movflags +faststart out.mp4
+        The files are referenced with data-src* / data-poster* on purpose: deck.js attaches them only
+        when this slide is on screen AND the presenter has released it, so nothing loads early.
         Optional: to play from YouTube or Vimeo instead, put the video URL in data-embed-url above
         (only youtube.com, youtu.be and vimeo.com URLs are accepted; anything else is ignored).
       -->
-      <video class="video" controls playsinline webkit-playsinline preload="metadata" data-poster="assets/suzy-poster.jpg" aria-label="Suzy video clip, play with sound on">
-        <source data-src="assets/suzy-clip.mp4" type="video/mp4">
+      <video class="video" controls playsinline webkit-playsinline preload="metadata" data-poster="assets/suzy-poster-16x9.jpg" data-poster-portrait="assets/suzy-poster.jpg" aria-label="Suzy video clip, play with sound on">
+        <source data-src="assets/suzy-clip.mp4" data-src-portrait="assets/suzy-clip-9x16.mp4" type="video/mp4">
         <p>Your browser cannot play this video.</p>
       </video>
       <div class="video-missing" hidden>
-        <p><strong>Suzy clip not added yet.</strong> Drop suzy-clip.mp4 into /rotary-talk/assets/</p>
+        <p><strong>The Suzy clip failed to load.</strong> Reload the page to try again.</p>
       </div>
     </div>
   </div>
