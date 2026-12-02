@@ -19,7 +19,9 @@ flame-finish-ad.jpg ........ slide 9, real Flame & Finish ad, portrait 4:5
 suzy-grid.jpg .............. slide 12, ONE square screenshot of Suzy's page grid (covers all 9 tiles)
 suzy-tile-1.jpg to suzy-tile-9.jpg ... slide 12, OR nine single square posts
 commercial-shoot.jpg ....... slide 15, traditional shoot with models, crew and lights
-home-lab-rack.jpg .......... slide 19, wide photo of the home lab rack (about 21:9)
+home-lab-rack.jpg .......... slide 19, home lab photo. The current file is a portrait clip with black bars
+                             baked in; the "ph--homelab" class crops the bars. Remove that class from the
+                             figure in index.html if you replace it with an ordinary wide photo.
 mac-mini.jpg ............... slide 20, Mac Mini close-up
 linux-server.jpg ........... slide 20, Linux server close-up
 phone-coffee.jpg ........... slide 22, phone beside a cup of coffee

@@ -30,7 +30,8 @@
     assets/img/suzy-grid.jpg            slide 12  one screenshot of Suzy's page grid (covers all 9 tiles)
     assets/img/suzy-tile-1.jpg ... suzy-tile-9.jpg   slide 12  OR nine single posts, square
     assets/img/commercial-shoot.jpg     slide 15  traditional shoot: models, crew, lights
-    assets/img/home-lab-rack.jpg        slide 19  wide photo of the home lab rack
+    assets/img/home-lab-rack.jpg        slide 19  home lab photo (current file: portrait with black bars, cropped by
+                                                  class "ph--homelab"; remove that class for an ordinary wide photo)
     assets/img/mac-mini.jpg             slide 20  Mac Mini close-up
     assets/img/linux-server.jpg         slide 20  Linux server close-up
     assets/img/phone-coffee.jpg         slide 22  phone beside a cup of coffee
@@ -50,24 +51,26 @@
 <main id="deck" class="deck" tabindex="-1" aria-roledescription="slide deck" aria-label="Less Busywork, More Business">
 
 <!-- 1 TITLE -->
-<section class="slide s-title" data-title="Title" aria-roledescription="slide">
+<section class="slide s-title f-brick s-dark" data-title="Title" aria-roledescription="slide">
   <div class="inner">
-    <p class="kicker">Rotary Club of Cebu</p>
-    <h1 class="h-hero">Less Busywork, More Business</h1>
-    <p class="sub">Practical AI for Owners</p>
-    <p class="byline"><strong>Albert Co</strong><span>January 7, 2027</span></p>
+    <p class="venue">Rotary Club of Cebu</p>
+    <h1 class="h-hero"><span class="ln">Less Busywork,</span> <span class="ln ln--2">More Business</span></h1>
+    <div class="title-foot">
+      <p class="sub">Practical AI for Owners</p>
+      <p class="byline"><strong>Albert Co</strong><span>January 7, 2027</span></p>
+    </div>
   </div>
 </section>
 
 <!-- 2 TRANSITION -->
-<section class="slide s-line" data-title="A shop, not a computer" aria-roledescription="slide">
+<section class="slide s-line f-concrete" data-title="A shop, not a computer" aria-roledescription="slide">
   <div class="inner">
     <p class="h-line">I want to start with a shop, not a computer.</p>
   </div>
 </section>
 
 <!-- 3 FATHER'S SHOP -->
-<section class="slide s-photo-line" data-title="My father's shop" aria-roledescription="slide">
+<section class="slide s-photo-line f-steel s-dark" data-title="My father's shop" aria-roledescription="slide">
   <div class="inner split split--photo">
     <figure class="ph ph--photo" data-img="assets/img/father-shop.jpg" data-alt="My father's surplus shop floor" role="img" aria-label="Photo placeholder: my father's surplus shop floor">
       <figcaption class="ph__label"><span class="chip">Photo placeholder</span><strong>Father's surplus shop floor</strong><span class="ph__file">Drop assets/img/father-shop.jpg</span></figcaption>
@@ -77,7 +80,7 @@
 </section>
 
 <!-- 4 FLAME & FINISH -->
-<section class="slide s-brand" data-title="Flame &amp; Finish" aria-roledescription="slide">
+<section class="slide s-brand f-white" data-title="Flame &amp; Finish" aria-roledescription="slide">
   <div class="inner split split--brand">
     <div class="brand-col">
       <figure class="wordmark" data-img="assets/img/flame-finish-logo.png" data-fit="contain" data-alt="Flame &amp; Finish logo" role="img" aria-label="Logo placeholder: Flame and Finish wordmark">
@@ -93,7 +96,7 @@
 </section>
 
 <!-- 5 THE NUMBER -->
-<section class="slide s-number" data-title="₱1.2 million" aria-roledescription="slide">
+<section class="slide s-number f-char s-dark" data-title="₱1.2 million" aria-roledescription="slide">
   <div class="inner">
     <p class="h-number"><span class="accent">₱1.2 million</span>, and months of waiting</p>
     <p class="caption">A proper connected system, quoted in 2015.</p>
@@ -101,7 +104,7 @@
 </section>
 
 <!-- 6 THE GATE -->
-<section class="slide s-gate" data-title="The gate" aria-roledescription="slide">
+<section class="slide s-gate f-oak" data-title="The gate" aria-roledescription="slide">
   <div class="inner split split--gate">
     <div class="gate-photo">
       <h2 class="h-title">No pass, no exit.</h2>
@@ -128,7 +131,7 @@
 </section>
 
 <!-- 7 STOCK DIAGRAM -->
-<section class="slide s-flow" data-title="Stock moves itself" aria-roledescription="slide">
+<section class="slide s-flow f-concrete" data-title="Stock moves itself" aria-roledescription="slide">
   <div class="inner">
     <h2 class="h-title">Nobody types the same list twice.</h2>
     <div class="flow" role="img" aria-label="Diagram: Shipment arrives, so stock goes up. Invoice issued, so stock goes down.">
@@ -147,7 +150,7 @@
 </section>
 
 <!-- 8 QUARTERLY COUNT -->
-<section class="slide s-photo-line" data-title="Humans stay in the loop" aria-roledescription="slide">
+<section class="slide s-photo-line f-walnut s-dark" data-title="Humans stay in the loop" aria-roledescription="slide">
   <div class="inner split split--photo">
     <figure class="ph ph--photo" data-img="assets/img/quarterly-count.jpg" data-alt="Staff doing the quarterly stock count" role="img" aria-label="Photo placeholder: staff doing a physical stock count with a clipboard or tablet">
       <figcaption class="ph__label"><span class="chip">Photo placeholder</span><strong>Quarterly count: staff with clipboard or tablet</strong><span class="ph__file">Drop assets/img/quarterly-count.jpg</span></figcaption>
@@ -165,7 +168,7 @@
 </section>
 
 <!-- 9 SLOP VS TASTE -->
-<section class="slide s-versus" data-title="Slop versus taste" aria-roledescription="slide">
+<section class="slide s-versus f-concrete" data-title="Slop versus taste" aria-roledescription="slide">
   <div class="inner">
     <div class="versus">
       <figure class="versus__item">
@@ -186,7 +189,7 @@
 </section>
 
 <!-- 10 THE COOK -->
-<section class="slide s-line" data-title="Taste the soup" aria-roledescription="slide">
+<section class="slide s-line f-white" data-title="Taste the soup" aria-roledescription="slide">
   <div class="inner">
     <p class="lead">A very fast cook who has no tongue.</p>
     <p class="h-line">Somebody has to taste the soup.</p>
@@ -194,14 +197,14 @@
 </section>
 
 <!-- 11 JUDGMENT -->
-<section class="slide s-line" data-title="Judgment" aria-roledescription="slide">
+<section class="slide s-line f-brick s-dark" data-title="Judgment" aria-roledescription="slide">
   <div class="inner">
-    <p class="h-line">The machine made production cheap. <span class="accent">Judgment is still expensive, and you are the one who has it.</span></p>
+    <p class="h-line stair"><span class="st">The machine made</span> <span class="st">production cheap.</span> <span class="accent"><span class="st">Judgment is still expensive,</span> <span class="st">and you are the one</span> <span class="st">who has it.</span></span></p>
   </div>
 </section>
 
 <!-- 12 SUZY GRID -->
-<section class="slide s-suzy" data-title="Meet Suzy" aria-roledescription="slide">
+<section class="slide s-suzy f-oak" data-title="Meet Suzy" aria-roledescription="slide">
   <div class="inner">
     <div class="suzy-wrap">
       <div class="suzy-grid ph-grid" data-img="assets/img/suzy-grid.jpg" data-alt="Suzy's page in grid view" role="img" aria-label="Placeholder: grid view of Suzy's page, nine posts">
@@ -222,14 +225,14 @@
 </section>
 
 <!-- 13 REVEAL -->
-<section class="slide s-line s-dark" data-title="The reveal" aria-roledescription="slide">
+<section class="slide s-line f-char s-dark" data-title="The reveal" aria-roledescription="slide">
   <div class="inner">
     <p class="h-line">Suzy is not a real person.<br><span class="accent">I built her.</span></p>
   </div>
 </section>
 
 <!-- 14 SUZY VIDEO -->
-<section class="slide s-video s-dark" data-title="Suzy on video" aria-roledescription="slide">
+<section class="slide s-video f-char s-dark" data-title="Suzy on video" aria-roledescription="slide">
   <div class="inner">
     <div class="video-box" data-embed-url="">
       <!--
@@ -260,7 +263,7 @@
 </section>
 
 <!-- 15 OLD WAY -->
-<section class="slide s-photo-line" data-title="Old way, today" aria-roledescription="slide">
+<section class="slide s-photo-line f-oak" data-title="Old way, today" aria-roledescription="slide">
   <div class="inner split split--photo">
     <figure class="ph ph--photo" data-img="assets/img/commercial-shoot.jpg" data-alt="A traditional commercial shoot with models, crew and lights" role="img" aria-label="Photo placeholder: traditional commercial shoot with models, crew and lights">
       <figcaption class="ph__label"><span class="chip">Photo placeholder</span><strong>Traditional shoot: models, crew, lights</strong><span class="ph__file">Drop assets/img/commercial-shoot.jpg</span></figcaption>
@@ -273,14 +276,14 @@
 </section>
 
 <!-- 16 MY EYE -->
-<section class="slide s-line" data-title="My eye" aria-roledescription="slide">
+<section class="slide s-line f-brick s-dark" data-title="My eye" aria-roledescription="slide">
   <div class="inner">
     <p class="h-line">Without my eye, Suzy is slop with a nice smile.</p>
   </div>
 </section>
 
 <!-- 17 CONSULTANT VS STAFF -->
-<section class="slide s-vs" data-title="Consultant or staff" aria-roledescription="slide">
+<section class="slide s-vs f-split s-dark" data-title="Consultant or staff" aria-roledescription="slide">
   <div class="inner">
     <div class="vs">
       <div class="vs__card vs__card--muted"><p>A consultant you visit.</p></div>
@@ -290,24 +293,23 @@
 </section>
 
 <!-- 18 HIRING -->
-<section class="slide s-line" data-title="Start hiring" aria-roledescription="slide">
+<section class="slide s-line f-white" data-title="Start hiring" aria-roledescription="slide">
   <div class="inner">
     <p class="h-line">The real change happens when you stop visiting and <span class="accent">start hiring.</span></p>
   </div>
 </section>
 
 <!-- 19 HOME LAB -->
-<section class="slide s-wide s-dark" data-title="The home lab" aria-roledescription="slide">
+<section class="slide s-wide f-char s-dark" data-title="The home lab" aria-roledescription="slide">
   <div class="inner">
-    <figure class="ph ph--wide" data-img="assets/img/home-lab-rack.jpg" data-alt="The home lab rack" role="img" aria-label="Photo placeholder: wide photo of the home lab rack">
+    <figure class="ph ph--wide ph--homelab" data-img="assets/img/home-lab-rack.jpg" data-alt="The home lab rack" role="img" aria-label="Photo placeholder: wide photo of the home lab rack">
       <figcaption class="ph__label"><span class="chip">Photo placeholder</span><strong>Home lab rack, wide shot</strong><span class="ph__file">Drop assets/img/home-lab-rack.jpg</span></figcaption>
     </figure>
-    <p class="h-line h-line--below">Other men my age buy a motorcycle. <span class="accent">I bought this.</span></p>
   </div>
 </section>
 
 <!-- 20 MAC MINI + LINUX SERVER -->
-<section class="slide s-pair" data-title="Two machines" aria-roledescription="slide">
+<section class="slide s-pair f-walnut s-dark" data-title="Two machines" aria-roledescription="slide">
   <div class="inner">
     <div class="pair">
       <figure class="pair__item">
@@ -332,7 +334,7 @@
   Keep exactly 22 agent items. All 22 have plain job titles (no bot names).
   Move an <li> between the groups to change who reports where; rename a group in its <h3>.
 -->
-<section class="slide s-org" data-title="The staff roster" aria-roledescription="slide">
+<section class="slide s-org f-white" data-title="The staff roster" aria-roledescription="slide">
   <div class="inner">
     <h2 class="h-title">22 staff. One boss.</h2>
     <div class="org" aria-label="Org chart: 22 AI agents reporting to Albert">
@@ -385,7 +387,7 @@
 </section>
 
 <!-- 22 MORNING BRIEF -->
-<section class="slide s-brief" data-title="The morning brief" aria-roledescription="slide">
+<section class="slide s-brief f-oak" data-title="The morning brief" aria-roledescription="slide">
   <div class="inner brief-layout">
     <figure class="ph ph--photo brief-photo" data-img="assets/img/phone-coffee.jpg" data-alt="My phone beside a cup of coffee on the breakfast table" role="img" aria-label="Photo placeholder: phone beside a cup of coffee on the breakfast table">
       <figcaption class="ph__label"><span class="chip">Photo placeholder</span><strong>Phone beside coffee</strong><span class="ph__file">Drop assets/img/phone-coffee.jpg</span></figcaption>
@@ -413,7 +415,7 @@
 </section>
 
 <!-- 23 HYBRID OWNER -->
-<section class="slide s-hybrid" data-title="The Hybrid Owner" aria-roledescription="slide">
+<section class="slide s-hybrid f-concrete" data-title="The Hybrid Owner" aria-roledescription="slide">
   <div class="inner">
     <p class="hybrid__words">Founder. Builder. Marketer.</p>
     <div class="hybrid" role="img" aria-label="Three circles, Founder, Builder and Marketer, merge into one circle: The Hybrid Owner">
@@ -427,14 +429,14 @@
 </section>
 
 <!-- 24 HOMEWORK -->
-<section class="slide s-line" data-title="Your homework" aria-roledescription="slide">
+<section class="slide s-line f-brick s-dark" data-title="Your homework" aria-roledescription="slide">
   <div class="inner">
     <p class="h-line">What one task would you hand to a machine tomorrow?</p>
   </div>
 </section>
 
 <!-- 25 FINAL -->
-<section class="slide s-final" data-title="Flame &amp; Finish" aria-roledescription="slide">
+<section class="slide s-final f-white" data-title="Flame &amp; Finish" aria-roledescription="slide">
   <div class="inner">
     <figure class="wordmark wordmark--final" data-img="assets/img/flame-finish-logo.png" data-fit="contain" data-alt="Flame &amp; Finish logo" role="img" aria-label="Logo placeholder: Flame and Finish wordmark">
       <span class="wordmark__text">Flame <span class="amp">&amp;</span> Finish</span>
