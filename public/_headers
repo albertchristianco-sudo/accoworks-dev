@@ -24,3 +24,16 @@
   Referrer-Policy: no-referrer
   X-Frame-Options: DENY
   X-Content-Type-Options: nosniff
+
+# Rotary Club of Cebu talk deck (January 7, 2027) served at /rotary-talk/ . The audience
+# opens the same link on their phones, so keep it out of search results and stop the URL
+# leaking via Referer.
+/rotary-talk/*
+  X-Robots-Tag: noindex, nofollow
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+
+# Rotary talk presenter page. Public, holds no presenter material; control needs the key.
+# /rotary-talk/* above already adds noindex, no-referrer and nosniff here; only add new ones.
+/rotary-talk/present/*
+  X-Frame-Options: DENY
