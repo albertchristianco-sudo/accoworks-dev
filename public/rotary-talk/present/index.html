@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en" class="no-js" data-deck-mode="present">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#f6f3ee">
+<base href="/rotary-talk/">
+<title>Presenter | Less Busywork, More Business</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23141414'/%3E%3Ccircle cx='32' cy='32' r='12' fill='%23d9480f'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="assets/deck.css">
+<link rel="stylesheet" href="assets/present.css">
+<script>document.documentElement.className = "js";</script>
+<script src="assets/present.js" defer></script>
+<!--
+  PRESENTER PAGE for the Rotary talk deck. Served at https://accoworks.dev/rotary-talk/present/
+  It loads the slides from /rotary-talk/ and publishes the current slide to /api/rotary-talk,
+  which caps what audience phones can see. The key is typed in, kept in sessionStorage for this
+  tab only, and sent as a header. This file holds no presenter material; a notes file can be
+  loaded from the presenter's own laptop and stays in memory.
+-->
+</head>
+<body class="present">
+
+<form class="gate" id="gate" autocomplete="off" novalidate>
+  <div class="gate__card">
+    <p class="kicker">Rotary talk</p>
+    <h1 class="gate__title">Presenter</h1>
+    <label class="gate__label" for="gate-key">Presenter key</label>
+    <input class="gate__input" id="gate-key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" required>
+    <button type="submit" class="btn btn--text gate__go">Unlock</button>
+    <p class="gate__msg" id="gate-msg" role="alert"></p>
+    <noscript><p class="gate__msg">This page needs JavaScript.</p></noscript>
+  </div>
+</form>
+
+<div class="stage" id="stage" hidden>
+  <div class="progress" aria-hidden="true"><div class="progress__bar"></div></div>
+  <main id="deck" class="deck" tabindex="-1" aria-roledescription="slide deck" aria-label="Less Busywork, More Business"></main>
+
+  <nav class="bar" aria-label="Slide controls">
+    <div class="bar__group">
+      <button type="button" class="btn btn--text" id="btn-panel" aria-expanded="true" aria-controls="panel">Panel</button>
+      <button type="button" class="btn" id="btn-help" aria-label="Keyboard help" aria-haspopup="dialog">?</button>
+      <button type="button" class="btn" id="btn-fs" aria-label="Fullscreen" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+    <div class="bar__group">
+      <button type="button" class="btn" id="btn-prev" aria-label="Previous slide">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+      <p class="counter" id="counter" aria-live="polite" aria-atomic="true">1 / 25</p>
+      <button type="button" class="btn" id="btn-next" aria-label="Next slide">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+    </div>
+  </nav>
+
+  <aside class="panel" id="panel" aria-label="Presenter controls">
+    <div class="panel__head">
+      <p class="panel__now">Slide <strong id="p-slide">1</strong> of 25 <span class="panel__title" id="p-title"></span></p>
+      <button type="button" class="btn btn--text" id="p-hide">Hide</button>
+    </div>
+    <div class="panel__row">
+      <button type="button" class="btn btn--text" id="p-prev">Previous</button>
+      <button type="button" class="btn btn--text btn--strong" id="p-next">Next</button>
+    </div>
+    <div class="panel__row">
+      <button type="button" class="btn btn--text" id="p-lock">Lock to slide 1</button>
+      <button type="button" class="btn btn--text" id="p-release">Release all slides</button>
+    </div>
+    <p class="panel__status" id="p-status" role="status" aria-live="polite">Not published yet.</p>
+    <div class="panel__row">
+      <label class="btn btn--text panel__file">Load speaker notes<input type="file" id="p-file" accept=".json,application/json"></label>
+      <button type="button" class="btn btn--text" id="p-signout">Forget key</button>
+    </div>
+    <div class="panel__notes" id="p-notes" hidden></div>
+  </aside>
+
+  <div class="help" id="help" role="dialog" aria-modal="true" aria-labelledby="help-title" hidden>
+    <div class="help__card">
+      <h2 id="help-title">Keys</h2>
+      <dl>
+        <div><dt>Right, Down, Page Down, Space</dt><dd>Next slide (audience follows)</dd></div>
+        <div><dt>Left, Up, Page Up</dt><dd>Previous slide (audience follows)</dd></div>
+        <div><dt>Home, End</dt><dd>First, last slide</dd></div>
+        <div><dt>P</dt><dd>Show or hide the panel</dd></div>
+        <div><dt>F</dt><dd>Fullscreen</dd></div>
+        <div><dt>? or H</dt><dd>This help</dd></div>
+      </dl>
+      <button type="button" class="btn btn--text" id="btn-help-close">Close</button>
+    </div>
+  </div>
+</div>
+</body>
+</html>

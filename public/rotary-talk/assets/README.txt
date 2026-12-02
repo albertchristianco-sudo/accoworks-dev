@@ -1,0 +1,42 @@
+ROTARY TALK DECK: ASSETS
+Served at https://accoworks.dev/rotary-talk/ (repo folder: public/rotary-talk/)
+
+HOW TO ADD A PHOTO
+Save the file with the exact name below into public/rotary-talk/assets/img/
+It replaces its placeholder automatically. No code changes needed.
+Photos fill their frame (object-fit: cover), so the center of the photo matters most.
+The logo is shown whole (object-fit: contain); use a PNG with a transparent background.
+Keep each photo under about 400 KB (JPEG, about 1600 px on the long side).
+
+EXPECTED FILES (assets/img/)
+father-shop.jpg ............ slide 3, old photo of the surplus shop floor
+flame-finish-logo.png ...... slides 4 and 25, Flame & Finish logo
+warehouse-showroom.jpg ..... slide 4, warehouse or showroom
+warehouse-gate.jpg ......... slide 6, warehouse gate with the guard on duty
+quarterly-count.jpg ........ slide 8, staff counting stock with a clipboard or tablet
+ai-slop-flyer.jpg .......... slide 9, generic AI "slop" flyer, portrait 4:5
+flame-finish-ad.jpg ........ slide 9, real Flame & Finish ad, portrait 4:5
+suzy-grid.jpg .............. slide 12, ONE square screenshot of Suzy's page grid (covers all 9 tiles)
+suzy-tile-1.jpg to suzy-tile-9.jpg ... slide 12, OR nine single square posts
+commercial-shoot.jpg ....... slide 15, traditional shoot with models, crew and lights
+home-lab-rack.jpg .......... slide 19, wide photo of the home lab rack (about 21:9)
+mac-mini.jpg ............... slide 20, Mac Mini close-up
+linux-server.jpg ........... slide 20, Linux server close-up
+phone-coffee.jpg ........... slide 22, phone beside a cup of coffee
+
+VIDEO (slide 14, files in assets/, not assets/img/)
+suzy-clip.mp4 .... the Suzy clip. The current file is a 4 second placeholder; overwrite it.
+suzy-poster.jpg .. the still shown before play (16:9). Replace with a frame from the clip.
+Encode the clip like this (plays on iPhone Safari and Android Chrome):
+  ffmpeg -i in.mov -c:v libx264 -profile:v high -pix_fmt yuv420p -crf 23 -preset slow -c:a aac -b:a 128k -movflags +faststart suzy-clip.mp4
+Aim for about 25 MB or less for a 15 to 20 second clip.
+If suzy-clip.mp4 is missing, the slide shows "Suzy clip not added yet" over the poster.
+To use YouTube or Vimeo instead, put the URL in data-embed-url on the video-box in index.html.
+
+ORG CHART (slide 21)
+Edit the <li class="agent"> items in index.html (search for EDIT ME). Keep exactly 22.
+
+PRESENTER SYNC
+Audience phones can only see slides up to the presenter's current slide.
+The presenter page is /rotary-talk/present/ and needs the presenter key, which is not in this repo.
+The slide cap is served by functions/api/rotary-talk.js.
