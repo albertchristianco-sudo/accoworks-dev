@@ -4,6 +4,10 @@
    2. Load the slides from the audience page, then start deck.js in "present" mode.
    3. Every slide change POSTs the slide number to /api/rotary-talk, which caps the audience.
       While all slides are released, slide changes stay local; only "Lock" resumes publishing.
+      Each POST times out after POST_TIMEOUT_MS and is retried, so one hung request on venue
+      wifi cannot hold the queue.
+   4. The presenter's slide and mode are kept in sessionStorage. On reload the page resumes
+      from there and re-sends it; the API (which can lag ~60s behind) is only the fallback.
    An optional notes JSON can be loaded from the presenter's own disk. It is read in memory,
    rendered through an allow-list of tags, and never uploaded. */
 (function () {
@@ -12,7 +16,10 @@
   var API = '/api/rotary-talk';
   var DECK_URL = '/rotary-talk/';
   var STORE = 'rotaryPresenterKey';
+  var SPOT = 'rotaryPresenterSpot'; // { slide, mode } for this tab
   var MIN_GAP_MS = 1100; // KV takes about one write per second per key
+  var POST_TIMEOUT_MS = 5000;
+  var TOO_MANY = 'Too many attempts from this network. Wait a few minutes, then paste the key again.';
 
   var $ = function (id) { return document.getElementById(id); };
   var gate = $('gate');
@@ -30,6 +37,42 @@
   var started = false;
   var quiet = false;
   var knownMode = null; // 'follow' | 'released' once known
+  var needsSync = false; // the start-up read was refused; redo it once a key is accepted
+
+  // Read before deck.js fires its first show event, which would overwrite it.
+  var savedSpot = readSpot();
+
+  function readSpot() {
+    try {
+      var v = JSON.parse(sessionStorage.getItem(SPOT) || 'null');
+      if (v && Number.isInteger(v.slide) && v.slide >= 1) {
+        return { slide: v.slide, mode: v.mode === 'released' ? 'released' : 'follow' };
+      }
+    } catch (err) { /* private mode or junk */ }
+    return null;
+  }
+
+  function saveSpot() {
+    if (!window.__deck) return;
+    try {
+      sessionStorage.setItem(SPOT, JSON.stringify({ slide: window.__deck.index + 1, mode: knownMode || 'follow' }));
+    } catch (err) { /* private mode */ }
+  }
+
+  function setKnownMode(m) {
+    knownMode = m;
+    saveSpot();
+  }
+
+  // fetch with an abort timer; an abort rejects like a network error.
+  function timedFetch(url, opts) {
+    var ctl = typeof AbortController === 'function' ? new AbortController() : null;
+    var timer = ctl ? setTimeout(function () { ctl.abort(); }, POST_TIMEOUT_MS) : 0;
+    if (ctl) opts.signal = ctl.signal;
+    return fetch(url, opts).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (d) { return { r: r, d: d }; });
+    }).then(function (res) { clearTimeout(timer); return res; }, function (err) { clearTimeout(timer); throw err; });
+  }
 
   function forgetKey(msg) {
     key = '';
@@ -61,12 +104,15 @@
   var sending = false;
   var lastSent = 0;
   var pumpTimer = 0;
+  var retryAt = 0; // after a failure, nothing is sent before this time
 
   function publish(body) {
     if (body.action) {
+      needsSync = false; // an explicit Lock / Release beats a pending start-up read
+      savedSpot = null;
       wantedAction = body;
       wantedSlide = null; // lock resets to slide 1; release-all opens everything
-      knownMode = body.action === 'release-all' ? 'released' : 'follow';
+      setKnownMode(body.action === 'release-all' ? 'released' : 'follow');
     } else {
       wantedSlide = body;
     }
@@ -80,7 +126,7 @@
 
   function pump() {
     if (sending || (!wantedAction && !wantedSlide) || !key) return;
-    var wait = MIN_GAP_MS - (Date.now() - lastSent);
+    var wait = Math.max(MIN_GAP_MS - (Date.now() - lastSent), retryAt - Date.now());
     if (wait > 0) {
       clearTimeout(pumpTimer);
       pumpTimer = setTimeout(pump, wait);
@@ -92,17 +138,17 @@
     sending = true;
     lastSent = Date.now();
     setStatus('Sending ' + describe(body) + '...');
-    fetch(API, {
+    timedFetch(API, {
       method: 'POST',
       cache: 'no-store',
       credentials: 'omit',
       headers: { 'content-type': 'application/json', authorization: 'Bearer ' + key },
       body: JSON.stringify(body),
-    }).then(function (r) {
-      return r.json().catch(function () { return {}; }).then(function (d) { return { r: r, d: d }; });
     }).then(function (res) {
       if (res.r.ok) {
-        if (!wantedAction && (res.d.mode === 'released' || res.d.mode === 'follow')) knownMode = res.d.mode;
+        // The server returns the state it just wrote (after a lock: follow at 1). A newer
+        // queued action has already set the mode it implies, so it wins.
+        if (!wantedAction && (res.d.mode === 'released' || res.d.mode === 'follow')) setKnownMode(res.d.mode);
         var mode = res.d.mode === 'released' ? 'all slides released' : 'audience capped at slide ' + res.d.slide;
         setStatus('OK ' + clock() + ': ' + mode + '.', true);
         return;
@@ -113,10 +159,16 @@
         forgetKey('That key was not accepted. Paste it again.');
         return;
       }
+      if (res.r.status === 429) {
+        requeue(body);
+        forgetKey(TOO_MANY);
+        return;
+      }
       setStatus('Failed ' + clock() + ' (' + res.r.status + '): ' + (res.d.error || 'server error') + ' Retrying.', false);
       retry(body);
-    }).catch(function () {
-      setStatus('Failed ' + clock() + ': no connection. Retrying.', false);
+    }).catch(function (err) {
+      var why = err && err.name === 'AbortError' ? 'no answer in ' + (POST_TIMEOUT_MS / 1000) + 's' : 'no connection';
+      setStatus('Failed ' + clock() + ': ' + why + '. Retrying.', false);
       retry(body);
     }).then(function () {
       sending = false;
@@ -126,8 +178,7 @@
 
   function retry(body) {
     requeue(body);
-    clearTimeout(pumpTimer);
-    pumpTimer = setTimeout(pump, 2000);
+    retryAt = Date.now() + 2000; // pump() waits for this, so the 2 s back-off really holds
   }
 
   function describe(body) {
@@ -240,6 +291,9 @@
     var s = document.querySelectorAll('#deck > .slide')[i];
     $('p-title').textContent = s ? '(' + (s.getAttribute('data-title') || '') + ')' : '';
     renderNotes();
+    // A real move by the presenter beats a start-up read that has not come back yet.
+    if (!quiet && needsSync && key) { needsSync = false; savedSpot = null; }
+    if (started && !needsSync && window.__deck) saveSpot();
     if (quiet) return;
     if (knownMode === 'released') {
       setStatus('All slides are released, so slide changes are not sent. Lock to slide 1 to resume.');
@@ -282,24 +336,66 @@
         if (!window.__deck) throw new Error('deck did not start');
         document.addEventListener('deck:show', onShow);
         // Label the panel for the slide deck.js opened on; the presenter has not moved yet.
+        // needsSync keeps this first show from overwriting the saved spot.
+        needsSync = true;
         quiet = true;
         try { onShow({ detail: { index: window.__deck.index } }); } finally { quiet = false; }
-        return fetch(API, { cache: 'no-store', credentials: 'omit' }).then(function (r) { return r.ok ? r.json() : null; });
-      })
-      .then(function (st) {
-        if (st && Number.isInteger(st.slide)) {
-          if (!wantedAction && (st.mode === 'released' || st.mode === 'follow')) knownMode = st.mode;
-          if (st.mode === 'follow') goQuiet(st.slide - 1);
-          setStatus(st.mode === 'released'
-            ? 'Connected. All slides are released. Lock to slide 1 before the talk.'
-            : 'Connected. Audience is at slide ' + st.slide + '.', true);
-        } else {
-          setStatus('Slides loaded, but the audience position could not be read.', false);
-        }
+        sync();
       })
       .catch(function (err) {
         setStatus('Could not start: ' + (err && err.message ? err.message : 'error') + '. Reload the page.', false);
       });
+  }
+
+  // Where to stand after (re)loading. This tab's own last slide wins: it is newer than
+  // anything KV can return. Without one, ask the API with the key (skips the edge cache,
+  // may still trail by up to ~60s).
+  function sync() {
+    var total = document.querySelectorAll('#deck > .slide').length;
+    if (savedSpot && savedSpot.slide <= total) {
+      var spot = savedSpot;
+      savedSpot = null;
+      needsSync = false;
+      goQuiet(spot.slide - 1);
+      if (spot.mode === 'released') {
+        setKnownMode('released');
+        setStatus('Resumed at slide ' + spot.slide + '. All slides are released. Lock to slide 1 to resume.', true);
+      } else {
+        setKnownMode('follow');
+        publish({ slide: spot.slide }); // re-send: KV may still hold an older slide
+      }
+      return;
+    }
+    if (!key) return; // the gate is showing; sync runs again after a key is accepted
+    timedFetch(API, {
+      cache: 'no-store',
+      credentials: 'omit',
+      headers: { authorization: 'Bearer ' + key },
+    }).then(function (res) {
+      if (res.r.status === 401) { forgetKey('That key was not accepted. Paste it again.'); return; }
+      if (res.r.status === 429) { forgetKey(TOO_MANY); return; }
+      if (!needsSync) return; // the presenter already moved and published; keep that
+      needsSync = false;
+      var st = res.r.ok ? res.d : null;
+      if (st && Number.isInteger(st.slide)) {
+        // Released is shown and keeps slide changes local, but Lock always publishes and
+        // switches back to follow, so a stale "released" never blocks it.
+        if (!wantedAction && (st.mode === 'released' || st.mode === 'follow')) knownMode = st.mode;
+        if (st.mode === 'follow') goQuiet(st.slide - 1);
+        saveSpot();
+        setStatus(st.mode === 'released'
+          ? 'Connected. All slides are released. Lock to slide 1 before the talk.'
+          : 'Connected. Audience is at slide ' + st.slide + '.', true);
+      } else {
+        saveSpot();
+        setStatus('Slides loaded, but the audience position could not be read.', false);
+      }
+    }).catch(function () {
+      if (!needsSync) return;
+      needsSync = false;
+      saveSpot();
+      setStatus('Slides loaded, but the audience position could not be read.', false);
+    });
   }
 
   gate.addEventListener('submit', function (e) {
@@ -311,6 +407,7 @@
     try { sessionStorage.setItem(STORE, key); } catch (err) { /* private mode: key lives in memory */ }
     gateMsg.textContent = '';
     start();
+    if (needsSync && window.__deck) sync();
     pump(); // anything queued while the key was missing
   });
 

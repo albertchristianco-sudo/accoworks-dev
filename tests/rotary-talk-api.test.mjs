@@ -114,64 +114,138 @@ test('missing env secret is 503 even with a key', async () => {
   assert.deepEqual((await getState(e)).body, { slide: 1, mode: 'follow' });
 });
 
-const rlKey = (ip = '203.0.113.7') => `rotary-talk:rl:${ip}:${Math.floor(Date.now() / 1000 / 600)}`;
+// Fake Cache API installed on globalThis for one test.
+function installCache(t, impl) {
+  const store = new Map();
+  const cache = impl ?? {
+    store,
+    async match(req) { return store.get(req.url)?.clone(); },
+    async put(req, res) { store.set(req.url, res); },
+  };
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'caches');
+  Object.defineProperty(globalThis, 'caches', { configurable: true, value: { default: cache } });
+  t.after(() => {
+    if (descriptor) Object.defineProperty(globalThis, 'caches', descriptor);
+    else delete globalThis.caches;
+  });
+  return cache;
+}
 
-test('limiter counts only failed auth: wrong keys hit 429, the presenter is never limited', async () => {
-  const e = env();
+function countingKv() {
+  const kv = fakeKv();
+  kv.puts = [];
+  kv.gets = [];
+  const innerPut = kv.put;
+  const innerGet = kv.get;
+  kv.put = async (k, v, o) => { kv.puts.push(k); return innerPut(k, v, o); };
+  kv.get = async (k, o) => { kv.gets.push(k); return innerGet(k, o); };
+  return kv;
+}
+
+const rlUrl = (ip = '203.0.113.7') => `https://accoworks.dev/api/rotary-talk/__rl/${ip}/${Math.floor(Date.now() / 1000 / 600)}`;
+
+test('POST with no key header is 401 and touches no store (no KV, no cache)', async (t) => {
+  const cache = installCache(t);
+  const kv = countingKv();
+  const e = env({ REACTIONS: kv });
+  for (let i = 0; i < 100; i++) {
+    assert.equal((await onRequestPost({ request: post({ slide: 5 }), env: e })).status, 401);
+  }
+  assert.equal((await onRequestPost({ request: post({ slide: 5 }, { authorization: 'Bearer  ' }), env: e })).status, 401);
+  assert.deepEqual(kv.puts, []);
+  assert.deepEqual(kv.gets, []);
+  assert.equal(cache.store.size, 0);
+});
+
+test('limiter counts only wrong keys, in the Cache API, never in KV; the presenter is never limited', async (t) => {
+  const cache = installCache(t);
+  const kv = countingKv();
+  const e = env({ REACTIONS: kv });
   for (let i = 0; i < 60; i++) {
     assert.equal((await onRequestPost({ request: post({ slide: 3 }, bearer('nope')), env: e })).status, 401, `attempt ${i}`);
   }
-  assert.equal(e.REACTIONS.map.get(rlKey()), '60');
+  assert.equal(await cache.store.get(rlUrl()).clone().text(), '60');
+  assert.match(cache.store.get(rlUrl()).headers.get('cache-control'), /^max-age=\d+$/);
   assert.equal((await onRequestPost({ request: post({ slide: 3 }, bearer('nope')), env: e })).status, 429);
-  assert.equal((await onRequestPost({ request: post({ slide: 3 }), env: e })).status, 429);
+  // A wrong-key GET shares the same budget.
+  assert.equal((await onRequestGet({ request: new Request(URL_, { headers: { ...bearer('nope'), 'cf-connecting-ip': '203.0.113.7' } }), env: e })).status, 429);
+  assert.deepEqual(kv.puts, [], 'failed auth never writes KV');
   // The presenter on the same IP (venue wifi) still gets through, and is not counted.
   assert.equal((await onRequestPost({ request: post({ slide: 4 }, bearer()), env: e })).status, 200);
-  assert.equal(e.REACTIONS.map.get(rlKey()), '60');
+  assert.equal(await cache.store.get(rlUrl()).clone().text(), '60');
+  assert.deepEqual(kv.puts, ['rotary-talk:cursor']);
 
-  const e2 = env();
+  const kv2 = countingKv();
   for (let i = 0; i < 100; i++) {
-    assert.equal((await onRequestPost({ request: post({ slide: (i % 25) + 1 }, bearer()), env: e2 })).status, 200);
+    assert.equal((await onRequestPost({ request: post({ slide: (i % 25) + 1 }, bearer()), env: env({ REACTIONS: kv2 }) })).status, 200);
   }
-  assert.equal([...e2.REACTIONS.map.keys()].filter((k) => k.startsWith('rotary-talk:rl:')).length, 0);
+  assert.ok(kv2.puts.every((k) => k === 'rotary-talk:cursor'));
 });
 
-test('limiter uses a fixed window key with a one-window TTL', async () => {
-  const puts = [];
-  const kv = fakeKv();
-  const inner = kv.put;
-  kv.put = async (k, v, opts) => { puts.push({ k, opts }); return inner(k, v); };
-  await onRequestPost({ request: post({ slide: 3 }, bearer('nope')), env: env({ REACTIONS: kv }) });
-  await onRequestPost({ request: post({ slide: 3 }, bearer('nope')), env: env({ REACTIONS: kv }) });
-  assert.equal(puts.length, 2);
-  assert.ok(puts.every((p) => p.k === rlKey() && p.opts?.expirationTtl === 600));
+test('limiter cache errors fail open but never skip the key check', async (t) => {
+  installCache(t, { async match() { throw new Error('cache down'); }, async put() { throw new Error('cache down'); } });
+  const e = env();
+  assert.equal((await onRequestPost({ request: post({ slide: 3 }, bearer('wrong')), env: e })).status, 401);
+  assert.equal((await onRequestPost({ request: post({ slide: 3 }, bearer()), env: e })).status, 200);
+  assert.deepEqual(JSON.parse(e.REACTIONS.map.get('rotary-talk:cursor')), { slide: 3, mode: 'follow' });
 });
 
-test('limiter KV errors fail open but never skip the key check', async () => {
-
-  let cursor = null;
-  const flaky = {
-    async get(key) { if (key.startsWith('rotary-talk:ip:')) throw new Error('kv down'); return cursor; },
-    async put(key, value) { if (key.startsWith('rotary-talk:ip:')) throw new Error('kv down'); cursor = value; },
-  };
-  const e2 = env({ REACTIONS: flaky });
-  assert.equal((await onRequestPost({ request: post({ slide: 3 }, bearer('wrong')), env: e2 })).status, 401);
-  assert.equal((await onRequestPost({ request: post({ slide: 3 }, bearer()), env: e2 })).status, 200);
-  assert.deepEqual(JSON.parse(cursor), { slide: 3, mode: 'follow' });
-});
-
-test('release-all sticks: a later slide POST stays released; only lock returns to follow at 1', async () => {
+test('slide POST after release-all sets follow and returns the written state (released sticks only on the client)', async () => {
   const e = env();
   assert.equal((await onRequestPost({ request: post({ slide: 9 }, bearer()), env: e })).status, 200);
-  assert.equal((await onRequestPost({ request: post({ action: 'release-all' }, bearer()), env: e })).status, 200);
+  const rel = await onRequestPost({ request: post({ action: 'release-all' }, bearer()), env: e });
+  assert.deepEqual(await rel.json(), { slide: 25, mode: 'released' });
 
   const res = await onRequestPost({ request: post({ slide: 4 }, bearer()), env: e });
   assert.equal(res.status, 200);
-  assert.deepEqual(await res.json(), { slide: 25, mode: 'released' });
-  assert.deepEqual((await getState(e)).body, { slide: 25, mode: 'released' });
+  assert.deepEqual(await res.json(), { slide: 4, mode: 'follow' });
+  assert.deepEqual((await getState(e)).body, { slide: 4, mode: 'follow' });
 
   assert.deepEqual(await (await onRequestPost({ request: post({ action: 'lock' }, bearer()), env: e })).json(), { slide: 1, mode: 'follow' });
   assert.deepEqual((await getState(e)).body, { slide: 1, mode: 'follow' });
-  assert.deepEqual(await (await onRequestPost({ request: post({ slide: 2 }, bearer()), env: e })).json(), { slide: 2, mode: 'follow' });
+});
+
+test('lock then slide always takes the new slide, even when KV reads are stale "released"', async () => {
+  const writes = [];
+  const staleKv = {
+    async get() { return JSON.stringify({ slide: 25, mode: 'released' }); }, // cached PoP value
+    async put(k, v) { writes.push([k, JSON.parse(v)]); },
+  };
+  const e = env({ REACTIONS: staleKv });
+  const lock = await onRequestPost({ request: post({ action: 'lock' }, bearer()), env: e });
+  assert.deepEqual(await lock.json(), { slide: 1, mode: 'follow' });
+  for (const n of [2, 3, 4]) {
+    const res = await onRequestPost({ request: post({ slide: n }, bearer()), env: e });
+    assert.equal(res.status, 200);
+    assert.deepEqual(await res.json(), { slide: n, mode: 'follow' });
+  }
+  assert.deepEqual(writes.map((w) => w[1].slide), [1, 2, 3, 4]);
+  assert.ok(writes.every((w) => w[0] === 'rotary-talk:cursor' && w[1].mode === 'follow'));
+});
+
+test('presenter GET with the key skips the edge cache and KV cacheTtl and is no-store', async (t) => {
+  const cache = installCache(t);
+  const kv = fakeKv();
+  const opts = [];
+  const innerGet = kv.get;
+  kv.get = async (k, o) => { opts.push(o); return innerGet(k); };
+  const e = env({ REACTIONS: kv });
+  // Prime the public edge cache with slide 1.
+  await onRequestGet({ request: new Request(URL_), env: e });
+  await kv.put('rotary-talk:cursor', JSON.stringify({ slide: 12, mode: 'follow' }));
+  assert.deepEqual(await (await onRequestGet({ request: new Request(URL_), env: e })).json(), { slide: 1, mode: 'follow' }, 'public GET is still cached');
+
+  for (const h of [bearer(), { 'x-presenter-key': TEST_KEY }]) {
+    const res = await onRequestGet({ request: new Request(URL_, { headers: h }), env: e });
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('cache-control'), 'no-store');
+    assert.deepEqual(await res.json(), { slide: 12, mode: 'follow' });
+  }
+  assert.deepEqual(opts.slice(1), [undefined, undefined], 'presenter reads pass no cacheTtl');
+  assert.equal(cache.store.size, 1, 'presenter reads are not written to the edge cache');
+
+  const bad = await onRequestGet({ request: new Request(URL_, { headers: bearer('nope') }), env: e });
+  assert.equal(bad.status, 401);
 });
 
 test('empty presenter key is 401 even when the secret is set', async () => {

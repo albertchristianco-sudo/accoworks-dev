@@ -2,20 +2,32 @@
 // Audience phones may only view slides up to the presenter's current position.
 //
 //   GET     /api/rotary-talk                     -> { slide, mode }   (public, edge-cached ~2s)
+//   GET     /api/rotary-talk  + presenter key    -> { slide, mode }   (skips the edge cache)
 //   POST    /api/rotary-talk  body { slide }     -> { slide, mode }   (presenter only)
 //   POST    /api/rotary-talk  body { action }    -> { slide, mode }   action: "release-all" | "lock"
 //   OPTIONS /api/rotary-talk                     -> CORS preflight
 //
 // mode is "follow" (audience follows the presenter and is capped at `slide`) or
-// "released" (every slide is open; audience is not pulled along). Released sticks: a
-// { slide } POST while released changes nothing; only { action: "lock" } leaves it.
+// "released" (every slide is open; audience is not pulled along). Every POST writes the
+// state it implies and returns exactly what it wrote, never a KV re-read: a KV get can
+// serve a value up to ~60s old, so a "released sticks" check on the server could swallow
+// slide changes right after a Lock. "Released sticks" is enforced on the presenter page,
+// which does not send ordinary slide changes while it knows all slides are released.
+// { slide } -> follow at that slide, "lock" -> follow at 1, "release-all" -> released at 25.
 //
-// GET is cached at the edge for GET_CACHE_SECONDS and reads KV with cacheTtl 60 (the KV
-// minimum), so many polling phones cost few KV reads. A phone served by another PoP can
-// lag the presenter by up to about 60 seconds; that is the accepted trade-off.
+// Public GET is cached at the edge for GET_CACHE_SECONDS and reads KV with cacheTtl 60 (the
+// KV minimum), so many polling phones cost few KV reads. A phone served by another PoP can
+// lag the presenter by up to about 60 seconds; that is the accepted trade-off. A GET with
+// the presenter key skips the edge cache and the cacheTtl, but KV itself is eventually
+// consistent, so it can still trail a write made at another PoP by up to ~60s. The
+// presenter page therefore trusts its own sessionStorage first and the GET only as a
+// fallback.
 //
 // POST needs `Authorization: Bearer <key>` or `X-Presenter-Key: <key>`, compared in
 // constant time with the ROTARY_PRESENTER_KEY secret from the Pages project environment.
+// A request with no key at all is refused without touching any store. Wrong keys are
+// counted per IP in the Cache API (per PoP, best effort), never in KV, so failed attempts
+// cannot spend the shared REACTIONS write quota.
 // The cursor lives in the shared REACTIONS KV namespace under a prefixed key.
 // CORS allows any origin because the presenter page may be opened from another host;
 // no cookies are used or accepted.
@@ -79,21 +91,41 @@ async function readState(env, options) {
   return parseState(await env.REACTIONS.get(CURSOR_KEY, options));
 }
 
-// Counts one failed auth attempt for this IP in a fixed window (the window is part of the
-// key, so a put never moves its start). Returns true once the IP is over the cap. Only the
-// limiter fails open on KV trouble; a bad key is still refused.
-async function failedAuthOverLimit(env, ip) {
-  if (!env.REACTIONS || !ip) return false;
-  const window = Math.floor(Date.now() / 1000 / IP_WINDOW_SECONDS);
-  const key = `rotary-talk:rl:${ip}:${window}`;
+// Counts one failed auth attempt for this IP in a fixed window, in the Cache API (the
+// window is part of the key, and the entry expires with the window). The Cache API is per
+// PoP and best effort, so this is a brake on guessing, not a hard global limit. It never
+// writes KV. Returns true once the IP is over the cap; fails open if the cache is missing
+// or errors (a bad key is still refused).
+async function failedAuthOverLimit(request, ip) {
+  const cache = edgeCache();
+  if (!cache || !ip) return false;
+  const nowSec = Date.now() / 1000;
+  const window = Math.floor(nowSec / IP_WINDOW_SECONDS);
+  const ttl = Math.max(1, Math.ceil((window + 1) * IP_WINDOW_SECONDS - nowSec));
+  const url = new URL(`/api/rotary-talk/__rl/${encodeURIComponent(ip)}/${window}`, request.url).toString();
+  const key = new Request(url, { method: 'GET' });
   try {
-    const count = Number.parseInt((await env.REACTIONS.get(key)) ?? '0', 10) || 0;
+    const hit = await cache.match(key);
+    const count = hit ? Number.parseInt(await hit.text(), 10) || 0 : 0;
     if (count >= IP_LIMIT) return true;
-    await env.REACTIONS.put(key, String(count + 1), { expirationTtl: IP_WINDOW_SECONDS });
+    await cache.put(key, new Response(String(count + 1), {
+      headers: { 'content-type': 'text/plain', 'cache-control': `max-age=${ttl}` },
+    }));
   } catch (err) {
     console.error('rotary-talk: ip guard unavailable', err);
   }
   return false;
+}
+
+// Shared auth gate. Returns null when the key matches, else the error response.
+// No key at all: 401 with no store touched. Wrong key: counted, then 401 or 429.
+async function refuseUnlessPresenter(request, env) {
+  const given = presentedKey(request);
+  if (!given) return json({ error: 'Unauthorized.' }, 401);
+  if (await keyMatches(given, env.ROTARY_PRESENTER_KEY)) return null;
+  const ip = request.headers.get('cf-connecting-ip') || '';
+  if (await failedAuthOverLimit(request, ip)) return json({ error: 'Too many requests.' }, 429);
+  return json({ error: 'Unauthorized.' }, 401);
 }
 
 function presentedKey(request) {
@@ -123,7 +155,21 @@ export async function onRequestOptions() {
   return new Response(null, { status: 204, headers: { ...CORS_HEADERS, 'cache-control': 'no-store' } });
 }
 
+// Presenter read: authenticated, skips the edge cache and the KV cacheTtl, never cached.
+async function presenterGet(request, env) {
+  if (!env.ROTARY_PRESENTER_KEY) return json({ error: 'Presenter control is not configured.' }, 503);
+  const refused = await refuseUnlessPresenter(request, env);
+  if (refused) return refused;
+  try {
+    return json(await readState(env));
+  } catch (err) {
+    console.error('rotary-talk: cursor read failed', err);
+    return json({ error: 'Cursor unavailable.' }, 503);
+  }
+}
+
 export async function onRequestGet({ request, env, waitUntil }) {
+  if (request && presentedKey(request)) return presenterGet(request, env);
   const cache = edgeCache();
   const key = request ? cacheRequest(request) : null;
   if (cache && key) {
@@ -162,12 +208,9 @@ export async function onRequestPost({ request, env }) {
     console.error('rotary-talk: ROTARY_PRESENTER_KEY is not configured');
     return json({ error: 'Presenter control is not configured.' }, 503);
   }
-  // Authenticate first: only failed attempts count against the per-IP budget.
-  if (!(await keyMatches(presentedKey(request), env.ROTARY_PRESENTER_KEY))) {
-    const ip = request.headers.get('cf-connecting-ip') || '';
-    if (await failedAuthOverLimit(env, ip)) return json({ error: 'Too many requests.' }, 429);
-    return json({ error: 'Unauthorized.' }, 401);
-  }
+  // Authenticate first: only wrong keys count against the per-IP budget.
+  const refused = await refuseUnlessPresenter(request, env);
+  if (refused) return refused;
 
   const declared = Number.parseInt(request.headers.get('content-length') ?? '', 10);
   if (Number.isFinite(declared) && declared > MAX_BODY_BYTES) return json({ error: 'Request too large.' }, 413);
@@ -187,17 +230,7 @@ export async function onRequestPost({ request, env }) {
   else return json({ error: `Send { slide: 1..${TOTAL} } or { action: "release-all" | "lock" }.` }, 400);
 
   if (!env.REACTIONS) return json({ error: 'Cursor storage unavailable.' }, 503);
-  if (state.mode === 'follow' && body.action !== 'lock') {
-    // Released sticks: a stray slide change after the talk must not cap the audience again.
-    let current;
-    try {
-      current = await readState(env);
-    } catch (err) {
-      console.error('rotary-talk: cursor read failed', err);
-      return json({ error: 'Cursor storage busy. Try again.' }, 503);
-    }
-    if (current.mode === 'released') return json(current);
-  }
+  // No read-before-write: return the state written, not a (possibly stale) KV read.
   try {
     await env.REACTIONS.put(CURSOR_KEY, JSON.stringify(state));
   } catch (err) {
