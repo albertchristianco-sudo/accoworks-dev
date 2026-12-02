@@ -41,7 +41,8 @@ If the chosen file is missing or fails, the slide shows "The Suzy clip failed to
 To use YouTube or Vimeo instead, put the URL in data-embed-url on the video-box in index.html.
 
 ORG CHART (slide 21)
-Edit the <li class="agent"> items in index.html (search for EDIT ME). Keep exactly 22.
+Edit the <li class="agent agent--named"> items in index.html (search for EDIT ME). Keep exactly 22.
+Use class="agent agent--named"; a plain class="agent" draws the dashed placeholder border.
 
 PRESENTER SYNC
 Audience phones can only see slides up to the presenter's current slide.
