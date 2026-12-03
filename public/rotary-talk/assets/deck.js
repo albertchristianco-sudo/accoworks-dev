@@ -418,15 +418,18 @@
   // Swipe left = next, swipe right = previous. Phones use touch events: the browser
   // fires pointercancel as soon as it takes a touch for scrolling (iOS Safari does this
   // on the scrollable slides), but touch events keep coming until the finger lifts.
-  // Pointer events remain for pens and touch screens without touch events.
+  // Pointer events remain only for browsers without touch events.
   var swipe = null;
   var hasTouchEvents = 'ontouchstart' in window;
+  var EDGE = 20; // px: iOS uses touches from the screen edges for its own back/forward swipe
 
   function isSwipe(dx, dy, t0) {
     return Math.abs(dx) >= 50 && Math.abs(dx) > Math.abs(dy) * 1.5 && Date.now() - t0 < 1000;
   }
   function finishSwipe(dx, dy, s) {
     if (zoomed() || !isSwipe(dx, dy, s.t)) return;
+    var sel = window.getSelection && window.getSelection();
+    if (sel && !sel.isCollapsed) return; // dragging out a text selection, not swiping
     suppressClick = true;
     setTimeout(function () { suppressClick = false; }, 450);
     if (dx < 0) next(); else prev();
@@ -439,7 +442,8 @@
   deck.addEventListener('touchstart', function (e) {
     suppressClick = false; // a new touch: a stale flag must not eat its tap
     var t = e.changedTouches[0];
-    if (e.touches.length !== 1 || e.target.closest(NO_NAV)) { swipe = null; return; }
+    if (e.touches.length !== 1 || e.target.closest(NO_NAV) ||
+        t.clientX < EDGE || t.clientX > window.innerWidth - EDGE) { swipe = null; return; }
     swipe = { touch: true, id: t.identifier, x: t.clientX, y: t.clientY, t: Date.now(), axis: '' };
   }, { passive: true });
   deck.addEventListener('touchmove', function (e) {
@@ -449,9 +453,9 @@
     if (!t) return;
     var dx = t.clientX - swipe.x;
     var dy = t.clientY - swipe.y;
-    // Lock the direction once the finger has moved 10px. A sideways gesture is kept
-    // from the browser (no pan or back gesture); a vertical one is never touched, so
-    // tall slides still scroll. When pinch-zoomed, sideways drags pan the page instead.
+    // Lock the direction once the finger has moved 10px. Only a sideways gesture can
+    // change the slide, and the browser is kept from panning it; a vertical one is
+    // never touched, so tall slides still scroll. Nothing is blocked while pinch-zoomed.
     if (!swipe.axis) {
       if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
       swipe.axis = Math.abs(dx) > Math.abs(dy) * 1.5 ? 'x' : 'y';
@@ -464,13 +468,14 @@
     if (!t) return;
     var s = swipe;
     swipe = null;
-    if (e.touches.length) return;
+    if (e.touches.length || s.axis !== 'x') return;
     finishSwipe(t.clientX - s.x, t.clientY - s.y, s);
   });
   deck.addEventListener('touchcancel', function () { if (swipe && swipe.touch) swipe = null; });
 
   deck.addEventListener('pointerdown', function (e) {
-    if (e.pointerType === 'mouse' || (e.pointerType === 'touch' && hasTouchEvents)) return;
+    // With touch events, fingers and styluses both take the touch path above.
+    if (e.pointerType === 'mouse' || hasTouchEvents) return;
     suppressClick = false;
     if (!e.isPrimary || e.target.closest(NO_NAV)) { swipe = null; return; }
     swipe = { touch: false, id: e.pointerId, x: e.clientX, y: e.clientY, t: Date.now() };
