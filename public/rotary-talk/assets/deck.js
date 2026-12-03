@@ -1,12 +1,6 @@
 /* Rotary talk deck. Vanilla JS, no libraries. The only network calls are the deck's own
-   files and, on the audience page, a same-origin poll of /api/rotary-talk.
-
-   Two modes, picked by <html data-deck-mode>:
-   - audience (default): slides are capped at the presenter's current slide. The cap starts
-     at 1 and only rises when /api/rotary-talk says so. Images and the video for slides
-     above the cap are never requested.
-   - present: every slide is open; each slide change fires a "deck:show" event that the
-     presenter page turns into a POST. */
+   files. One standard deck: every slide is open, and the person at the computer moves
+   through it with the keyboard, clicks or swipes. #N in the URL opens slide N. */
 (function () {
   'use strict';
 
@@ -15,12 +9,6 @@
   var slides = Array.prototype.slice.call(deck.querySelectorAll(':scope > .slide'));
   var total = slides.length;
   var current = -1;
-  var presenting = document.documentElement.getAttribute('data-deck-mode') === 'present';
-  var API = '/api/rotary-talk';
-  var POLL_MS = 1500;
-  var RELEASED_POLL_MS = 60000; // everything is open; only watch for a later "lock"
-  // Number of slides the viewer may see (1-based count). Audience starts locked to slide 1.
-  var cap = presenting ? total : 1;
 
   var counter = document.getElementById('counter');
   var progressBar = document.querySelector('.progress__bar');
@@ -31,17 +19,15 @@
   var btnFs = document.getElementById('btn-fs');
   var help = document.getElementById('help');
   var themeMetas = document.querySelectorAll('meta[name="theme-color"]');
-  var follow = document.getElementById('follow');
 
-  function clamp(n) { return Math.max(0, Math.min(cap - 1, total - 1, n)); }
-  function released(i) { return i >= 0 && i < cap; }
+  function clamp(n) { return Math.max(0, Math.min(total - 1, n)); }
 
   /* ---------- Images: try the real file, keep the labeled placeholder if it is missing ---------- */
 
   // Each placeholder is tried up to 3 times (once per visit), so a flaky network
   // during preload does not leave a placeholder up for the whole talk.
   function loadImages(slide, preload) {
-    if (!slide || !released(slides.indexOf(slide))) return; // never fetch past the cap
+    if (!slide) return;
     var els = slide.querySelectorAll('[data-img]');
     Array.prototype.forEach.call(els, function (el) {
       var tries = +(el.dataset.imgTries || 0);
@@ -124,7 +110,7 @@
   }
 
   // The markup carries data-src / data-poster only, so the clip, its poster and any
-  // embed load once the video slide is on screen and released, not a moment earlier.
+  // embed load once the video slide is on screen, not a moment earlier.
   var videoIndex = videoBox ? slides.findIndex(function (sl) { return sl.contains(videoBox); }) : -1;
   var videoArmed = false;
   var videoSource = video ? video.querySelector('source[data-src]') : null;
@@ -178,7 +164,7 @@
   }
 
   function armVideo() {
-    if (videoArmed || !videoBox || !released(videoIndex) || current !== videoIndex) return;
+    if (videoArmed || !videoBox || current !== videoIndex) return;
     videoArmed = true;
     var embedUrl = (videoBox.getAttribute('data-embed-url') || '').trim();
     var src = embedUrl ? embedSrc(embedUrl) : null;
@@ -260,20 +246,15 @@
     document.documentElement.style.setProperty('--field-now', field);
     Array.prototype.forEach.call(themeMetas, function (m) { m.setAttribute('content', field); });
     if (hadFocus) deck.focus({ preventScroll: true });
-    armVideo(); // only does anything on the video slide, once it is released
+    armVideo(); // only does anything on the video slide
     loadImages(s);
     loadImages(slides[i + 1], true);
     loadImages(slides[i - 1], true);
-    document.dispatchEvent(new CustomEvent('deck:show', { detail: { index: i, slide: i + 1 } }));
   }
 
-  function rawHashIndex() {
-    var m = /^#(\d+)$/.exec(location.hash);
-    return m ? parseInt(m[1], 10) - 1 : null;
-  }
   function indexFromHash() {
-    var r = rawHashIndex();
-    return r === null ? 0 : clamp(r);
+    var m = /^#(\d+)$/.exec(location.hash);
+    return m ? clamp(parseInt(m[1], 10) - 1) : 0;
   }
   function syncHash() {
     if (location.hash !== '#' + (current + 1)) history.replaceState(null, '', '#' + (current + 1));
@@ -296,12 +277,8 @@
     s.inert = true;
     s.setAttribute('aria-hidden', 'true');
   });
-  // A deep link is remembered until the first cap arrives, so #7 still works once 7 is released.
-  var pendingIndex = presenting ? null : rawHashIndex();
-  markLocked();
-  armVideo();
   show(indexFromHash());
-  if (location.hash && (presenting || pendingIndex === null)) syncHash();
+  if (location.hash) syncHash();
   window.addEventListener('hashchange', function () {
     if (location.hash && !/^#\d+$/.test(location.hash)) return; // e.g. the skip link (#deck)
     show(indexFromHash());
@@ -309,78 +286,6 @@
   });
 
   window.addEventListener('beforeprint', function () { slides.forEach(function (sl) { loadImages(sl, false); }); });
-
-  /* ---------- Presenter cap (audience only) ---------- */
-
-  function markLocked() {
-    slides.forEach(function (sl, i) { sl.classList.toggle('is-locked', !released(i)); });
-  }
-
-  function setCap(n) {
-    n = Math.max(1, Math.min(total, n));
-    if (n === cap) return;
-    cap = n;
-    markLocked();
-    armVideo();
-    if (current > cap - 1) { show(cap - 1); syncHash(); }
-    else loadImages(slides[current + 1], true);
-  }
-
-  function jump(i) { show(clamp(i)); syncHash(); }
-
-  var synced = false;
-  var lastSlide = null;
-  var lastMode = null;
-  function applyState(st) {
-    var first = !synced;
-    synced = true;
-    var changed = st.slide !== lastSlide || st.mode !== lastMode;
-    lastSlide = st.slide;
-    lastMode = st.mode;
-    setCap(st.mode === 'released' ? total : st.slide);
-    if (follow) follow.hidden = st.mode !== 'follow';
-    var want = pendingIndex;
-    pendingIndex = null;
-    if (first && want !== null) { jump(Math.min(want, cap - 1)); return; } // deep link, clamped
-    if (st.mode === 'follow' && changed) { jump(st.slide - 1); return; }
-    if (first) syncHash();
-  }
-
-  var polling = false;
-  function poll() {
-    if (polling || document.hidden) return;
-    polling = true;
-    var ctl = typeof AbortController === 'function' ? new AbortController() : null;
-    var timer = setTimeout(function () { if (ctl) ctl.abort(); }, 5000);
-    fetch(API, { cache: 'no-store', credentials: 'omit', signal: ctl ? ctl.signal : undefined })
-      .then(function (r) { return r.ok ? r.json() : null; })
-      .then(function (d) {
-        // Anything unexpected keeps the last known cap: a failure never unlocks slides.
-        if (!d || !Number.isInteger(d.slide) || d.slide < 1 || d.slide > total) return;
-        applyState({ slide: d.slide, mode: d.mode === 'released' ? 'released' : 'follow' });
-      })
-      .catch(function () {})
-      .then(function () { clearTimeout(timer); polling = false; schedulePoll(); });
-  }
-
-  // Fast poll while following the presenter, slow once all slides are released. The next
-  // poll is scheduled when the last one finishes, so a "lock" switches back to fast at once.
-  var pollTimer = 0;
-  function schedulePoll() {
-    if (presenting) return;
-    clearTimeout(pollTimer);
-    pollTimer = setTimeout(function () {
-      if (polling || document.hidden) schedulePoll(); // poll() would skip; keep the loop alive
-      else poll();
-    }, lastMode === 'released' ? RELEASED_POLL_MS : POLL_MS);
-  }
-
-  if (!presenting) {
-    if (follow) follow.hidden = false;
-    poll();
-    document.addEventListener('visibilitychange', function () { if (!document.hidden) poll(); });
-    window.addEventListener('focus', poll);
-  }
 
   var skip = document.querySelector('.skip');
   if (skip) skip.addEventListener('click', function (e) { e.preventDefault(); deck.focus(); });
@@ -535,5 +440,5 @@
   window.addEventListener('pointercancel', function (e) { endPointer(e, true); });
 
   // Expose a tiny hook for automated checks.
-  window.__deck = { go: go, get index() { return current; }, get cap() { return cap; }, total: total };
+  window.__deck = { go: go, get index() { return current; }, total: total };
 })();

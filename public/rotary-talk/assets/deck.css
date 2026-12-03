@@ -25,7 +25,7 @@
   --char: #121212;
   --steel: #2d4b64;     /* ASPS Motor Sales sign */
 
-  /* Role tokens (also read by present.css). */
+  /* Role tokens. */
   --paper: #faf9f6;
   --paper-2: #ecebe6;
   --ink: #121212;
@@ -401,7 +401,7 @@ button { font: inherit; color: inherit; }
   aspect-ratio: 9 / 16;
 }
 .video-box > video, .video-box > iframe { width: 100%; height: 100%; border: 0; object-fit: contain; background: #000; }
-/* --video-poster is set by deck.js once the slide is released, so no poster loads early. */
+/* --video-poster is set by deck.js once the video slide is on screen, so no poster loads early. */
 .video-missing {
   position: absolute; inset: 0; z-index: 3;
   display: grid; place-items: center;
@@ -752,7 +752,6 @@ body.theme-dark .btn[aria-expanded="true"] { background: var(--dark-ink); color:
 @media print {
   .slide, .slide * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .bar, .progress, .help, .skip { display: none !important; }
-  .js .slide.is-locked, .js .slide.is-locked[hidden] { display: none !important; }
   .js, .js body { overflow: visible; height: auto; }
   .js .deck { position: static; }
   .js .slide { position: relative; inset: auto; min-height: 100vh; break-after: page; /* taste-skill-ignore: print pages, not a mobile viewport */ display: flex !important; }
@@ -818,19 +817,6 @@ body.theme-dark .btn[aria-expanded="true"] { background: var(--dark-ink); color:
 }
 
 .suzy-wrap.has-img-inside > .ph-note { display: none; }
-
-/* Presenter sync indicator: a dot and "Live" on phones, the full phrase on wider screens. */
-.follow { display: inline-flex; align-items: center; gap: 6px; padding: 0 6px; font-size: 16px; font-weight: 700; white-space: nowrap; }
-.follow__dot { width: 9px; height: 9px; border-radius: 50%; background: currentColor; flex: none; }
-.follow__text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
-@media (min-width: 700px) {
-  .follow__short { display: none; }
-  .follow__text { position: static; width: auto; height: auto; overflow: visible; clip: auto; clip-path: none; }
-}
-@media (prefers-reduced-motion: no-preference) {
-  .follow__dot { animation: followPulse 2.4s ease-in-out infinite; }
-  @keyframes followPulse { 50% { opacity: 0.35; } }
-}
 
 /* ================= Presentation text (2026-12-03) =================
    Albert asked for slides that read like a presentation: a heading plus the supporting

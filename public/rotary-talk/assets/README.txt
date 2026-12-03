@@ -35,7 +35,7 @@ suzy-poster.jpg ........ 9:16 still shown before play
 Portrait screens at 3:4 or narrower get the 9:16 file; everything else gets 16:9. The frame
 takes the shape of the chosen file. Rotating mid-clip does not restart it: the switch waits
 until the clip is paused.
-Nothing loads until slide 15 is on screen and the presenter has released it.
+Nothing loads until slide 15 is on screen.
 To replace a clip, overwrite the file with the same name. Encode like this (plays on iPhone Safari and Android Chrome):
   ffmpeg -i in.mov -c:v libx264 -profile:v high -pix_fmt yuv420p -crf 23 -preset slow -c:a aac -b:a 128k -movflags +faststart out.mp4
 Aim for about 25 MB or less for a 15 to 20 second clip.
@@ -46,15 +46,7 @@ ORG CHART (slide 22)
 Edit the <li class="agent agent--named"> items in index.html (search for EDIT ME). Keep exactly 22.
 Use class="agent agent--named"; a plain class="agent" is drawn as an empty outlined tile (a placeholder).
 
-PRESENTER SYNC
-The deck has 26 slides (slide 12, SEO and AEO, was added on 2026-12-03). The slide count
-in functions/api/rotary-talk.js (TOTAL) must match the number of slides in index.html.
-A presenter notes.json is keyed by slide number: notes written for the 25-slide deck need
-slides 12 and later moved up by one.
-Audience phones can only see slides up to the presenter's current slide.
-The presenter page is /rotary-talk/present/ and needs the presenter key, which is not in this repo.
-The slide cap is served by functions/api/rotary-talk.js.
-Phones check the slide position every 1.5 seconds while following, and about once a minute
-after "Release all slides". The position is cached briefly at the edge, so most phones
-follow within a few seconds, but a phone reaching a different Cloudflare location can lag
-by up to about 60 seconds. If that matters, wait a moment on key slides.
+DECK
+The deck has 26 slides (slide 12, SEO and AEO, was added on 2026-12-03). It is one standard
+deck run from the computer at the front: arrow keys, Page Up/Down, Space, Home/End, clicks
+and swipes move through every slide. #N in the URL opens slide N.

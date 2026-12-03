@@ -273,7 +273,7 @@
         Encode (plays on iPhone Safari and Android Chrome):
           ffmpeg -i in.mov -c:v libx264 -profile:v high -pix_fmt yuv420p -crf 23 -preset slow -c:a aac -b:a 128k -movflags +faststart out.mp4
         The files are referenced with data-src* / data-poster* on purpose: deck.js attaches them only
-        when this slide is on screen AND the presenter has released it, so nothing loads early.
+        when this slide is on screen, so nothing loads early.
         Optional: to play from YouTube or Vimeo instead, put the video URL in data-embed-url above
         (only youtube.com, youtu.be and vimeo.com URLs are accepted; anything else is ignored).
       -->
@@ -490,7 +490,6 @@
 
 <nav class="bar" aria-label="Slide controls">
   <div class="bar__group">
-    <p class="follow" id="follow" role="status" hidden><span class="follow__dot" aria-hidden="true"></span><span class="follow__short" aria-hidden="true">Live</span><span class="follow__text">Following the speaker</span></p>
     <button type="button" class="btn" id="btn-help" aria-label="Keyboard help" aria-haspopup="dialog">?</button>
     <button type="button" class="btn" id="btn-fs" aria-label="Fullscreen" hidden>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
