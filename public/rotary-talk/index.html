@@ -18,25 +18,28 @@
 
   DROP-IN FILES. Put a file with the exact name below into public/rotary-talk/assets/img/
   and it replaces its placeholder automatically. No code changes needed.
-  Photos are shown with object-fit: cover, the logo with object-fit: contain.
+  Photos are shown with object-fit: cover; the logo, the Release Authorization and the website screenshots are shown whole.
 
     assets/img/father-shop.jpg          slide 3   old photo of the surplus shop floor
-    assets/img/flame-finish-logo.png    slides 4, 26   Flame & Finish logo (transparent PNG)
+    assets/img/flame-finish-logo.png    slides 4, 27   Flame & Finish logo (transparent PNG)
     assets/img/warehouse-showroom.jpg   slide 4   warehouse or showroom
     assets/img/warehouse-gate.jpg       slide 6   warehouse gate with the guard on duty
+    assets/img/release-authorization.png slide 6  the real Release Authorization, customer details blurred
     assets/img/quarterly-count.jpg      slide 8   staff counting stock with a clipboard or tablet
     assets/img/ai-slop-flyer.jpg        slide 9   generic AI "slop" flyer (portrait)
     assets/img/flame-finish-ad.jpg      slide 9   real Flame & Finish ad (portrait)
-    assets/img/suzy-grid.jpg            slide 13  one screenshot of Suzy's page grid (covers all 9 tiles)
-    assets/img/suzy-tile-1.jpg ... suzy-tile-9.jpg   slide 13  OR nine single posts, square
-    assets/img/commercial-shoot.jpg     slide 16  traditional shoot: models, crew, lights
-    assets/img/home-lab-rack.jpg        slide 20  home lab photo (current file: portrait with black bars, cropped by
+    assets/img/rotarycebu-home-desktop.jpg  slide 13  rotarycebu.org homepage, desktop (square)
+    assets/img/rotarycebu-home-phone.jpg    slide 13  same homepage on a phone (780x1400)
+    assets/img/suzy-grid.jpg            slide 14  one screenshot of Suzy's page grid (covers all 9 tiles)
+    assets/img/suzy-tile-1.jpg ... suzy-tile-9.jpg   slide 14  OR nine single posts, square
+    assets/img/commercial-shoot.jpg     slide 17  traditional shoot: models, crew, lights
+    assets/img/home-lab-rack.jpg        slide 21  home lab photo (current file: portrait with black bars, cropped by
                                                   class "ph--homelab"; remove that class for an ordinary wide photo)
-    assets/img/mac-mini.jpg             slide 21  Mac Mini close-up
-    assets/img/linux-server.jpg         slide 21  Linux server close-up
-    assets/img/phone-coffee.jpg         slide 23  phone beside a cup of coffee
+    assets/img/mac-mini.jpg             slide 22  Mac Mini close-up
+    assets/img/linux-server.jpg         slide 22  Linux server close-up
+    assets/img/phone-coffee.jpg         slide 24  phone beside a cup of coffee
 
-  VIDEO (slide 15), in assets/ (not assets/img/). See the comment above the <video>.
+  VIDEO (slide 16), in assets/ (not assets/img/). See the comment above the <video>.
     assets/suzy-clip.mp4          16:9 clip, wide screens
     assets/suzy-poster-16x9.jpg   16:9 poster
     assets/suzy-clip-9x16.mp4     9:16 clip, phones in portrait
@@ -117,21 +120,11 @@
         <figcaption class="ph__label"><span class="chip">Photo placeholder</span><strong>Warehouse gate, guard on duty</strong><span class="ph__file">Drop assets/img/warehouse-gate.jpg</span></figcaption>
       </figure>
     </div>
-    <div class="phone" role="img" aria-label="Sample digital gate pass on a phone: Gate pass, signed, approved. All fields are made up.">
-      <div class="phone__screen" aria-hidden="true">
-        <div class="phone__notch"></div>
-        <p class="pass__sample">SAMPLE</p>
-        <p class="pass__title">GATE PASS</p>
-        <p class="pass__status"><span class="pass__check">&#10003;</span> SIGNED</p>
-        <dl class="pass__fields">
-          <div><dt>Pass no.</dt><dd>GP-0000</dd></div>
-          <div><dt>Items</dt><dd>Sample item, 20 boxes</dd></div>
-          <div><dt>To</dt><dd>Sample site</dd></div>
-          <div><dt>Signed by</dt><dd>Owner</dd></div>
-        </dl>
-        <p class="pass__approved">Approved</p>
-      </div>
-    </div>
+    <!-- The real Release Authorization (gate pass) for delivery FF-DR-00124. Customer name and
+         recipient are blurred in the file itself. Shown whole, at its own shape, never cropped. -->
+    <figure class="ph doc" data-img="assets/img/release-authorization.png" data-alt="Release Authorization for delivery FF-DR-00124: approved by the owner, payment approved, release authorized. Customer details are blurred." role="img" aria-label="Image placeholder: Release Authorization for delivery FF-DR-00124">
+      <figcaption class="ph__label"><span class="chip">Image placeholder</span><strong>Release Authorization</strong><span class="ph__file">Drop assets/img/release-authorization.png</span></figcaption>
+    </figure>
   </div>
 </section>
 
@@ -225,7 +218,27 @@
   </div>
 </section>
 
-<!-- 13 SUZY GRID -->
+<!-- 13 THE WEBSITE: rotarycebu.org, desktop homepage with the phone view laid over its corner -->
+<section class="slide s-site f-concrete" data-title="The website" aria-roledescription="slide">
+  <div class="inner split split--site">
+    <div class="site-text">
+      <h2 class="h-title site-title">rotarycebu.org</h2>
+      <p class="say">Of all the things I use AI for, the most basic one, as a business owner, is a website. My coder agent upgraded and fixed the Rotary Club of Cebu website.</p>
+      <p class="say">I did not rely on AI for everything. I directed it, made sure it looked good, and double-checked it.</p>
+      <p class="h-line site-point">Verification is very important.</p>
+    </div>
+    <div class="site-shots">
+      <figure class="ph shot shot--desktop" data-img="assets/img/rotarycebu-home-desktop.jpg" data-alt="Rotary Club of Cebu homepage on a computer: board photo and the line Service Above Self, in Cebu since 1932" role="img" aria-label="Image placeholder: Rotary Club of Cebu homepage, desktop">
+        <figcaption class="ph__label"><span class="chip">Image placeholder</span><strong>rotarycebu.org, desktop</strong><span class="ph__file">Drop assets/img/rotarycebu-home-desktop.jpg</span></figcaption>
+      </figure>
+      <figure class="ph shot shot--phone" data-img="assets/img/rotarycebu-home-phone.jpg" data-alt="The same homepage on a phone" role="img" aria-label="Image placeholder: Rotary Club of Cebu homepage, phone">
+        <figcaption class="ph__label"><span class="chip">Image placeholder</span></figcaption>
+      </figure>
+    </div>
+  </div>
+</section>
+
+<!-- 14 SUZY GRID -->
 <section class="slide s-suzy f-oak" data-title="Meet Suzy" aria-roledescription="slide">
   <div class="inner">
     <div class="suzy-wrap">
@@ -249,7 +262,7 @@
   </div>
 </section>
 
-<!-- 14 REVEAL -->
+<!-- 15 REVEAL -->
 <section class="slide s-line f-char s-dark" data-title="The reveal" aria-roledescription="slide">
   <div class="inner">
     <p class="h-line">Suzy is not a real person.<br><span class="accent">I built her.</span></p>
@@ -257,7 +270,7 @@
   </div>
 </section>
 
-<!-- 15 SUZY VIDEO -->
+<!-- 16 SUZY VIDEO -->
 <section class="slide s-video f-char s-dark" data-title="Suzy on video" aria-roledescription="slide">
   <div class="inner">
     <div class="video-box" data-embed-url="">
@@ -288,7 +301,7 @@
   </div>
 </section>
 
-<!-- 16 OLD WAY -->
+<!-- 17 OLD WAY -->
 <section class="slide s-photo-line f-oak" data-title="Old way, today" aria-roledescription="slide">
   <div class="inner split split--photo">
     <figure class="ph ph--photo" data-img="assets/img/commercial-shoot.jpg" data-alt="A traditional commercial shoot with models, crew and lights" role="img" aria-label="Photo placeholder: traditional commercial shoot with models, crew and lights">
@@ -301,14 +314,14 @@
   </div>
 </section>
 
-<!-- 17 MY EYE -->
+<!-- 18 MY EYE -->
 <section class="slide s-line f-brick s-dark" data-title="My eye" aria-roledescription="slide">
   <div class="inner">
     <p class="h-line">Without my eye, Suzy is slop with a nice smile.</p>
   </div>
 </section>
 
-<!-- 18 CONSULTANT VS STAFF -->
+<!-- 19 CONSULTANT VS STAFF -->
 <section class="slide s-vs f-split s-dark" data-title="Consultant or staff" aria-roledescription="slide">
   <div class="inner">
     <div class="vs">
@@ -318,14 +331,14 @@
   </div>
 </section>
 
-<!-- 19 HIRING -->
+<!-- 20 HIRING -->
 <section class="slide s-line f-white" data-title="Start hiring" aria-roledescription="slide">
   <div class="inner">
     <p class="h-line">The real change happens when you stop visiting and <span class="accent">start hiring.</span></p>
   </div>
 </section>
 
-<!-- 20 HOME LAB -->
+<!-- 21 HOME LAB -->
 <section class="slide s-wide f-char s-dark" data-title="The home lab" aria-roledescription="slide">
   <div class="inner">
     <figure class="ph ph--wide ph--homelab" data-img="assets/img/home-lab-rack.jpg" data-alt="The home lab rack" role="img" aria-label="Photo placeholder: wide photo of the home lab rack">
@@ -338,7 +351,7 @@
   </div>
 </section>
 
-<!-- 21 MAC MINI + LINUX SERVER -->
+<!-- 22 MAC MINI + LINUX SERVER -->
 <section class="slide s-pair f-walnut s-dark" data-title="Two machines" aria-roledescription="slide">
   <div class="inner">
     <div class="pair">
@@ -358,7 +371,7 @@
   </div>
 </section>
 
-<!-- 22 ORG CHART
+<!-- 23 ORG CHART
   EDIT ME: this slide lists the 22 AI agents. Edit the <li> items below (one per agent).
   Each agent is: <li class="agent agent--named"><b>JOB TITLE</b><span>SHORT DUTY</span></li>
   Keep exactly 22 agent items. All 22 have plain job titles (no bot names).
@@ -420,7 +433,7 @@
   </div>
 </section>
 
-<!-- 23 MORNING BRIEF -->
+<!-- 24 MORNING BRIEF -->
 <section class="slide s-brief f-oak" data-title="The morning brief" aria-roledescription="slide">
   <div class="inner brief-layout">
     <div class="brief-side">
@@ -451,7 +464,7 @@
   </div>
 </section>
 
-<!-- 24 HYBRID OWNER -->
+<!-- 25 HYBRID OWNER -->
 <section class="slide s-hybrid f-concrete" data-title="The Hybrid Owner" aria-roledescription="slide">
   <div class="inner">
     <p class="hybrid__words">Founder. Builder. Marketer.</p>
@@ -468,7 +481,7 @@
   </div>
 </section>
 
-<!-- 25 HOMEWORK -->
+<!-- 26 HOMEWORK -->
 <section class="slide s-line f-brick s-dark" data-title="Your homework" aria-roledescription="slide">
   <div class="inner">
     <p class="h-line">What one task would you hand to a machine tomorrow?</p>
@@ -476,7 +489,7 @@
   </div>
 </section>
 
-<!-- 26 FINAL -->
+<!-- 27 FINAL -->
 <section class="slide s-final f-white" data-title="Flame &amp; Finish" aria-roledescription="slide">
   <div class="inner">
     <figure class="wordmark wordmark--final" data-img="assets/img/flame-finish-logo.png" data-fit="contain" data-alt="Flame &amp; Finish logo" role="img" aria-label="Logo placeholder: Flame and Finish wordmark">
@@ -499,7 +512,7 @@
     <button type="button" class="btn" id="btn-prev" aria-label="Previous slide">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
     </button>
-    <p class="counter" id="counter" aria-live="polite" aria-atomic="true">1 / 26</p>
+    <p class="counter" id="counter" aria-live="polite" aria-atomic="true">1 / 27</p>
     <button type="button" class="btn" id="btn-next" aria-label="Next slide">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
     </button>
