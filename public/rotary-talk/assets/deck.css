@@ -628,17 +628,17 @@ button { font: inherit; color: inherit; }
   .s-suzy .suzy-grid { width: min(calc(100dvh - var(--pad-top) - var(--pad-bottom) - 2rem), 46vw); }
   .s-suzy .suzy-cap { font-size: clamp(60px, min(calc(6px + 12 * var(--u)), 12vw), 260px); max-width: 6ch; }
 
-  /* 18: the field splits in two, side by side. */
+  /* 21: the field splits in two, side by side. */
   .vs { grid-template-rows: none; grid-template-columns: 1fr 1fr; }
 
-  /* 21: one row per machine, photo left, words right. */
+  /* 24: one row per machine, photo left, words right. */
   .pair { grid-template-columns: 1fr; row-gap: clamp(14px, 3dvh, 40px); }
   .pair__item { flex-direction: row; align-items: center; gap: var(--gap); }
   .pair__item .ph--photo { max-height: none; height: calc((100dvh - var(--pad-top) - var(--pad-bottom) - clamp(14px, 3dvh, 40px)) / 2); width: auto; flex: none; }
   .pair__item figcaption { font-size: var(--fs-say); line-height: 1.28; max-width: 36ch; }
   .pair__item figcaption strong { white-space: nowrap; }
 
-  /* 22 */
+  /* 25 */
   /* Heading, then Albert, then the Chief of Staff down the left; the three teams on the right. */
   .s-org .inner { display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto auto auto minmax(0, 1fr); column-gap: calc(var(--gap) * 1.4); row-gap: 0; align-items: start; justify-items: start; height: 100%; margin: 0; }
   .s-org .h-title { grid-column: 1; grid-row: 1; max-width: 9ch; font-size: var(--fs-line); line-height: 0.94; margin-bottom: clamp(16px, 4dvh, 56px); }
@@ -651,7 +651,7 @@ button { font: inherit; color: inherit; }
   .s-org .org__notes { grid-column: 1; grid-row: 5; order: 0; margin-top: clamp(16px, 3dvh, 40px); max-width: 22ch; font-size: clamp(16px, min(calc(6px + 2.15 * var(--u)), 3.5dvh), 48px); }
   .org__groups { grid-column: 2; grid-row: 1 / -1; margin-top: 0; align-self: start; padding-top: clamp(0px, 4dvh, 64px); }
 
-  /* 23 */
+  /* 26 */
   .s-brief .inner.brief-layout { flex-direction: row; align-items: stretch; }
   .brief-side { width: 34%; flex: none; }
   .brief-photo.ph--photo { height: auto; width: 100%; flex: 1 1 auto; min-height: 0; }
