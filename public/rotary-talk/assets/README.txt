@@ -10,7 +10,7 @@ Keep each photo under about 400 KB (JPEG, about 1600 px on the long side).
 
 EXPECTED FILES (assets/img/)
 father-shop.jpg ............ slide 3, old photo of the surplus shop floor
-flame-finish-logo.png ...... slides 4 and 26, Flame & Finish logo
+flame-finish-logo.png ...... slides 4 and 29, Flame & Finish logo
 warehouse-showroom.jpg ..... slide 4, warehouse or showroom
 warehouse-gate.jpg ......... slide 6, warehouse gate with the guard on duty
 quarterly-count.jpg ........ slide 8, staff counting stock with a clipboard or tablet
