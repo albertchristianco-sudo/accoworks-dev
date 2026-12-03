@@ -333,6 +333,8 @@ button { font: inherit; color: inherit; }
 /* Narrow phones: one clear screenshot. The phone view would be too small to read. */
 @media (max-width: 559px) {
   .shot--phone { display: none; }
+}
+@media (orientation: portrait) and (max-width: 559px) {
   .site-shots { margin-inline: calc(-1 * var(--pad-x)); width: calc(100% + 2 * var(--pad-x)); max-width: none; }
 }
 
@@ -601,7 +603,8 @@ button { font: inherit; color: inherit; }
 
   /* 6: heading above the slot on the left, the document full height on the right. */
   .split--gate { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
-  .s-gate .doc { width: auto; height: calc(100dvh - var(--pad-top) - var(--pad-bottom)); }
+  /* Capped by width too, so near-square screens keep room for the words. */
+  .s-gate .doc { width: auto; height: min(calc(100dvh - var(--pad-top) - var(--pad-bottom)), 44vw * 1871 / 1323); }
   .s-gate .h-title { font-size: var(--fs-line); line-height: 0.92; letter-spacing: -0.045em; }
   .gate-photo .ph--photo { max-height: 34dvh; }
 
@@ -774,8 +777,10 @@ body.theme-dark .btn[aria-expanded="true"] { background: var(--dark-ink); color:
 
 /* Slop vs taste: stacked on phones, but both posters and the question fit one screen.
    contain, not cover, so the real ad keeps its brand name in the narrow frame. */
-@media (max-width: 559px) {
+@media (orientation: portrait) and (max-width: 559px) {
   .doc { margin-inline: calc(-1 * var(--pad-x)); width: calc(100% + 2 * var(--pad-x)); max-width: none; }
+}
+@media (max-width: 559px) {
   .versus { grid-template-columns: 1fr 1fr; gap: 12px; }
   .versus__item .ph--poster { height: 34dvh; width: 100%; aspect-ratio: auto; }
   .versus__item .ph--poster > .ph__img { object-fit: contain; }
