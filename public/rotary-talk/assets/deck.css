@@ -317,6 +317,19 @@ button { font: inherit; color: inherit; }
 .shot--phone.has-img { background: var(--char); }
 .shot--phone > .ph__img { border-radius: 11px; }
 .shot--phone:not(.has-img) { display: none; }
+/* Portrait tablets: the document and the screenshot take a bounded share of the height. */
+@media (orientation: portrait) and (min-width: 560px) {
+  .doc { width: auto; height: 46dvh; }
+  .site-shots { width: min(100%, 42dvh); }
+}
+/* Narrow landscape windows (below the wide layout): still side by side, sized by height. */
+@media (orientation: landscape) and (max-width: 639px) {
+  .split--gate, .split--site { grid-template-columns: minmax(0, 1fr) auto; }
+  .s-gate .doc { width: auto; height: calc(100dvh - var(--pad-top) - var(--pad-bottom)); }
+  .site-shots { width: auto; height: min(calc(100dvh - var(--pad-top) - var(--pad-bottom)), 40vw); }
+  .shot--desktop { width: auto; height: 100%; }
+  .shot--phone { display: none; }
+}
 /* Narrow phones: one clear screenshot. The phone view would be too small to read. */
 @media (max-width: 559px) {
   .shot--phone { display: none; }
@@ -594,7 +607,8 @@ button { font: inherit; color: inherit; }
 
   /* 13: words left, the screenshots as tall as the screen allows on the right. */
   .split--site { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
-  .site-shots { width: auto; max-width: none; height: calc(100dvh - var(--pad-top) - var(--pad-bottom) - 2dvh); }
+  /* Capped by width too, so on 4:3 screens the words keep at least half the row. */
+  .site-shots { width: auto; max-width: none; height: min(calc(100dvh - var(--pad-top) - var(--pad-bottom) - 2dvh), 44vw); }
   .shot--desktop { width: auto; height: 100%; }
 
   /* 11: the staircase steps right line by line. */
