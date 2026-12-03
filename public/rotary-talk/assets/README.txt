@@ -19,12 +19,15 @@ flame-finish-ad.jpg ........ slide 9, real Flame & Finish ad, portrait 4:5
 suzy-grid.jpg .............. slide 13, ONE square screenshot of Suzy's page grid (covers all 9 tiles)
 suzy-tile-1.jpg to suzy-tile-9.jpg ... slide 13, OR nine single square posts
 commercial-shoot.jpg ....... slide 16, traditional shoot with models, crew and lights
-home-lab-rack.jpg .......... slide 20, home lab photo. The current file is a portrait clip with black bars
+sunglasses-product.jpg ..... slide 17, the sunglasses from 8 angles, shown whole (contain)
+sunglasses-model-sheet.jpg . slide 18, the model reference sheet, shown whole (contain)
+sunglasses-model-wearing.jpg slide 19, the model wearing the sunglasses, portrait, shown whole (contain)
+home-lab-rack.jpg .......... slide 23, home lab photo. The current file is a portrait clip with black bars
                              baked in; the "ph--homelab" class crops the bars. Remove that class from the
                              figure in index.html if you replace it with an ordinary wide photo.
-mac-mini.jpg ............... slide 21, Mac Mini close-up
-linux-server.jpg ........... slide 21, Linux server close-up
-phone-coffee.jpg ........... slide 23, phone beside a cup of coffee
+mac-mini.jpg ............... slide 24, Mac Mini close-up
+linux-server.jpg ........... slide 24, Linux server close-up
+phone-coffee.jpg ........... slide 26, phone beside a cup of coffee
 
 VIDEO (slide 15, files in assets/, not assets/img/)
 Two files of the same 15 second Suzy take. The deck picks one by screen shape:
@@ -42,11 +45,12 @@ Aim for about 25 MB or less for a 15 to 20 second clip.
 If the chosen file is missing or fails, the slide shows "The Suzy clip failed to load." over the poster.
 To use YouTube or Vimeo instead, put the URL in data-embed-url on the video-box in index.html.
 
-ORG CHART (slide 22)
+ORG CHART (slide 25)
 Edit the <li class="agent agent--named"> items in index.html (search for EDIT ME). Keep exactly 22.
 Use class="agent agent--named"; a plain class="agent" is drawn as an empty outlined tile (a placeholder).
 
 DECK
-The deck has 26 slides (slide 12, SEO and AEO, was added on 2026-12-03). It is one standard
+The deck has 29 slides (slide 12, SEO and AEO, was added on 2026-12-03; slides 17 to 19,
+the AI sunglasses ad, on 2026-12-04). It is one standard
 deck run from the computer at the front: arrow keys, Page Up/Down, Space, Home/End, clicks
 and swipes move through every slide. #N in the URL opens slide N.

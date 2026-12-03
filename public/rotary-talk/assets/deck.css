@@ -696,7 +696,7 @@ button { font: inherit; color: inherit; }
 .progress { position: fixed; top: 0; left: 0; right: 0; height: 6px; z-index: 20; background: transparent; }
 .progress__bar { height: 100%; width: 0; background: var(--ink); }
 body.theme-dark .progress__bar { background: var(--oak-pale); }
-/* Slide 18 is half concrete, half charcoal: brick reads on both. */
+/* Slide 21 is half concrete, half charcoal: brick reads on both. */
 body:has(.s-vs.is-active) .progress__bar { background: var(--brick); }
 @media (prefers-reduced-motion: no-preference) { .progress__bar { transition: width 0.4s var(--ease-out); } }
 
@@ -933,7 +933,13 @@ body.theme-dark .btn[aria-expanded="true"] { background: var(--dark-ink); color:
   .s-org .org__chief ~ .org__line { display: none; }
 }
 
-/* Slide 18 side by side: both headlines start at the same height across the split. */
+/* Slide 21 side by side: both headlines start at the same height across the split. */
 @media (orientation: landscape) and (min-width: 640px) and (min-height: 561px) {
   .vs__card { justify-content: flex-start; padding-top: max(var(--pad-top), 16dvh); }
 }
+
+/* Slides 17 to 19: the AI sunglasses ad, one image per slide. Each image fills the space
+   inside the slide padding and is shown whole (contain), letterboxed on the charcoal field. */
+.s-showcase .inner { flex: 1; min-height: 0; margin: 0; display: flex; }
+.showcase { flex: 1; min-height: 0; width: 100%; height: calc(100dvh - var(--pad-top) - var(--pad-bottom)); }
+.showcase.has-img > .ph__img { object-fit: contain; }
