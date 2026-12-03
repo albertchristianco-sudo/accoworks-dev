@@ -91,7 +91,7 @@ test('release-all opens every slide; lock returns to slide 1', async () => {
   const e = env();
   let res = await onRequestPost({ request: post({ action: 'release-all' }, bearer()), env: e });
   assert.equal(res.status, 200);
-  assert.deepEqual((await getState(e)).body, { slide: 25, mode: 'released' });
+  assert.deepEqual((await getState(e)).body, { slide: 26, mode: 'released' });
 
   res = await onRequestPost({ request: post({ action: 'lock' }, bearer()), env: e });
   assert.equal(res.status, 200);
@@ -100,7 +100,7 @@ test('release-all opens every slide; lock returns to slide 1', async () => {
 
 test('out-of-range, non-integer and malformed bodies are 400', async () => {
   const e = env();
-  for (const body of [{ slide: 0 }, { slide: 26 }, { slide: 2.5 }, { slide: '3' }, { action: 'nuke' }, {}, 'not json']) {
+  for (const body of [{ slide: 0 }, { slide: 27 }, { slide: 2.5 }, { slide: '3' }, { action: 'nuke' }, {}, 'not json']) {
     const res = await onRequestPost({ request: post(body, bearer()), env: e });
     assert.equal(res.status, 400, JSON.stringify(body));
   }
@@ -177,7 +177,7 @@ test('limiter counts only wrong keys, in the Cache API, never in KV; the present
 
   const kv2 = countingKv();
   for (let i = 0; i < 100; i++) {
-    assert.equal((await onRequestPost({ request: post({ slide: (i % 25) + 1 }, bearer()), env: env({ REACTIONS: kv2 }) })).status, 200);
+    assert.equal((await onRequestPost({ request: post({ slide: (i % 26) + 1 }, bearer()), env: env({ REACTIONS: kv2 }) })).status, 200);
   }
   assert.ok(kv2.puts.every((k) => k === 'rotary-talk:cursor'));
 });
@@ -194,7 +194,7 @@ test('slide POST after release-all sets follow and returns the written state (re
   const e = env();
   assert.equal((await onRequestPost({ request: post({ slide: 9 }, bearer()), env: e })).status, 200);
   const rel = await onRequestPost({ request: post({ action: 'release-all' }, bearer()), env: e });
-  assert.deepEqual(await rel.json(), { slide: 25, mode: 'released' });
+  assert.deepEqual(await rel.json(), { slide: 26, mode: 'released' });
 
   const res = await onRequestPost({ request: post({ slide: 4 }, bearer()), env: e });
   assert.equal(res.status, 200);
@@ -208,7 +208,7 @@ test('slide POST after release-all sets follow and returns the written state (re
 test('lock then slide always takes the new slide, even when KV reads are stale "released"', async () => {
   const writes = [];
   const staleKv = {
-    async get() { return JSON.stringify({ slide: 25, mode: 'released' }); }, // cached PoP value
+    async get() { return JSON.stringify({ slide: 26, mode: 'released' }); }, // cached PoP value
     async put(k, v) { writes.push([k, JSON.parse(v)]); },
   };
   const e = env({ REACTIONS: staleKv });
@@ -336,4 +336,13 @@ test('OPTIONS preflight and method dispatch', async () => {
   assert.equal((await onRequest({ request: new Request(URL_), env: e })).status, 200);
   assert.equal((await onRequest({ request: post({ slide: 4 }, bearer()), env: e })).status, 200);
   assert.equal((await onRequest({ request: new Request(URL_, { method: 'OPTIONS' }), env: e })).status, 204);
+});
+
+test('the API slide count matches the number of slides in the deck', async () => {
+  const { readFileSync } = await import('node:fs');
+  const html = readFileSync(new URL('../public/rotary-talk/index.html', import.meta.url), 'utf8');
+  const slides = (html.match(/<section class="slide[ "]/g) || []).length;
+  const src = readFileSync(new URL('../functions/api/rotary-talk.js', import.meta.url), 'utf8');
+  const total = Number((src.match(/const TOTAL = (\d+);/) || [])[1]);
+  assert.equal(total, slides, 'functions/api/rotary-talk.js TOTAL must equal the slide count in public/rotary-talk/index.html');
 });

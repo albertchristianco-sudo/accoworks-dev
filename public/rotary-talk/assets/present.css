@@ -1,9 +1,10 @@
 /* Presenter page only (/rotary-talk/present/). Loaded after deck.css. */
 
 /* ---------- Key form ---------- */
-.gate { min-height: 100dvh; display: grid; place-items: center; padding: 24px; }
+.gate { min-height: 100dvh; display: grid; place-items: center; padding: 24px; background: var(--paper); color: var(--ink); }
+.gate .kicker { font-size: 16px; font-weight: 700; }
 .gate__card { width: min(420px, 100%); display: grid; gap: 12px; }
-.gate__title { font-size: 40px; line-height: 1.1; }
+.gate__title { font-size: 40px; line-height: 1.1; font-weight: 800; letter-spacing: -0.02em; }
 .gate__label { font-size: 16px; font-weight: 700; margin-top: 8px; }
 .gate__input {
   font: inherit; font-size: 18px; width: 100%;

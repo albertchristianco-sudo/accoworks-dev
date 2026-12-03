@@ -72,7 +72,7 @@
     });
   }
 
-  /* ---------- Video (slide 14) ---------- */
+  /* ---------- Video (slide 15) ---------- */
 
   var videoBox = deck.querySelector('.video-box');
   var video = videoBox ? videoBox.querySelector('video') : null;
@@ -255,7 +255,10 @@
     progressBar.style.width = ((i + 1) / total * 100) + '%';
     var dark = s.classList.contains('s-dark');
     document.body.classList.toggle('theme-dark', dark);
-    Array.prototype.forEach.call(themeMetas, function (m) { m.setAttribute('content', dark ? '#111111' : '#f6f3ee'); });
+    // Each slide is a flat colour field; the control bar and the browser chrome take its colour.
+    var field = getComputedStyle(s).backgroundColor || (dark ? '#121212' : '#faf9f6');
+    document.documentElement.style.setProperty('--field-now', field);
+    Array.prototype.forEach.call(themeMetas, function (m) { m.setAttribute('content', field); });
     if (hadFocus) deck.focus({ preventScroll: true });
     armVideo(); // only does anything on the video slide, once it is released
     loadImages(s);

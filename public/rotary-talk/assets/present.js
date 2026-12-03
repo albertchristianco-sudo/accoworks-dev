@@ -280,7 +280,8 @@
     publish({ action: 'lock' });
   });
   $('p-release').addEventListener('click', function () {
-    if (!window.confirm('Release all 25 slides to the audience? Use this after the talk.')) return;
+    var n = window.__deck ? window.__deck.total : document.querySelectorAll('#deck > .slide').length;
+    if (!window.confirm('Release all ' + (n > 0 ? n + ' ' : '') + 'slides to the audience? Use this after the talk.')) return;
     publish({ action: 'release-all' });
   });
   $('p-signout').addEventListener('click', function () { forgetKey('Key forgotten for this tab.'); });
@@ -288,6 +289,7 @@
   function onShow(e) {
     var i = e.detail.index;
     $('p-slide').textContent = String(i + 1);
+    if (window.__deck) $('p-total').textContent = String(window.__deck.total);
     var s = document.querySelectorAll('#deck > .slide')[i];
     $('p-title').textContent = s ? '(' + (s.getAttribute('data-title') || '') + ')' : '';
     renderNotes();

@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
 <meta name="referrer" content="no-referrer">
-<meta name="theme-color" content="#f6f3ee" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#141414" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#9b3119" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#9b3119" media="(prefers-color-scheme: dark)">
 <title>Less Busywork, More Business: Practical AI for Owners | Albert Co | Rotary Club of Cebu</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23141414'/%3E%3Ccircle cx='32' cy='32' r='12' fill='%23d9480f'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="assets/deck.css">
@@ -21,21 +21,22 @@
   Photos are shown with object-fit: cover, the logo with object-fit: contain.
 
     assets/img/father-shop.jpg          slide 3   old photo of the surplus shop floor
-    assets/img/flame-finish-logo.png    slides 4, 25   Flame & Finish logo (transparent PNG)
+    assets/img/flame-finish-logo.png    slides 4, 26   Flame & Finish logo (transparent PNG)
     assets/img/warehouse-showroom.jpg   slide 4   warehouse or showroom
     assets/img/warehouse-gate.jpg       slide 6   warehouse gate with the guard on duty
     assets/img/quarterly-count.jpg      slide 8   staff counting stock with a clipboard or tablet
     assets/img/ai-slop-flyer.jpg        slide 9   generic AI "slop" flyer (portrait)
     assets/img/flame-finish-ad.jpg      slide 9   real Flame & Finish ad (portrait)
-    assets/img/suzy-grid.jpg            slide 12  one screenshot of Suzy's page grid (covers all 9 tiles)
-    assets/img/suzy-tile-1.jpg ... suzy-tile-9.jpg   slide 12  OR nine single posts, square
-    assets/img/commercial-shoot.jpg     slide 15  traditional shoot: models, crew, lights
-    assets/img/home-lab-rack.jpg        slide 19  wide photo of the home lab rack
-    assets/img/mac-mini.jpg             slide 20  Mac Mini close-up
-    assets/img/linux-server.jpg         slide 20  Linux server close-up
-    assets/img/phone-coffee.jpg         slide 22  phone beside a cup of coffee
+    assets/img/suzy-grid.jpg            slide 13  one screenshot of Suzy's page grid (covers all 9 tiles)
+    assets/img/suzy-tile-1.jpg ... suzy-tile-9.jpg   slide 13  OR nine single posts, square
+    assets/img/commercial-shoot.jpg     slide 16  traditional shoot: models, crew, lights
+    assets/img/home-lab-rack.jpg        slide 20  home lab photo (current file: portrait with black bars, cropped by
+                                                  class "ph--homelab"; remove that class for an ordinary wide photo)
+    assets/img/mac-mini.jpg             slide 21  Mac Mini close-up
+    assets/img/linux-server.jpg         slide 21  Linux server close-up
+    assets/img/phone-coffee.jpg         slide 23  phone beside a cup of coffee
 
-  VIDEO (slide 14), in assets/ (not assets/img/). See the comment above the <video>.
+  VIDEO (slide 15), in assets/ (not assets/img/). See the comment above the <video>.
     assets/suzy-clip.mp4          16:9 clip, wide screens
     assets/suzy-poster-16x9.jpg   16:9 poster
     assets/suzy-clip-9x16.mp4     9:16 clip, phones in portrait
@@ -50,41 +51,47 @@
 <main id="deck" class="deck" tabindex="-1" aria-roledescription="slide deck" aria-label="Less Busywork, More Business">
 
 <!-- 1 TITLE -->
-<section class="slide s-title" data-title="Title" aria-roledescription="slide">
+<section class="slide s-title f-brick s-dark" data-title="Title" aria-roledescription="slide">
   <div class="inner">
-    <p class="kicker">Rotary Club of Cebu</p>
-    <h1 class="h-hero">Less Busywork, More Business</h1>
-    <p class="sub">Practical AI for Owners</p>
-    <p class="byline"><strong>Albert Co</strong><span>January 7, 2027</span></p>
+    <p class="venue">Rotary Club of Cebu</p>
+    <h1 class="h-hero"><span class="ln">Less Busywork,</span> <span class="ln ln--2">More Business</span></h1>
+    <div class="title-foot">
+      <p class="sub">Practical AI for Owners</p>
+      <p class="byline"><strong>Albert Co</strong><span>January 7, 2027</span></p>
+    </div>
   </div>
 </section>
 
 <!-- 2 TRANSITION -->
-<section class="slide s-line" data-title="A shop, not a computer" aria-roledescription="slide">
+<section class="slide s-line f-concrete" data-title="A shop, not a computer" aria-roledescription="slide">
   <div class="inner">
     <p class="h-line">I want to start with a shop, not a computer.</p>
+    <p class="say">I am not here to teach you technology this afternoon. I am here to walk you through my shop.</p>
   </div>
 </section>
 
 <!-- 3 FATHER'S SHOP -->
-<section class="slide s-photo-line" data-title="My father's shop" aria-roledescription="slide">
+<section class="slide s-photo-line f-steel s-dark" data-title="My father's shop" aria-roledescription="slide">
   <div class="inner split split--photo">
     <figure class="ph ph--photo" data-img="assets/img/father-shop.jpg" data-alt="My father's surplus shop floor" role="img" aria-label="Photo placeholder: my father's surplus shop floor">
       <figcaption class="ph__label"><span class="chip">Photo placeholder</span><strong>Father's surplus shop floor</strong><span class="ph__file">Drop assets/img/father-shop.jpg</span></figcaption>
     </figure>
-    <p class="h-line h-line--side">A business that lives in one person's head is strong until the day that person gets tired.</p>
+    <div class="side-text">
+      <p class="say">My father ran a surplus shop for 30 years. I grew up on that floor, between the shelves, watching him run everything by hand and by memory. In 2025, that shop closed.</p>
+      <p class="h-line h-line--side">A business that lives in one person's head is strong until the day that person gets tired.</p>
+    </div>
   </div>
 </section>
 
 <!-- 4 FLAME & FINISH -->
-<section class="slide s-brand" data-title="Flame &amp; Finish" aria-roledescription="slide">
+<section class="slide s-brand f-white" data-title="Flame &amp; Finish" aria-roledescription="slide">
   <div class="inner split split--brand">
     <div class="brand-col">
       <figure class="wordmark" data-img="assets/img/flame-finish-logo.png" data-fit="contain" data-alt="Flame &amp; Finish logo" role="img" aria-label="Logo placeholder: Flame and Finish wordmark">
         <span class="wordmark__text">Flame <span class="amp">&amp;</span> Finish</span>
         <figcaption class="wordmark__chip"><span class="chip">Logo placeholder</span> Drop assets/img/flame-finish-logo.png</figcaption>
       </figure>
-      <p class="sub">Building materials, imported. Built around AI from day one.</p>
+      <p class="say">Then came Flame &amp; Finish. We import building materials: flooring, wall panels, and interior finishes. It is my baby, and I built it around AI from day one.</p>
     </div>
     <figure class="ph ph--photo" data-img="assets/img/warehouse-showroom.jpg" data-alt="Flame &amp; Finish warehouse and showroom" role="img" aria-label="Photo placeholder: Flame and Finish warehouse or showroom">
       <figcaption class="ph__label"><span class="chip">Photo placeholder</span><strong>Warehouse or showroom</strong><span class="ph__file">Drop assets/img/warehouse-showroom.jpg</span></figcaption>
@@ -93,18 +100,19 @@
 </section>
 
 <!-- 5 THE NUMBER -->
-<section class="slide s-number" data-title="₱1.2 million" aria-roledescription="slide">
+<section class="slide s-number f-char s-dark" data-title="₱1.2 million" aria-roledescription="slide">
   <div class="inner">
-    <p class="h-number"><span class="accent">₱1.2 million</span>, and months of waiting</p>
-    <p class="caption">A proper connected system, quoted in 2015.</p>
+    <p class="h-number"><span class="accent"><span class="peso">₱</span>1.2 million</span>, and months of waiting</p>
+    <p class="say">Back in 2015, a proper connected system (stock, sales, approvals, and reports) was quoted at 1.2 million pesos and four to six months to build. Today, I build that system myself in the evenings by describing what I want in plain English.</p>
   </div>
 </section>
 
 <!-- 6 THE GATE -->
-<section class="slide s-gate" data-title="The gate" aria-roledescription="slide">
+<section class="slide s-gate f-oak" data-title="The gate" aria-roledescription="slide">
   <div class="inner split split--gate">
     <div class="gate-photo">
       <h2 class="h-title">No pass, no exit.</h2>
+      <p class="say">Let us start where money leaks: the gate. Nothing leaves my warehouse without a signed digital gate pass, and that pass only exists after I tap Approve on my phone.</p>
       <figure class="ph ph--photo" data-img="assets/img/warehouse-gate.jpg" data-alt="Warehouse gate with the guard on duty" role="img" aria-label="Photo placeholder: warehouse gate with the guard on duty">
         <figcaption class="ph__label"><span class="chip">Photo placeholder</span><strong>Warehouse gate, guard on duty</strong><span class="ph__file">Drop assets/img/warehouse-gate.jpg</span></figcaption>
       </figure>
@@ -128,9 +136,10 @@
 </section>
 
 <!-- 7 STOCK DIAGRAM -->
-<section class="slide s-flow" data-title="Stock moves itself" aria-roledescription="slide">
+<section class="slide s-flow f-concrete" data-title="Stock moves itself" aria-roledescription="slide">
   <div class="inner">
     <h2 class="h-title">Nobody types the same list twice.</h2>
+    <p class="say">When a shipment arrives, it adds itself to stock. When an invoice goes out, the items deduct themselves.</p>
     <div class="flow" role="img" aria-label="Diagram: Shipment arrives, so stock goes up. Invoice issued, so stock goes down.">
       <div class="flow__row" aria-hidden="true">
         <div class="flow__box"><svg class="flow__icon" viewBox="0 0 48 48"><path d="M4 14h26v20H4zM30 22h8l6 6v6H30z" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"/><circle cx="12" cy="36" r="4" fill="var(--paper)" stroke="currentColor" stroke-width="3"/><circle cx="36" cy="36" r="4" fill="var(--paper)" stroke="currentColor" stroke-width="3"/></svg>Shipment arrives</div>
@@ -147,13 +156,14 @@
 </section>
 
 <!-- 8 QUARTERLY COUNT -->
-<section class="slide s-photo-line" data-title="Humans stay in the loop" aria-roledescription="slide">
+<section class="slide s-photo-line f-walnut s-dark" data-title="Humans stay in the loop" aria-roledescription="slide">
   <div class="inner split split--photo">
     <figure class="ph ph--photo" data-img="assets/img/quarterly-count.jpg" data-alt="Staff doing the quarterly stock count" role="img" aria-label="Photo placeholder: staff doing a physical stock count with a clipboard or tablet">
       <figcaption class="ph__label"><span class="chip">Photo placeholder</span><strong>Quarterly count: staff with clipboard or tablet</strong><span class="ph__file">Drop assets/img/quarterly-count.jpg</span></figcaption>
     </figure>
     <div class="loop">
       <p class="h-line h-line--side">Humans stay in the loop.</p>
+      <p class="say">Every quarter, a real human walks the warehouse and counts. Machines are consistent, but they do not notice a wet box, a misplaced pallet, or something that feels off.</p>
       <ul class="loop__list">
         <li>I approve.</li>
         <li>The guard enforces.</li>
@@ -165,7 +175,7 @@
 </section>
 
 <!-- 9 SLOP VS TASTE -->
-<section class="slide s-versus" data-title="Slop versus taste" aria-roledescription="slide">
+<section class="slide s-versus f-concrete" data-title="Slop versus taste" aria-roledescription="slide">
   <div class="inner">
     <div class="versus">
       <figure class="versus__item">
@@ -181,27 +191,42 @@
         <figcaption>Real Flame &amp; Finish ad</figcaption>
       </figure>
     </div>
-    <p class="question">Which one would you trust with your money?</p>
+    <div class="versus-text">
+      <p class="question">Which one would you trust with your money?</p>
+      <p class="say">The same tool made both. The difference is the owner standing behind the machine, saying no to the first ten versions.</p>
+    </div>
   </div>
 </section>
 
 <!-- 10 THE COOK -->
-<section class="slide s-line" data-title="Taste the soup" aria-roledescription="slide">
+<section class="slide s-line f-white" data-title="Taste the soup" aria-roledescription="slide">
   <div class="inner">
-    <p class="lead">A very fast cook who has no tongue.</p>
-    <p class="h-line">Somebody has to taste the soup.</p>
+    <p class="say say--lead">Think of it as a very fast cook who has no tongue. He can cook anything you ask, as many times as you ask.</p>
+    <p class="h-line">But somebody has to taste the soup.</p>
   </div>
 </section>
 
 <!-- 11 JUDGMENT -->
-<section class="slide s-line" data-title="Judgment" aria-roledescription="slide">
+<section class="slide s-line f-brick s-dark" data-title="Judgment" aria-roledescription="slide">
   <div class="inner">
-    <p class="h-line">The machine made production cheap. <span class="accent">Judgment is still expensive, and you are the one who has it.</span></p>
+    <p class="h-line stair"><span class="st">The machine made</span> <span class="st">production cheap.</span> <span class="accent"><span class="st">Judgment is still expensive,</span> <span class="st">and you are the one</span> <span class="st">who has it.</span></span></p>
   </div>
 </section>
 
-<!-- 12 SUZY GRID -->
-<section class="slide s-suzy" data-title="Meet Suzy" aria-roledescription="slide">
+<!-- 12 SEO AND AEO -->
+<section class="slide s-seo f-steel s-dark" data-title="SEO and AEO" aria-roledescription="slide">
+  <div class="inner">
+    <h2 class="h-title">SEO and AEO</h2>
+    <div class="terms">
+      <p class="say"><b>SEO</b>, search engine optimization, is how a business gets found when people search.</p>
+      <p class="say"><b>AEO</b>, answer engine optimization, is how a business becomes part of the answer when people ask an AI.</p>
+    </div>
+    <p class="h-line seo-point">When people ask their ChatGPT where to find or buy something, as a business we want to make sure we are part of the answer.</p>
+  </div>
+</section>
+
+<!-- 13 SUZY GRID -->
+<section class="slide s-suzy f-oak" data-title="Meet Suzy" aria-roledescription="slide">
   <div class="inner">
     <div class="suzy-wrap">
       <div class="suzy-grid ph-grid" data-img="assets/img/suzy-grid.jpg" data-alt="Suzy's page in grid view" role="img" aria-label="Placeholder: grid view of Suzy's page, nine posts">
@@ -217,19 +242,23 @@
       </div>
       <p class="ph-note"><span class="chip">Placeholder</span> Suzy's page grid: drop assets/img/suzy-grid.jpg</p>
     </div>
-    <p class="h-title suzy-cap">Meet Suzy.</p>
+    <div class="suzy-text">
+      <p class="h-title suzy-cap">Meet Suzy.</p>
+      <p class="say">She posts for Flame &amp; Finish, showing our flooring and walking through rooms.</p>
+    </div>
   </div>
 </section>
 
-<!-- 13 REVEAL -->
-<section class="slide s-line s-dark" data-title="The reveal" aria-roledescription="slide">
+<!-- 14 REVEAL -->
+<section class="slide s-line f-char s-dark" data-title="The reveal" aria-roledescription="slide">
   <div class="inner">
     <p class="h-line">Suzy is not a real person.<br><span class="accent">I built her.</span></p>
+    <p class="say">She has never been late, never asked for a raise, and never posted a competitor by accident. I am the director, and she is the actress. I decide the outfit, the room, the lighting, and the script.</p>
   </div>
 </section>
 
-<!-- 14 SUZY VIDEO -->
-<section class="slide s-video s-dark" data-title="Suzy on video" aria-roledescription="slide">
+<!-- 15 SUZY VIDEO -->
+<section class="slide s-video f-char s-dark" data-title="Suzy on video" aria-roledescription="slide">
   <div class="inner">
     <div class="video-box" data-embed-url="">
       <!--
@@ -259,80 +288,83 @@
   </div>
 </section>
 
-<!-- 15 OLD WAY -->
-<section class="slide s-photo-line" data-title="Old way, today" aria-roledescription="slide">
+<!-- 16 OLD WAY -->
+<section class="slide s-photo-line f-oak" data-title="Old way, today" aria-roledescription="slide">
   <div class="inner split split--photo">
     <figure class="ph ph--photo" data-img="assets/img/commercial-shoot.jpg" data-alt="A traditional commercial shoot with models, crew and lights" role="img" aria-label="Photo placeholder: traditional commercial shoot with models, crew and lights">
       <figcaption class="ph__label"><span class="chip">Photo placeholder</span><strong>Traditional shoot: models, crew, lights</strong><span class="ph__file">Drop assets/img/commercial-shoot.jpg</span></figcaption>
     </figure>
     <div class="oldnew">
-      <p class="oldnew__old"><span class="label">Old way</span>Models, crew, a location.</p>
-      <p class="oldnew__new"><span class="label">Today</span>One director and an evening.</p>
+      <div class="oldnew__old"><p><span class="label">Old way</span>Models, crew, a location.</p><p class="say">The old way meant models, a photographer, a video crew, a location, and paying all over again for one small change.</p></div>
+      <div class="oldnew__new"><p><span class="label">Today</span>One director and an evening.</p></div>
     </div>
   </div>
 </section>
 
-<!-- 16 MY EYE -->
-<section class="slide s-line" data-title="My eye" aria-roledescription="slide">
+<!-- 17 MY EYE -->
+<section class="slide s-line f-brick s-dark" data-title="My eye" aria-roledescription="slide">
   <div class="inner">
     <p class="h-line">Without my eye, Suzy is slop with a nice smile.</p>
   </div>
 </section>
 
-<!-- 17 CONSULTANT VS STAFF -->
-<section class="slide s-vs" data-title="Consultant or staff" aria-roledescription="slide">
+<!-- 18 CONSULTANT VS STAFF -->
+<section class="slide s-vs f-split s-dark" data-title="Consultant or staff" aria-roledescription="slide">
   <div class="inner">
     <div class="vs">
-      <div class="vs__card vs__card--muted"><p>A consultant you visit.</p></div>
-      <div class="vs__card vs__card--strong"><p>Staff who work for you.</p></div>
+      <div class="vs__card vs__card--muted"><p>A consultant you visit.</p><p class="say">ChatGPT is a smart consultant you visit. He sits in his office and waits for you to call. He only tells you about the work.</p></div>
+      <div class="vs__card vs__card--strong"><p>Staff who work for you.</p><p class="say">They live inside my business and act without being asked. They know my products, my prices, my suppliers, and my rules. They do not just advise on inventory; they update it while I sleep.</p></div>
     </div>
   </div>
 </section>
 
-<!-- 18 HIRING -->
-<section class="slide s-line" data-title="Start hiring" aria-roledescription="slide">
+<!-- 19 HIRING -->
+<section class="slide s-line f-white" data-title="Start hiring" aria-roledescription="slide">
   <div class="inner">
     <p class="h-line">The real change happens when you stop visiting and <span class="accent">start hiring.</span></p>
   </div>
 </section>
 
-<!-- 19 HOME LAB -->
-<section class="slide s-wide s-dark" data-title="The home lab" aria-roledescription="slide">
+<!-- 20 HOME LAB -->
+<section class="slide s-wide f-char s-dark" data-title="The home lab" aria-roledescription="slide">
   <div class="inner">
-    <figure class="ph ph--wide" data-img="assets/img/home-lab-rack.jpg" data-alt="The home lab rack" role="img" aria-label="Photo placeholder: wide photo of the home lab rack">
+    <figure class="ph ph--wide ph--homelab" data-img="assets/img/home-lab-rack.jpg" data-alt="The home lab rack" role="img" aria-label="Photo placeholder: wide photo of the home lab rack">
       <figcaption class="ph__label"><span class="chip">Photo placeholder</span><strong>Home lab rack, wide shot</strong><span class="ph__file">Drop assets/img/home-lab-rack.jpg</span></figcaption>
     </figure>
-    <p class="h-line h-line--below">Other men my age buy a motorcycle. <span class="accent">I bought this.</span></p>
+    <div class="lab-text">
+      <p class="say">This is not a server room in Manila. This is a corner of my house.</p>
+      <p class="h-line">My wife calls it the thing with the lights.</p>
+    </div>
   </div>
 </section>
 
-<!-- 20 MAC MINI + LINUX SERVER -->
-<section class="slide s-pair" data-title="Two machines" aria-roledescription="slide">
+<!-- 21 MAC MINI + LINUX SERVER -->
+<section class="slide s-pair f-walnut s-dark" data-title="Two machines" aria-roledescription="slide">
   <div class="inner">
     <div class="pair">
       <figure class="pair__item">
         <div class="ph ph--photo" data-img="assets/img/mac-mini.jpg" data-alt="Mac Mini close-up" role="img" aria-label="Photo placeholder: Mac Mini close-up">
           <div class="ph__label"><span class="chip">Photo placeholder</span><span class="ph__file">Drop assets/img/mac-mini.jpg</span></div>
         </div>
-        <figcaption><strong>Mac Mini</strong>Runs Hermes, my always-on assistant.</figcaption>
+        <figcaption><strong>Mac Mini</strong>The Mac Mini is the size of a lunch box. It runs Hermes, my always-on assistant who filters everything and decides what actually needs to wake me up.</figcaption>
       </figure>
       <figure class="pair__item">
         <div class="ph ph--photo" data-img="assets/img/linux-server.jpg" data-alt="Linux server close-up" role="img" aria-label="Photo placeholder: Linux server close-up">
           <div class="ph__label"><span class="chip">Photo placeholder</span><span class="ph__file">Drop assets/img/linux-server.jpg</span></div>
         </div>
-        <figcaption><strong>Linux server</strong>Stores our files and records.</figcaption>
+        <figcaption><strong>Linux server</strong>The Linux server is the workhorse that stores our files and records so nothing lives only on one laptop.</figcaption>
       </figure>
     </div>
   </div>
 </section>
 
-<!-- 21 ORG CHART
+<!-- 22 ORG CHART
   EDIT ME: this slide lists the 22 AI agents. Edit the <li> items below (one per agent).
-  Each agent is: <li class="agent"><b>NAME</b><span>ROLE</span></li>
-  Keep exactly 22 <li class="agent"> items. Agents 6 to 22 are placeholders to be filled in.
+  Each agent is: <li class="agent agent--named"><b>JOB TITLE</b><span>SHORT DUTY</span></li>
+  Keep exactly 22 agent items. All 22 have plain job titles (no bot names).
   Move an <li> between the groups to change who reports where; rename a group in its <h3>.
 -->
-<section class="slide s-org" data-title="The staff roster" aria-roledescription="slide">
+<section class="slide s-org f-white" data-title="The staff roster" aria-roledescription="slide">
   <div class="inner">
     <h2 class="h-title">22 staff. One boss.</h2>
     <div class="org" aria-label="Org chart: 22 AI agents reporting to Albert">
@@ -341,6 +373,10 @@
       <ul class="org__chief" role="list">
         <li class="agent agent--named"><b>Chief of Staff</b><span>Runs the team, reports to Albert</span></li>
       </ul>
+      <div class="org__notes">
+        <p>Each has one job and a reporting line, with me at the top.</p>
+        <p>When one does poorly, I do not throw out the company. I coach its instructions, just like an employee.</p>
+      </div>
       <div class="org__line" aria-hidden="true"></div>
       <div class="org__groups">
         <section class="org__group" aria-label="Operations">
@@ -348,35 +384,35 @@
           <ul role="list">
             <li class="agent agent--named"><b>Stock</b><span>Keeps inventory counts</span></li>
             <li class="agent agent--named"><b>Gate Passes</b><span>Issues signed passes</span></li>
-            <li class="agent"><b>Agent 6</b><span>name and role to be filled in</span></li>
-            <li class="agent"><b>Agent 7</b><span>name and role to be filled in</span></li>
-            <li class="agent"><b>Agent 8</b><span>name and role to be filled in</span></li>
-            <li class="agent"><b>Agent 9</b><span>name and role to be filled in</span></li>
-            <li class="agent"><b>Agent 10</b><span>name and role to be filled in</span></li>
+            <li class="agent agent--named"><b>Quotations</b><span>Drafts customer quotes</span></li>
+            <li class="agent agent--named"><b>Purchasing</b><span>Tracks supplier orders</span></li>
+            <li class="agent agent--named"><b>Deliveries</b><span>Follows each shipment</span></li>
+            <li class="agent agent--named"><b>Receiving</b><span>Logs incoming stock</span></li>
+            <li class="agent agent--named"><b>Reports</b><span>Pulls the numbers</span></li>
           </ul>
         </section>
         <section class="org__group" aria-label="Marketing">
           <h3>Marketing</h3>
           <ul role="list">
             <li class="agent agent--named"><b>Marketing</b><span>Posts and ads</span></li>
-            <li class="agent"><b>Agent 11</b><span>name and role to be filled in</span></li>
-            <li class="agent"><b>Agent 12</b><span>name and role to be filled in</span></li>
-            <li class="agent"><b>Agent 13</b><span>name and role to be filled in</span></li>
-            <li class="agent"><b>Agent 14</b><span>name and role to be filled in</span></li>
-            <li class="agent"><b>Agent 15</b><span>name and role to be filled in</span></li>
-            <li class="agent"><b>Agent 16</b><span>name and role to be filled in</span></li>
+            <li class="agent agent--named"><b>Social Media</b><span>Plans the posts</span></li>
+            <li class="agent agent--named"><b>Copywriting</b><span>Writes the captions</span></li>
+            <li class="agent agent--named"><b>Design</b><span>Makes the visuals</span></li>
+            <li class="agent agent--named"><b>Video</b><span>Cuts the clips</span></li>
+            <li class="agent agent--named"><b>Ads</b><span>Runs the campaigns</span></li>
+            <li class="agent agent--named"><b>Creative</b><span>Directs Suzy</span></li>
           </ul>
         </section>
         <section class="org__group" aria-label="Office">
           <h3>Office</h3>
           <ul role="list">
             <li class="agent agent--named"><b>Email</b><span>Sorts the inbox</span></li>
-            <li class="agent"><b>Agent 17</b><span>name and role to be filled in</span></li>
-            <li class="agent"><b>Agent 18</b><span>name and role to be filled in</span></li>
-            <li class="agent"><b>Agent 19</b><span>name and role to be filled in</span></li>
-            <li class="agent"><b>Agent 20</b><span>name and role to be filled in</span></li>
-            <li class="agent"><b>Agent 21</b><span>name and role to be filled in</span></li>
-            <li class="agent"><b>Agent 22</b><span>name and role to be filled in</span></li>
+            <li class="agent agent--named"><b>Calendar</b><span>Keeps the schedule</span></li>
+            <li class="agent agent--named"><b>Follow-ups</b><span>Tracks open items</span></li>
+            <li class="agent agent--named"><b>Documents</b><span>Files the papers</span></li>
+            <li class="agent agent--named"><b>Travel</b><span>Plans the trips</span></li>
+            <li class="agent agent--named"><b>Accounts</b><span>Watches the books</span></li>
+            <li class="agent agent--named"><b>Morning Brief</b><span>Builds the one page</span></li>
           </ul>
         </section>
       </div>
@@ -384,12 +420,15 @@
   </div>
 </section>
 
-<!-- 22 MORNING BRIEF -->
-<section class="slide s-brief" data-title="The morning brief" aria-roledescription="slide">
+<!-- 23 MORNING BRIEF -->
+<section class="slide s-brief f-oak" data-title="The morning brief" aria-roledescription="slide">
   <div class="inner brief-layout">
+    <div class="brief-side">
+    <p class="say">Every morning, I get one page in my email. The rule is strict: it contains only what needs me. Silence means everything is working.</p>
     <figure class="ph ph--photo brief-photo" data-img="assets/img/phone-coffee.jpg" data-alt="My phone beside a cup of coffee on the breakfast table" role="img" aria-label="Photo placeholder: phone beside a cup of coffee on the breakfast table">
       <figcaption class="ph__label"><span class="chip">Photo placeholder</span><strong>Phone beside coffee</strong><span class="ph__file">Drop assets/img/phone-coffee.jpg</span></figcaption>
     </figure>
+    </div>
     <article class="mail" aria-label="Sample morning brief email, made-up items" tabindex="0">
       <header class="mail__head">
         <p class="mail__badge">SAMPLE ONLY (made-up items)</p>
@@ -412,8 +451,8 @@
   </div>
 </section>
 
-<!-- 23 HYBRID OWNER -->
-<section class="slide s-hybrid" data-title="The Hybrid Owner" aria-roledescription="slide">
+<!-- 24 HYBRID OWNER -->
+<section class="slide s-hybrid f-concrete" data-title="The Hybrid Owner" aria-roledescription="slide">
   <div class="inner">
     <p class="hybrid__words">Founder. Builder. Marketer.</p>
     <div class="hybrid" role="img" aria-label="Three circles, Founder, Builder and Marketer, merge into one circle: The Hybrid Owner">
@@ -422,19 +461,23 @@
       <span class="hybrid__c hybrid__c--3" aria-hidden="true">Marketer</span>
       <span class="hybrid__one" aria-hidden="true">The Hybrid Owner</span>
     </div>
-    <p class="h-line h-line--small">This is the first technology that rewards experience more than it rewards youth.</p>
+    <div class="hybrid-text">
+      <p class="say">In the old way, these were three separate people and three separate invoices. Things were always lost in translation because the programmer did not understand the business, and the agency did not understand the customer. Today, the person who knows the business can be the founder, the builder, and the marketer.</p>
+      <p class="h-line h-line--small">This is the first technology that rewards experience more than it rewards youth.</p>
+    </div>
   </div>
 </section>
 
-<!-- 24 HOMEWORK -->
-<section class="slide s-line" data-title="Your homework" aria-roledescription="slide">
+<!-- 25 HOMEWORK -->
+<section class="slide s-line f-brick s-dark" data-title="Your homework" aria-roledescription="slide">
   <div class="inner">
     <p class="h-line">What one task would you hand to a machine tomorrow?</p>
+    <p class="say">Not your whole business. Just the one task that made you sigh this week.</p>
   </div>
 </section>
 
-<!-- 25 FINAL -->
-<section class="slide s-final" data-title="Flame &amp; Finish" aria-roledescription="slide">
+<!-- 26 FINAL -->
+<section class="slide s-final f-white" data-title="Flame &amp; Finish" aria-roledescription="slide">
   <div class="inner">
     <figure class="wordmark wordmark--final" data-img="assets/img/flame-finish-logo.png" data-fit="contain" data-alt="Flame &amp; Finish logo" role="img" aria-label="Logo placeholder: Flame and Finish wordmark">
       <span class="wordmark__text">Flame <span class="amp">&amp;</span> Finish</span>
@@ -457,7 +500,7 @@
     <button type="button" class="btn" id="btn-prev" aria-label="Previous slide">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
     </button>
-    <p class="counter" id="counter" aria-live="polite" aria-atomic="true">1 / 25</p>
+    <p class="counter" id="counter" aria-live="polite" aria-atomic="true">1 / 26</p>
     <button type="button" class="btn" id="btn-next" aria-label="Next slide">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
     </button>
