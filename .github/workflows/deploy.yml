@@ -22,20 +22,6 @@ jobs:
       - run: npm test
       - run: npx astro check
       - run: npm run build
-      # Secrets cannot be referenced in a step `if:`, so the check is in the script. When the
-      # GitHub secret is empty the step skips and the Cloudflare secret is left as it is; when
-      # it is set, GitHub is the source of truth. The value is piped on stdin, never echoed.
-      - name: Sync Rotary presenter secret
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: cbe88fc4554540cca4e0408f40372216
-          ROTARY_PRESENTER_KEY: ${{ secrets.ROTARY_PRESENTER_KEY }}
-        run: |
-          if [ -z "$ROTARY_PRESENTER_KEY" ]; then
-            echo "ROTARY_PRESENTER_KEY is not set in GitHub; skipping secret sync."
-            exit 0
-          fi
-          printf '%s' "$ROTARY_PRESENTER_KEY" | npx wrangler pages secret put ROTARY_PRESENTER_KEY --project-name landing-page
       - run: npx wrangler pages deploy dist --project-name landing-page --branch main
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
