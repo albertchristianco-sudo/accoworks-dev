@@ -142,9 +142,6 @@ button { font: inherit; color: inherit; }
   overflow-y: auto;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
-  /* Vertical scrolling and pinch zoom stay with the browser; sideways moves are swipes
-     for deck.js. pan-y alone first, for browsers that reject the pinch-zoom value. */
-  touch-action: pan-y;
   touch-action: pan-y pinch-zoom;
 }
 

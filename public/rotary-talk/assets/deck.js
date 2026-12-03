@@ -437,9 +437,10 @@
   }
 
   deck.addEventListener('touchstart', function (e) {
+    suppressClick = false; // a new touch: a stale flag must not eat its tap
     var t = e.changedTouches[0];
     if (e.touches.length !== 1 || e.target.closest(NO_NAV)) { swipe = null; return; }
-    swipe = { touch: true, id: t.identifier, x: t.clientX, y: t.clientY, t: Date.now() };
+    swipe = { touch: true, id: t.identifier, x: t.clientX, y: t.clientY, t: Date.now(), axis: '' };
   }, { passive: true });
   deck.addEventListener('touchmove', function (e) {
     if (!swipe || !swipe.touch) return;
@@ -448,9 +449,14 @@
     if (!t) return;
     var dx = t.clientX - swipe.x;
     var dy = t.clientY - swipe.y;
-    // Once the move is clearly sideways, keep the browser from treating it as a pan
-    // or back gesture. Vertical moves are left alone so tall slides still scroll.
-    if (e.cancelable && Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.5) e.preventDefault();
+    // Lock the direction once the finger has moved 10px. A sideways gesture is kept
+    // from the browser (no pan or back gesture); a vertical one is never touched, so
+    // tall slides still scroll. When pinch-zoomed, sideways drags pan the page instead.
+    if (!swipe.axis) {
+      if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+      swipe.axis = Math.abs(dx) > Math.abs(dy) * 1.5 ? 'x' : 'y';
+    }
+    if (swipe.axis === 'x' && e.cancelable && !zoomed()) e.preventDefault();
   }, { passive: false });
   deck.addEventListener('touchend', function (e) {
     if (!swipe || !swipe.touch) return;
@@ -465,6 +471,7 @@
 
   deck.addEventListener('pointerdown', function (e) {
     if (e.pointerType === 'mouse' || (e.pointerType === 'touch' && hasTouchEvents)) return;
+    suppressClick = false;
     if (!e.isPrimary || e.target.closest(NO_NAV)) { swipe = null; return; }
     swipe = { touch: false, id: e.pointerId, x: e.clientX, y: e.clientY, t: Date.now() };
   });
