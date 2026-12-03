@@ -401,7 +401,7 @@ button { font: inherit; color: inherit; }
   aspect-ratio: 9 / 16;
 }
 .video-box > video, .video-box > iframe { width: 100%; height: 100%; border: 0; object-fit: contain; background: #000; }
-/* --video-poster is set by deck.js once the slide is released, so no poster loads early. */
+/* --video-poster is set by deck.js once the video slide is on screen, so no poster loads early. */
 .video-missing {
   position: absolute; inset: 0; z-index: 3;
   display: grid; place-items: center;
