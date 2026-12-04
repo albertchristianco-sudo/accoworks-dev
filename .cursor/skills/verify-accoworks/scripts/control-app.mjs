@@ -69,6 +69,10 @@ Commands
         subtero-deck   unlisted /subtero-banilad/ slide deck: cue, keys, progress bar, arrows,
                        tap (mobile), #13 deep link. Its Google Fonts requests are aborted
                        and listed under "blocked" but do not fail the drive.
+        rotary-talk    unlisted /rotary-talk/ deck: keys, Next/Previous buttons, help dialog,
+                       #15 Suzy video (plays with Space), browser Back, tap (mobile), #99 clamp
+        rotary-pft     unlisted /slides/rotary-pft/ report deck: keys, click zones, #8 chart
+                       and ledger, end clamp, stage scaling, the report PDF answers 200
   stop
       Stops only the pid recorded in the state file, after checking it is this
       checkout's astro preview on the recorded --port (its process group too when it
@@ -794,6 +798,154 @@ const DRIVES = {
       return assert(s.active === 's13' && s.title.startsWith("Let's talk") && s.last && Boolean(mail), { ...s, mail });
     });
     await snap('subtero-deck-close');
+  },
+
+  async 'rotary-talk'({ b, step, snap }) {
+    const { page, go } = b;
+    const route = '/rotary-talk/';
+    // A goto that only changes the hash stays in the same document (focus and deck state
+    // carry over), so deep links reload to get a fresh page load like a pasted URL.
+    const open = async (r) => { await go(r); await page.reload({ waitUntil: 'load' }); };
+    const state = () => page.evaluate(() => {
+      const active = [...document.querySelectorAll('#deck .slide.is-active')];
+      return {
+        hash: location.hash, counter: document.getElementById('counter').textContent.trim(),
+        activeCount: active.length, title: active[0]?.dataset.title ?? null,
+        bar: Math.round(parseFloat(document.querySelector('.progress__bar').style.width) * 10) / 10,
+        helpOpen: !document.getElementById('help').hidden,
+      };
+    });
+    await step('open-deck', `Open ${route}`, 'noindex,nofollow; 26 slides, 25 inert; slide 1 "Title" active; counter "1 / 26"; no hash', async () => {
+      await go(route);
+      const robots = await page.locator('meta[name="robots"]').getAttribute('content');
+      const slides = await page.locator('#deck .slide').count();
+      const inert = await page.locator('#deck .slide[inert]').count();
+      const s = await state();
+      return assert(robots === 'noindex, nofollow' && slides === 26 && inert === 25 && s.activeCount === 1 && s.title === 'Title' && s.counter === '1 / 26' && s.hash === '', { robots, slides, inert, ...s });
+    });
+    await snap('rotary-talk-title');
+    await step('keys', 'Press ArrowRight, then End, then Home', '"2 / 26" with hash #2; then "26 / 26" "Flame & Finish"; then "1 / 26"', async () => {
+      await page.keyboard.press('ArrowRight');
+      const a = await state();
+      await page.keyboard.press('End');
+      const e = await state();
+      await page.keyboard.press('Home');
+      const h = await state();
+      return assert(a.counter === '2 / 26' && a.hash === '#2' && e.counter === '26 / 26' && e.title === 'Flame & Finish' && e.bar === 100 && h.counter === '1 / 26', { afterRight: a, afterEnd: e, afterHome: h.counter });
+    });
+    await step('buttons', 'Click "Next slide" twice, then "Previous slide"', 'Counter "2 / 26"', async () => {
+      const nextBtn = page.getByRole('button', { name: 'Next slide' });
+      await nextBtn.click(); await nextBtn.click();
+      await page.getByRole('button', { name: 'Previous slide' }).click();
+      const s = await state();
+      return assert(s.counter === '2 / 26' && s.title === 'A shop, not a computer', s);
+    });
+    await step('help', 'Press "?", press ArrowRight, then Escape', 'Help dialog opens with focus on Close; ArrowRight does not move the deck; Escape closes it', async () => {
+      await page.keyboard.press('?');
+      const open = await state();
+      const focus = await page.evaluate(() => document.activeElement?.id);
+      await page.keyboard.press('ArrowRight');
+      const still = await state();
+      await page.keyboard.press('Escape');
+      const closed = await state();
+      return assert(open.helpOpen && focus === 'btn-help-close' && still.counter === '2 / 26' && !closed.helpOpen, { open: open.helpOpen, focus, counterWhileOpen: still.counter, closed: !closed.helpOpen });
+    });
+    await step('video', `Open ${route}#15, then press Space`, '"Suzy on video"; the clip source is attached (16:9 on desktop, 9:16 on mobile) and loads metadata; Space plays the clip instead of moving the deck', async () => {
+      await open(`${route}#15`);
+      const video = page.locator('.video-box video');
+      await page.waitForFunction(() => document.querySelector('.video-box video')?.readyState > 0, null, { timeout: 10000 });
+      const src = await page.locator('.video-box source').getAttribute('src');
+      const missing = await page.locator('.video-missing').isHidden();
+      await page.keyboard.press(' ');
+      await page.waitForTimeout(500);
+      const playing = await video.evaluate((v) => !v.paused);
+      const s = await state();
+      const want = b.viewport === 'mobile' ? 'assets/suzy-clip-9x16.mp4' : 'assets/suzy-clip.mp4';
+      await video.evaluate((v) => v.pause());
+      return assert(s.counter === '15 / 26' && s.title === 'Suzy on video' && src === want && missing && playing, { ...s, src, missingHidden: missing, playing });
+    });
+    await snap('rotary-talk-video');
+    await step('history', 'Press ArrowRight, then browser Back', '"16 / 26", then back to "15 / 26"', async () => {
+      await page.keyboard.press('ArrowRight');
+      const a = await state();
+      await page.goBack();
+      await page.waitForFunction(() => document.getElementById('counter').textContent.trim() === '15 / 26', null, { timeout: 3000 }).catch(() => {});
+      const back = await state();
+      return assert(a.counter === '16 / 26' && back.counter === '15 / 26' && back.hash === '#15', { afterRight: a.counter, afterBack: back });
+    });
+    if (b.viewport === 'mobile') {
+      await step('tap', 'Open #2, tap the middle third, then the right third (touch)', 'Middle tap stays on 2; right tap moves to "3 / 26"', async () => {
+        await open(`${route}#2`);
+        const { width, height } = page.viewportSize();
+        await page.touchscreen.tap(Math.round(width * 0.5), Math.round(height * 0.3));
+        const mid = await state();
+        await page.touchscreen.tap(Math.round(width * 0.9), Math.round(height * 0.3));
+        const right = await state();
+        return assert(mid.counter === '2 / 26' && right.counter === '3 / 26', { afterMiddle: mid.counter, afterRight: right.counter });
+      });
+    }
+    await step('deep-link-clamp', `Open ${route}#99`, 'Clamps to "26 / 26" with hash rewritten to #26', async () => {
+      await open(`${route}#99`);
+      const s = await state();
+      return assert(s.counter === '26 / 26' && s.hash === '#26' && s.title === 'Flame & Finish', s);
+    });
+    await snap('rotary-talk-close');
+  },
+
+  async 'rotary-pft'({ b, step, snap }) {
+    const { page, go } = b;
+    const route = '/slides/rotary-pft/';
+    const state = () => page.evaluate(() => {
+      const active = [...document.querySelectorAll('.slide.active')];
+      return { hash: location.hash, activeCount: active.length, title: active[0]?.dataset.title ?? null, index: [...document.querySelectorAll('.slide')].indexOf(active[0]) + 1 };
+    });
+    // The deck reads the hash only on load (no hashchange listener), so deep links reload.
+    const open = async (r) => { await go(r); await page.reload({ waitUntil: 'load' }); await page.evaluate(() => document.fonts.ready); };
+    await step('open-deck', `Open ${route}`, 'noindex; 9 slides; slide 1 active with h1 "HYROX PFT"; no hash', async () => {
+      await go(route);
+      const robots = await page.locator('meta[name="robots"]').getAttribute('content');
+      const slides = await page.locator('.slide').count();
+      const h1 = (await page.locator('.slide.active h1').innerText()).replace(/\s+/g, ' ').trim();
+      const s = await state();
+      return assert(/noindex/.test(robots) && slides === 9 && s.activeCount === 1 && s.index === 1 && /HYROX PFT/i.test(h1) && s.hash === '', { robots, slides, h1, ...s });
+    });
+    await snap('rotary-pft-title');
+    await step('keys', 'Press ArrowRight, End, Home, Enter, then Backspace', 'Slide 2 "What is HYROX" (#2); 9 "Thank you"; 1; 2; 1', async () => {
+      const seq = [];
+      for (const key of ['ArrowRight', 'End', 'Home', 'Enter', 'Backspace']) { await page.keyboard.press(key); seq.push(await state()); }
+      const idx = seq.map((s) => s.index);
+      return assert(idx.join() === '2,9,1,2,1' && seq[0].title === 'What is HYROX' && seq[0].hash === '#2' && seq[1].title === 'Thank you', { indexes: idx, hashes: seq.map((s) => s.hash) });
+    });
+    await step('click', 'Click at 80% of the width, then at 10%', 'Slide 2, then back to slide 1', async () => {
+      const { width, height } = page.viewportSize();
+      await page.mouse.click(Math.round(width * 0.8), Math.round(height * 0.5));
+      const r = await state();
+      await page.mouse.click(Math.round(width * 0.1), Math.round(height * 0.5));
+      const l = await state();
+      return assert(r.index === 2 && l.index === 1, { afterRight: r.index, afterLeft: l.index });
+    });
+    await step('deep-link', `Open ${route}#8, then press ArrowRight twice`, '"What we raised" with its chart and "Total expenses" ledger row; then stops at slide 9', async () => {
+      await open(`${route}#8`);
+      const s = await state();
+      const chart = await page.locator('.slide.active svg.chart[role="img"]').count();
+      const ledger = (await page.locator('.slide.active').innerText()).includes('Total expenses');
+      await page.waitForTimeout(600); // slides cross-fade for 0.45s, reduced motion or not
+      await snap('rotary-pft-raised');
+      await page.keyboard.press('ArrowRight'); await page.keyboard.press('ArrowRight');
+      const end = await state();
+      return assert(s.index === 8 && s.title === 'What we raised' && chart > 0 && ledger && end.index === 9 && end.hash === '#9', { ...s, chart, ledger, end });
+    });
+    await step('scale', 'Read the #stage transform', 'Scaled to min(width/1920, height/1080)', async () => {
+      const { width, height } = page.viewportSize();
+      const tf = await page.locator('#stage').evaluate((el) => el.style.transform);
+      const got = parseFloat(/scale\(([^)]+)\)/.exec(tf)?.[1]);
+      const want = Math.min(width / 1920, height / 1080);
+      return assert(Math.abs(got - want) < 0.001, { transform: tf, want });
+    });
+    await step('report-pdf', 'GET the PDF that sits next to the deck (no link points at it)', '200 application/pdf', async () => {
+      const res = await page.request.get(new URL(`${route}rotary-hyrox-pft-report.pdf`, b.page.url()).href);
+      return assert(res.status() === 200 && /application\/pdf/.test(res.headers()['content-type'] ?? ''), { status: res.status(), type: res.headers()['content-type'] });
+    });
   },
 };
 
