@@ -39,3 +39,5 @@ Each feature file starts with an H1 and one paragraph on the visitor-facing beha
 - [Navigation and footer](./nav-footer.md) covers the Main nav and `aria-current`, the `Ac, home` mark and the footer links.
 - [About, contact and projects](./about-contact.md) covers the three profile pages and their outbound links.
 - [Subtero at QOMPLEX deck](./subtero-deck.md) covers the unlisted `/subtero-banilad/` slide deck: cue, keys, progress bar, arrows, tap and hash deep links.
+- [Rotary talk deck](./rotary-talk.md) covers the unlisted `/rotary-talk/` slide deck: keys, bar buttons, help dialog, the Suzy video slide, history, tap zones and hash clamping.
+- [Rotary HYROX PFT report deck](./rotary-pft.md) covers the unlisted `/slides/rotary-pft/` report deck: keys, click zones, the "What we raised" slide, stage scaling and the report PDF.
