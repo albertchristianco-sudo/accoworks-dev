@@ -35,7 +35,7 @@ Preconditions:
 ## Gotchas
 
 - Expected 404s: `assets/img/warehouse-gate.jpg` (slide 6) and `assets/img/suzy-tile-1.jpg` to `-9.jpg` (slide 13) are referenced but not in the repo yet; `assets/README.txt` lists them as photos to drop in. The deck loads images for the shown slide and its neighbours, so visiting slides 5-7 or 12-14 logs these 404s in `httpErrors` and `consoleErrors`, and the slides show their placeholders. The drive's path skips those neighbourhoods, so its `httpErrors` is `[]`. A new 404 elsewhere is a real finding.
-- A `goto` that only changes the hash stays in the same document: focus and deck state carry over. The drive reloads for each deep link so it behaves like a pasted URL. Without that, Space after closing the help dialog lands on the last-clicked bar button (here "Previous slide") and moves the deck instead of playing the clip.
+- A `goto` that only changes the hash stays in the same document: focus and deck state carry over, and the open page's `hashchange` handler clamps `#99` and rewrites it to `#26` at once, so a plain reload afterwards loads `#26`, not `#99`. The drive goes to `about:blank` before each deep link so it is a fresh load of the exact URL, like a pasted link. Without that, Space after closing the help dialog lands on the last-clicked bar button (here "Previous slide") and moves the deck instead of playing the clip.
 - Inactive slides are `hidden`, `inert` and `aria-hidden`, so role queries only find the active slide's content.
 - `window.__deck` (`go`, `index`, `total`) is a test hook. Drives use the visible controls instead.
 - Fullscreen is not scripted: headless Chrome has no real fullscreen. In fullscreen the bar fades after 2.5s without mouse movement.

@@ -804,8 +804,10 @@ const DRIVES = {
     const { page, go } = b;
     const route = '/rotary-talk/';
     // A goto that only changes the hash stays in the same document (focus and deck state
-    // carry over), so deep links reload to get a fresh page load like a pasted URL.
-    const open = async (r) => { await go(r); await page.reload({ waitUntil: 'load' }); };
+    // carry over, and the old page's hashchange handler rewrites #99 to #26 before a reload
+    // could see it). Leaving for about:blank first makes every deep link a fresh page load
+    // of the exact URL, like a pasted link.
+    const open = async (r) => { await page.goto('about:blank'); await go(r); };
     const state = () => page.evaluate(() => {
       const active = [...document.querySelectorAll('#deck .slide.is-active')];
       return {
