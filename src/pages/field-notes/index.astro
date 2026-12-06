@@ -33,7 +33,7 @@ const filters = [
         <p class="filter-note meta">Newest first.</p>
       </div>
       {notes.length > 0 ? (
-        <NoteList notes={notes} labelled />
+        <NoteList notes={notes} labelled level={2} />
       ) : (
         <p>No notes published yet.</p>
       )}

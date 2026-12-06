@@ -595,7 +595,7 @@ test('filters Field Notes by label without JavaScript', () => {
   assert.doesNotMatch(notes, /<script/);
   for (const id of ['f-all', 'f-training', 'f-building', 'f-operating']) assert.match(notes, new RegExp(`id: '${id}'`));
   assert.match(notes, /type="radio" name="label"/);
-  assert.match(notes, /<NoteList notes=\{notes\} labelled \/>/);
+  assert.match(notes, /<NoteList notes=\{notes\} labelled level=\{2\} \/>/);
   // A count would be wrong under a filter, and the filter has no JS to update it.
   assert.match(notes, /<p class="filter-note meta">Newest first\.<\/p>/);
   assert.match(noteList, /data-label=\{labelled \? note\.data\.label : undefined\}/);
@@ -619,6 +619,9 @@ test('keeps Field Notes canonical and redirects the concept /writing/ paths', ()
   assert.ok(exists('src/pages/field-notes/[slug].astro'));
   assert.match(post, /<LikeButton slug=\{slug\} \/>/);
   assert.match(post, /More Field Notes/);
+  // Related notes sit after the post's <article>, not inside it, and headings do not skip a level.
+  assert.ok(post.indexOf('</article>') < post.indexOf('More Field Notes'), 'More Field Notes after the article');
+  assert.match(css, /@media print \{\s*html\.anim \.reveal \{ opacity: 1; translate: none; \}/);
   assert.match(post, /Back to all Field Notes/);
   assert.match(css, /\.field-note-image/);
   // Lists inside a post get their markers back from the global reset.

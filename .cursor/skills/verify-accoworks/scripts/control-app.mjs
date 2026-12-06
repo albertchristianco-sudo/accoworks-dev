@@ -618,7 +618,7 @@ const DRIVES = {
     });
     await step('open-post', 'Click the first note', 'Post page: h1 matches, body has paragraphs, "Back to all Field Notes" link', async () => {
       const first = items.first().locator('a');
-      const title = (await first.locator('h3').textContent()).trim();
+      const title = (await first.locator('h2').textContent()).trim();
       await first.click();
       await page.waitForURL(/\/field-notes\/[^/]+\/$/);
       const h1 = (await page.getByRole('heading', { level: 1 }).textContent()).trim();

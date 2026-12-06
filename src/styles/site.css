@@ -657,7 +657,7 @@ html.nav-dark .nav-sheet { background: rgba(30, 30, 33, 0.86); }
 }
 .tile a:hover { scale: 1.012; }
 .tile a:active { scale: 0.985; }
-.tile h3 {
+.tile :is(h2, h3) {
   font-size: clamp(24px, 2.3vw, 31px);
   line-height: 1.06;
   letter-spacing: -0.035em;
@@ -1083,6 +1083,10 @@ html.motion .projects-grid .pcard { height: auto; min-height: 360px; }
 html.anim .reveal {
   opacity: 0;
   translate: 0 30px;
+}
+/* print what the visitor has not scrolled to yet */
+@media print {
+  html.anim .reveal { opacity: 1; translate: none; }
 }
 html.anim .reveal.is-in {
   opacity: 1;

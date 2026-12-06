@@ -45,15 +45,15 @@ const slug = noteSlug(note);
       </div>
       <p class="article-end">Filed under {note.data.label}. <a class="link" href="/field-notes/">Back to all Field Notes</a></p>
     </div>
-
-    {more.length > 0 && (
-      <section class="more" aria-labelledby="more-title">
-        <div class="wrap">
-          <h2 id="more-title" class="h2">More Field Notes</h2>
-          <NoteList notes={more} />
-          <p class="more-all"><a class="btn" href="/field-notes/">All Field Notes</a></p>
-        </div>
-      </section>
-    )}
   </article>
+
+  {more.length > 0 && (
+    <section class="more s-light" aria-labelledby="more-title">
+      <div class="wrap">
+        <h2 id="more-title" class="h2">More Field Notes</h2>
+        <NoteList notes={more} />
+        <p class="more-all"><a class="btn" href="/field-notes/">All Field Notes</a></p>
+      </div>
+    </section>
+  )}
 </SiteLayout>
