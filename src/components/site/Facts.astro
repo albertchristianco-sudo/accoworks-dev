@@ -1,0 +1,36 @@
+---
+// Facts set as type. Every number is already in the HTML; site-motion.js only counts up
+// to it once on entry. The Field Notes count comes from the collection, the rest restate
+// facts from the About copy and the projects data.
+interface Props {
+  noteCount: number;
+}
+
+const { noteCount } = Astro.props;
+---
+
+<section class="facts s-light" aria-labelledby="facts-title">
+  <h2 id="facts-title" class="vh">In numbers</h2>
+  <div class="wrap facts-grid">
+    <div class="fact fact-a reveal">
+      <p class="fact-num"><span data-count="10">10</span>+</p>
+      <p class="fact-line">years of coaching CrossFit.</p>
+    </div>
+    <div class="fact fact-b reveal" style="--d:1">
+      <p class="fact-num"><span data-count="2">2</span></p>
+      <p class="fact-line">CrossFit gyms in Cebu City.</p>
+    </div>
+    <div class="fact fact-c reveal">
+      <p class="fact-num">Level <span data-count="3" data-from="1">3</span></p>
+      <p class="fact-line">The CrossFit credential I hold.</p>
+    </div>
+    <div class="fact fact-d reveal" style="--d:1">
+      <p class="fact-num"><span data-count={noteCount}>{noteCount}</span></p>
+      <p class="fact-line">Field Notes on training, building and operating.</p>
+    </div>
+    <div class="fact fact-e reveal">
+      <p class="fact-num">1 to <span data-count="6" data-from="1">6</span></p>
+      <p class="fact-line">Character levels covered by Character Forge.</p>
+    </div>
+  </div>
+</section>

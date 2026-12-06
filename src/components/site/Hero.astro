@@ -1,0 +1,44 @@
+---
+// Home hero. At rest (reduced motion, no JavaScript) it is the headline over the photo
+// card. With motion on, the photo starts full-bleed and shrinks into that card while the
+// page scrolls through the pin.
+//
+// The photo box is 100vw wide and 114svh tall with object-fit: cover, and the photo is
+// 3:4, so on tall screens it is fitted by height and renders wider than the viewport:
+// 114svh x 1280/1707 = 85.5vh. `sizes` says so, or phones would fetch a file too small.
+export const HERO_SIZES = '(max-aspect-ratio: 85/100) 86vh, 100vw';
+export const heroSrcset = (format: 'avif' | 'webp') =>
+  [640, 1280, 1920, 2560].map((width) => `/hero-${width}.${format} ${width}w`).join(', ');
+---
+
+<section class="hero s-light" data-scrub="pin">
+  <div class="hero-pin">
+    <div class="hero-media">
+      <picture>
+        <source type="image/avif" srcset={heroSrcset('avif')} sizes={HERO_SIZES} />
+        <source type="image/webp" srcset={heroSrcset('webp')} sizes={HERO_SIZES} />
+        <img
+          src="/hero-1280.webp"
+          width="1280"
+          height="1707"
+          alt="Ac in a black HYROX vest holding up two peace signs in front of the Why do you race? wall at HYROX Singapore"
+          loading="eager"
+          decoding="async"
+          fetchpriority="high"
+        />
+      </picture>
+      <!-- Name line on the photo. Shown only with motion on, from the first screen until the
+           headline has arrived. The real name line is the paragraph under the h1, so this copy
+           is hidden from assistive tech. -->
+      <p class="hero-intro" aria-hidden="true"><span>Albert Christian Co.</span> <span>Goes by Ac.</span></p>
+    </div>
+    <div class="hero-copy">
+      <h1>Coach, builder and business owner in Cebu.</h1>
+      <p class="hero-name">Albert Christian Co. Goes by Ac.</p>
+      <p class="hero-links">
+        <a class="link" href="/field-notes/">Read the writing</a>
+        <a class="link" href="/projects/">See what I build</a>
+      </p>
+    </div>
+  </div>
+</section>
