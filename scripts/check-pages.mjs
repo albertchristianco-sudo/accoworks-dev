@@ -245,8 +245,11 @@ async function main() {
       for (const problem of problems) console.log(`       ${problem}`);
     }
   } finally {
-    await browser.close();
-    child.kill();
+    try {
+      await browser.close();
+    } finally {
+      child.kill();
+    }
   }
   if (failures) {
     console.error(`check:pages failed with ${failures} problem(s) in ${checks} runs.`);
