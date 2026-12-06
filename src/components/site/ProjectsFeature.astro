@@ -33,7 +33,7 @@ const external = (href: string) => /^https?:/.test(href);
   aria-labelledby="projects-title"
   style={`--n:${cards.length + 1}`}
 >
-  <div class="projects-pin">
+  <div class:list={[{ 'projects-pin': row }]}>
     <div class="wrap projects-head">
       <Title id="projects-title" class:list={[level === 1 ? 'h1' : 'h2']}>Things I build</Title>
     </div>
