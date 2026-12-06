@@ -1,264 +1,230 @@
 ---
-import BaseLayout from '../../layouts/BaseLayout.astro';
+import SiteLayout from '../../layouts/SiteLayout.astro';
 ---
 
-<BaseLayout
-  minimalNav
+<SiteLayout
   noindex
   title="Log a rotational brownout | accoworks.dev"
   description="Paste a Visayan Electric rotational brownout advisory so it appears on the Cebu outage tracker."
 >
-  <section class="paste" aria-labelledby="paste-title">
-    <h1 id="paste-title">Log a rotational brownout</h1>
-    <p class="lede">
-      The poller on uther-mini normally picks these up from Facebook every 15 minutes. This form
-      is the manual override: paste the advisory text and its time slots, cities, barangays and map
-      links go live on <a href="/power/">/power</a> immediately — no deploy. Pasting an hourly
-      update keeps the earlier slots and replaces repeats.
-    </p>
+  <section class="paste s-light" aria-labelledby="paste-title">
+    <div class="paste-col">
+      <h1 id="paste-title">Log a rotational brownout</h1>
+      <p class="lede">
+        The poller on uther-mini normally picks these up from Facebook every 15 minutes. This form
+        is the manual override: paste the advisory text and its time slots, cities, barangays and map
+        links go live on <a href="/power/">/power</a> right away, with no deploy. Pasting an hourly
+        update keeps the earlier slots and replaces repeats.
+      </p>
 
-    <p class="ingest" data-ingest role="status">Checking auto-ingest…</p>
+      <p class="ingest" data-ingest role="status">Checking auto-ingest…</p>
 
-    <form data-form>
-      <label for="token">Token</label>
-      <input id="token" name="token" type="password" data-token autocomplete="current-password" />
+      <form data-form>
+        <div class="paste-field">
+          <label for="token">Token</label>
+          <input id="token" name="token" type="password" data-token autocomplete="current-password" />
+        </div>
 
-      <label for="source">Post permalink <span class="opt">optional</span></label>
-      <input id="source" name="source" type="url" data-source placeholder="https://www.facebook.com/…" />
+        <div class="paste-field">
+          <label for="source">Post permalink <span class="opt">optional</span></label>
+          <input id="source" name="source" type="url" data-source placeholder="https://www.facebook.com/…" />
+        </div>
 
-      <label for="text">Advisory text</label>
-      <textarea id="text" name="text" data-text rows="14" placeholder="ONGOING ROTATIONAL BROWNOUT&#10;11:00AM-12:00PM | SEPTEMBER 3, 2026&#10;Portion of Cebu City: Calamba, Capitol Site, Guadalupe&#10;View the map here: https://tinyurl.com/…"></textarea>
+        <div class="paste-field">
+          <label for="text">Advisory text</label>
+          <textarea id="text" name="text" data-text rows="14" placeholder="ONGOING ROTATIONAL BROWNOUT&#10;11:00AM-12:00PM | SEPTEMBER 3, 2026&#10;Portion of Cebu City: Calamba, Capitol Site, Guadalupe&#10;View the map here: https://tinyurl.com/…"></textarea>
+        </div>
 
-      <div class="actions">
-        <button type="button" class="btn btn-primary" data-quick>Paste and publish</button>
-        <button type="submit" class="btn btn-quiet" data-submit>Publish what is in the box</button>
-        <label class="switch"><input type="checkbox" data-replace /> <span>Replace the whole log</span></label>
-        <button type="button" class="btn btn-ghost" data-clear>Clear log</button>
+        <div class="actions">
+          <button type="button" class="btn btn-accent" data-quick>Paste and publish</button>
+          <button type="submit" class="btn" data-submit>Publish what is in the box</button>
+          <label class="switch"><input type="checkbox" data-replace /> <span>Replace the whole log</span></label>
+          <button type="button" class="btn paste-clear" data-clear>Clear log</button>
+        </div>
+
+        <p class="status" data-status role="status"></p>
+      </form>
+
+      <div class="result" data-result hidden>
+        <h2>Stored</h2>
+        <ul data-list></ul>
       </div>
-
-      <p class="status" data-status role="status"></p>
-    </form>
-
-    <div class="result" data-result hidden>
-      <h2>Stored</h2>
-      <ul data-list></ul>
     </div>
   </section>
-</BaseLayout>
+</SiteLayout>
 
+<!-- The stored list is built at runtime, so this block is global; every selector stays
+     under .paste. Tokens come from src/styles/site.css. -->
 <style is:global>
   /* ── Page ────────────────────────────────────────────────────────────── */
 
   .paste {
-    max-width: 46rem;
-    padding: clamp(24px, 5vw, 44px) 0 72px;
+    /* "The poller is healthy", text-safe on Paper and on White. A failure uses the
+       site's own error red. */
+    --clear: #0F6B3C;
+    padding: var(--page-top) 0 var(--section);
   }
+
+  .paste .paste-col { width: min(720px, 100% - 2 * var(--gutter)); margin-inline: auto; }
 
   .paste h1 {
-    margin: 0;
-    font-family: var(--font-display);
-    font-size: var(--text-page);
-    font-weight: 700;
-    line-height: 1.05;
-    letter-spacing: -0.02em;
+    font-size: clamp(36px, 5.6vw, 68px);
+    line-height: 1.02;
+    letter-spacing: -0.042em;
   }
 
-  .paste .lede {
-    margin: 12px 0 24px;
-    max-width: 60ch;
-    color: var(--ink-2);
-    font-size: var(--text-body);
-  }
+  .paste .lede { margin-top: clamp(18px, 2.4vw, 28px); color: var(--muted); }
 
-  .paste .lede a { color: var(--accent); }
-
-  .paste label {
-    display: block;
-    margin: 16px 0 8px;
-    color: var(--ink-2);
-    font-size: var(--text-label);
+  .paste .lede a {
+    color: var(--accent);
     font-weight: 600;
+    text-decoration: underline;
+    text-decoration-thickness: 0.08em;
+    text-underline-offset: 0.2em;
   }
 
-  .paste .opt {
-    color: var(--ink-3);
-    font-weight: 400;
+  /* ── Form: white fields on Paper, pill buttons ───────────────────────── */
+
+  .paste form { display: grid; gap: 18px; margin-top: 32px; }
+  .paste .paste-field { display: grid; gap: 8px; min-width: 0; }
+
+  .paste .paste-field > label {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 16px;
+    font-size: 16px;
+    font-weight: 600;
+    letter-spacing: -0.015em;
+  }
+
+  .paste .opt { color: var(--muted); font-weight: 500; }
+
+  .paste .paste-field input,
+  .paste textarea {
+    width: 100%;
+    min-height: 56px;
+    padding: 14px 18px;
+    border: 2px solid transparent;
+    border-radius: var(--r-tile);
+    background: var(--white);
+    color: var(--ink);
+    font: inherit;
+    letter-spacing: inherit;
+    line-height: 1.4;
+    transition: border-color 0.2s ease;
+  }
+
+  .paste .paste-field input:hover,
+  .paste textarea:hover { border-color: var(--soft-hover); }
+
+  .paste .paste-field input:focus,
+  .paste textarea:focus { outline: none; border-color: var(--blue); }
+
+  .paste ::placeholder { color: var(--slate); opacity: 1; }
+
+  /* The advisory box holds a pasted post, so it gets a smaller size and room to grow. */
+  .paste textarea {
+    min-height: 260px;
+    font-size: 16px;
+    line-height: 1.5;
+    resize: vertical;
   }
 
   .paste .actions {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 12px;
-    margin-top: 20px;
-  }
-
-  /* ── Control vocabulary — mirrors .outage in power.astro; hoist to
-     global.css when a third surface needs it ────────────────────────────
-     Same 46px control height, `0 16px` button padding, var(--text-body),
-     the one shared transition list, and 44px targets under a coarse
-     pointer. Two surfaces do not earn an abstraction, so these rules are
-     copied on purpose and must be edited in lockstep with power.astro.
-     Declarations marked "local" are the only intentional divergences:
-     this surface is a form, so it has to undo its own label styling. */
-
-  .paste input,
-  .paste textarea {
-    width: 100%;
-    color: var(--ink);
-    background: var(--surface);
-    /* 1.4.11: a control identified by its boundary alone needs 3:1. */
-    border: 1px solid var(--line-control);
-    border-radius: var(--radius-sm);
-    font: inherit;
-    font-size: var(--text-body);
-  }
-
-  .paste input { min-height: 46px; padding: 0 14px; }
-
-  .paste input::placeholder,
-  .paste textarea::placeholder { color: var(--ink-3); }
-
-  .paste input:focus-visible,
-  .paste textarea:focus-visible {
-    outline: 3px solid var(--accent);
-    outline-offset: 1px;
-    border-color: var(--accent);
-  }
-
-  /* Local: the advisory box holds pasted machine output, so it reads as
-     mono metadata and needs the vertical padding a single line does not. */
-  .paste textarea {
-    padding: 12px 14px;
-    font-family: var(--font-mono);
-    font-size: var(--text-label);
-    line-height: 1.6;
-    resize: vertical;
-  }
-
-  .paste .btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
     gap: 8px;
-    min-height: 46px;
-    padding: 0 16px;
-    border-radius: var(--radius-sm);
-    font: inherit;
-    font-size: var(--text-body);
-    font-weight: 600;
-    cursor: pointer;
-    transition: background-color 180ms var(--ease), border-color 180ms var(--ease), color 180ms var(--ease);
+    margin-top: 6px;
   }
 
-  .paste .btn-primary {
-    color: var(--accent-ink);
-    background: var(--accent);
-    border: 1px solid var(--accent);
-  }
-
-  .paste .btn-primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
-  .paste .btn-primary:active { background: var(--accent-active); border-color: var(--accent-active); }
-
-  .paste .btn-ghost {
-    color: var(--ink);
-    background: var(--surface);
-    border: 1px solid var(--line-control);
-    margin-left: auto; /* local: "Clear log" is destructive, so it sits apart. */
-  }
-
-  .paste .btn-ghost:hover { background: var(--surface-hover); border-color: var(--accent-line); }
-  .paste .btn-ghost:active { background: var(--bg-2); }
-
-  .paste .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  /* Pills change colour only; the press scale waits for the motion block. */
+  .paste .btn { transition: background-color 0.2s ease, color 0.2s ease; }
+  .paste .btn:disabled { opacity: 0.5; cursor: not-allowed; }
   /* Busy wins over disabled: the control is working, not forbidden. */
-  .paste .btn[aria-busy='true'] { color: var(--ink-3); cursor: progress; }
+  .paste .btn[aria-busy='true'] { cursor: progress; }
 
-  /* Local: /power has no secondary submit. Its boundary is the whole
-     control, so it takes --line-control too. */
-  .paste .btn-quiet {
-    color: var(--ink-2);
-    background: transparent;
-    border: 1px solid var(--line-control);
-  }
-
-  .paste .btn-quiet:hover { color: var(--ink); background: var(--surface-hover); }
+  /* "Clear log" is destructive, so it sits apart and takes the error red. */
+  .paste .paste-clear { margin-left: auto; color: var(--error); }
 
   .paste .switch {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
-    min-height: 36px;
-    color: var(--ink-2);
-    font-size: var(--text-label);
+    gap: 10px;
+    min-height: 44px;
+    padding: 0 8px;
+    font-size: 16px;
+    font-weight: 500;
+    letter-spacing: -0.015em;
     cursor: pointer;
-    margin: 0; /* local: undoes .paste label */
-    font-weight: 400; /* local: undoes .paste label */
   }
 
   .paste .switch input {
-    width: 16px;
-    height: 16px;
-    min-height: 0; /* local: undoes the 46px input floor */
-    accent-color: var(--accent);
-  }
-
-  /* Touch: only the controls under 44px need lifting; buttons and inputs
-     are already 46px. */
-  @media (pointer: coarse) {
-    .paste .switch { min-height: 44px; }
+    width: 18px;
+    height: 18px;
+    margin: 0;
+    accent-color: var(--blue);
   }
 
   /* ── Feedback ─────────────────────────────────────────────────────────
-     --error means "this interface failed" — a refused request, a dead
-     poller, a rejected paste. --out means "power is out" and belongs to
-     /power's status scale, not here. */
+     The error red means "this interface failed": a refused request, a dead
+     poller, a rejected paste. */
 
   .paste .ingest {
-    margin: 0 0 24px;
-    padding: 12px 14px;
-    color: var(--ink-2);
-    background: var(--surface-2);
-    border-radius: var(--radius-sm);
-    font-family: var(--font-mono);
-    font-size: var(--text-meta);
+    margin-top: 28px;
+    padding: 16px 20px;
+    border-radius: var(--r-tile);
+    background: var(--card);
+    color: var(--muted);
+    font-size: 15px;
     font-variant-numeric: tabular-nums;
-    line-height: 1.6;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
   }
 
-  .paste .ingest[data-tone='error'] { color: var(--error); background: var(--error-soft); }
-  .paste .ingest[data-tone='ok'] { color: var(--clear); background: var(--clear-soft); }
+  .paste .ingest[data-tone='error'] { color: var(--error); }
+  .paste .ingest[data-tone='ok'] { color: var(--clear); }
 
   .paste .status {
-    margin: 16px 0 0;
     min-height: 1.4em;
-    font-size: var(--text-label);
+    font-size: 16px;
+    font-weight: 500;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
   }
 
   .paste .status[data-tone='error'] { color: var(--error); }
   .paste .status[data-tone='ok'] { color: var(--clear); }
 
-  .paste .result { margin-top: 24px; }
+  .paste .result { margin-top: 40px; }
 
   .paste .result h2 {
-    margin: 0 0 8px;
-    font-size: var(--text-lead);
-    font-weight: 600;
+    margin-bottom: 14px;
+    font-size: clamp(24px, 2.4vw, 32px);
+    line-height: 1.1;
+    letter-spacing: -0.03em;
   }
 
-  .paste .result ul {
-    margin: 0;
-    padding: 0;
-    list-style: none;
-    font-family: var(--font-mono);
-    font-size: var(--text-meta);
-    font-variant-numeric: tabular-nums;
-  }
+  .paste .result ul { display: grid; gap: 6px; }
 
-  /* Content divider, not a control boundary — stays on --line. */
   .paste .result li {
-    padding: 8px 0;
-    border-bottom: 1px solid var(--line);
+    padding: 14px 18px;
+    border-radius: 14px;
+    background: var(--card);
+    font-size: 16px;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+  }
+
+  @media (max-width: 560px) {
+    .paste .actions .btn { flex: 1 1 100%; }
+    .paste .paste-clear { margin-left: 0; }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .paste .btn { transition: background-color 0.2s ease, color 0.2s ease, scale 0.3s var(--ease); }
   }
 </style>
 
@@ -294,7 +260,7 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
     list.innerHTML = items
       .map(
         (item) =>
-          `<li>${esc(item.date)} ${esc(item.start)}–${esc(item.end)} · ${esc(item.area)} · ${esc(item.via || 'paste')}</li>`,
+          `<li>${esc(item.date)} ${esc(item.start)} to ${esc(item.end)}, ${esc(item.area)}, ${esc(item.via || 'paste')}</li>`,
       )
       .join('');
   };
@@ -326,7 +292,7 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
     ];
     if (errored) parts.push(`errored ${hhmm(health.lastErrorAt)}${health.detail ? ` (${health.detail})` : ''}`);
     if (health.pinned) parts.push('VECO has a pinned post; automatic pickup may lag');
-    ingestLine.textContent = parts.join(' · ');
+    ingestLine.textContent = parts.join(', ');
     ingestLine.dataset.tone = stale || errored || health.result === 'rejected' ? 'error' : 'ok';
   }
 
@@ -350,7 +316,7 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
       });
       const data = await response.json();
       if (!response.ok) {
-        say(`${data.error || 'Failed'}${data.warnings?.length ? ` — ${data.warnings.join('; ')}` : ''}`, 'error');
+        say(`${data.error || 'Failed'}${data.warnings?.length ? `: ${data.warnings.join('; ')}` : ''}`, 'error');
         return;
       }
       show(data.items || []);
@@ -392,7 +358,7 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
     try {
       const pasted = (await navigator.clipboard.readText()).trim();
       if (!pasted) {
-        say('Clipboard is empty — copy the advisory text first.', 'error');
+        say('Clipboard is empty. Copy the advisory text first.', 'error');
         return;
       }
       text.value = pasted;
