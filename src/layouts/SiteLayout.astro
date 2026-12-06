@@ -1,10 +1,11 @@
 ---
-// Sunday edition layout: home, Field Notes, projects, about, contact and coaching.
-// Legacy utility pages (links, power) stay on BaseLayout + global.css.
-import '../styles/edition.css';
-import editionCss from '../styles/edition.css?raw';
-import SiteNav from '../components/edition/SiteNav.astro';
-import SiteFooter from '../components/edition/SiteFooter.astro';
+// The one site layout: head, floating nav, main, footer and the motion script.
+// Every page uses it. Sections inside main carry their own ground (.s-light or
+// .s-dark); a section over black adds data-nav="dark" so the nav flips with it.
+import '../styles/site.css';
+import siteCss from '../styles/site.css?raw';
+import SiteNav from '../components/site/SiteNav.astro';
+import SiteFooter from '../components/site/SiteFooter.astro';
 
 interface Props {
   title: string;
@@ -12,8 +13,8 @@ interface Props {
   image?: string;
   ogType?: string;
   noindex?: boolean;
-  // 'cover' wraps the page in the turning-cover stage used by the home page.
-  variant?: 'cover' | 'page';
+  // The hero photo on home is the LCP element, so home preloads nothing else large.
+  preloadImage?: { srcset: string; sizes: string; type: string };
 }
 
 const {
@@ -22,15 +23,15 @@ const {
   image = '/og.png',
   ogType = 'website',
   noindex = false,
-  variant = 'page',
+  preloadImage,
 } = Astro.props;
 
 const site = Astro.site ?? new URL('https://accoworks.dev');
 const canonical = new URL(Astro.url.pathname, site).href;
 const ogImage = new URL(image, site).href;
-// Browser chrome takes the ink token, read from the stylesheet so it cannot drift.
-const themeColor = editionCss.match(/--ink:\s*(#[0-9A-Fa-f]{6});/)?.[1];
-if (!themeColor) throw new Error('edition.css must define --ink as a hex color');
+// Browser chrome takes the paper token, read from the stylesheet so it cannot drift.
+const themeColor = siteCss.match(/--paper:\s*(#[0-9A-Fa-f]{6});/)?.[1];
+if (!themeColor) throw new Error('site.css must define --paper as a hex color');
 ---
 
 <!doctype html>
@@ -67,41 +68,37 @@ if (!themeColor) throw new Error('edition.css must define --ink as a hex color')
     <link rel="icon" type="image/png" sizes="16x16" href="/icon-16.png" />
     <link rel="apple-touch-icon" href="/icon-180.png" />
 
-    <link rel="preload" href="/fonts/gloock-latin-400.woff2" as="font" type="font/woff2" crossorigin />
-    <link rel="preload" href="/fonts/schibsted-grotesk-latin-wght.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/inter-latin-opsz-normal.woff2" as="font" type="font/woff2" crossorigin />
+    {preloadImage && (
+      <link rel="preload" as="image" imagesrcset={preloadImage.srcset} imagesizes={preloadImage.sizes} type={preloadImage.type} fetchpriority="high" />
+    )}
+
+    <!-- Turns on CSS scroll-driven motion before first paint. No class means the static page:
+         that is what reduced motion, no JavaScript and older browsers get. -->
+    <script is:inline>
+      (function (d) {
+        try {
+          var ok = matchMedia('(prefers-reduced-motion: no-preference)').matches &&
+            location.search.indexOf('fallback') < 0 && window.CSS &&
+            CSS.supports('(animation-timeline: scroll()) and (animation-range: 0% 100%)');
+          if (ok) d.documentElement.className += ' motion sda';
+        } catch (e) {}
+      })(document);
+    </script>
   </head>
-  <body class:list={['edition', { home: variant === 'cover' }]}>
+  <body>
     <a class="skip" href="#main-content">Skip to content</a>
     <slot name="before" />
+    <SiteNav />
 
-    {variant === 'cover' ? (
-      <div class="turn">
-        <div class="turn__stage">
-          <slot name="cover" />
-          <main>
-            <span id="main-content" tabindex="-1"></span>
-            <slot />
-          </main>
-        </div>
-        <div class="turn__run" aria-hidden="true"></div>
-      </div>
-    ) : (
-      <>
-        <header class="runhead">
-          <a class="runhead__mark" href="/" aria-label="Ac, home">Ac</a>
-          <SiteNav />
-        </header>
-        <main>
-          <span id="main-content" tabindex="-1"></span>
-          <slot />
-        </main>
-      </>
-    )}
+    <main id="main-content">
+      <slot />
+    </main>
 
     <SiteFooter />
 
     <script>
-      import '../scripts/edition-motion.js';
+      import '../scripts/site-motion.js';
     </script>
   </body>
 </html>
