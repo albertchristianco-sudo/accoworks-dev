@@ -1087,6 +1087,7 @@ html.anim .reveal {
 /* print what the visitor has not scrolled to yet */
 @media print {
   html.anim .reveal { opacity: 1; translate: none; }
+  html.motion .progress { display: none; }
 }
 html.anim .reveal.is-in {
   opacity: 1;

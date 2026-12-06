@@ -99,7 +99,8 @@ function scrubFrame() {
   if (progress) {
     // reading progress on a Field Note, where scroll-driven CSS cannot draw it
     const room = document.documentElement.scrollHeight - vh;
-    put(progress, '--read', room > 0 ? clamp01(window.scrollY / room) : 1, 'read');
+    // a page that cannot scroll draws no bar, like the scroll-driven version
+    put(progress, '--read', room > 0 ? clamp01(window.scrollY / room) : 0, 'read');
   }
   root.classList.toggle('is-scrolled', window.scrollY > 70);
 }
@@ -116,6 +117,8 @@ function onScroll() {
 }
 window.addEventListener('scroll', onScroll, { passive: true });
 window.addEventListener('resize', onScroll, { passive: true });
+// images and fonts change the page height after this runs
+window.addEventListener('load', onScroll);
 navTheme();
 if (scrub) scrubFrame();
 
@@ -152,11 +155,19 @@ if (!reduce && hasIO && counters.length) {
 }
 
 // 5. Keyboard focus inside pinned scenes: bring the page to where the target is on screen.
+// Only keyboard focus moves the page: a click, or focus coming back with the window, does not.
+const byKeyboard = (el) => {
+  try {
+    return el.matches(':focus-visible');
+  } catch (e) {
+    return true;
+  }
+};
 if (root.classList.contains('motion')) {
   const hero = document.querySelector('.hero');
   if (hero) {
     hero.addEventListener('focusin', (event) => {
-      if (!event.target.closest('.hero-copy')) return;
+      if (!event.target.closest('.hero-copy') || !byKeyboard(event.target)) return;
       const end = hero.offsetTop + hero.offsetHeight - window.innerHeight;
       // the links finish fading in at the very end of the pin, so anything short of it is too early
       if (Math.abs(window.scrollY - end) > 1) window.scrollTo({ top: end, behavior: 'instant' });
@@ -167,7 +178,7 @@ if (root.classList.contains('motion')) {
   if (projects && track) {
     projects.addEventListener('focusin', (event) => {
       const card = event.target.closest('.pcard');
-      if (!card || window.matchMedia('(max-width: 760px)').matches) return;
+      if (!card || !byKeyboard(event.target) || window.matchMedia('(max-width: 760px)').matches) return;
       const travel = projects.offsetHeight - window.innerHeight;
       const maxShift = Math.max(1, track.offsetWidth - document.documentElement.clientWidth);
       const wanted = card.offsetLeft - track.offsetLeft - parseFloat(getComputedStyle(track).paddingLeft || 0);
