@@ -169,8 +169,8 @@ export function parseAdvisoryText(text, meta = {}) {
           area: `${barangays}, ${city}`,
           possible,
           note: possible
-            ? 'Possible rotational brownout — implemented only if NGCP calls for load reduction.'
-            : `Rotational brownout${status ? ` (${status})` : ''} — NGCP supply shortfall.`,
+            ? 'Possible rotational brownout, implemented only if NGCP calls for load reduction.'
+            : `Rotational brownout${status ? ` (${status})` : ''}: NGCP supply shortfall.`,
           source: meta.source || '',
           map: '',
         };
