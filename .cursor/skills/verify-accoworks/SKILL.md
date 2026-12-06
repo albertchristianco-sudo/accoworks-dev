@@ -5,7 +5,7 @@ description: Verify accoworks.dev (Ac's Astro static site, deployed to Cloudflar
 
 # Verify accoworks.dev
 
-accoworks.dev is a static Astro 6 site (no React shipped). Visitors touch web pages only: the home "cover", `/field-notes/` and its posts, `/projects/`, `/about/`, `/contact/`, the unlisted `/coaching/` application form, the unlisted `/subtero-banilad/` slide deck (static files in `public/`), and the legacy `/links/` and `/power/` tools. Two pieces of behavior live in Cloudflare Pages Functions (`functions/api/*`): the coaching form's `POST /api/coaching` (emails Ac through Resend) and the like button's `/api/reactions` (Workers KV). **`astro preview` does not run Pages Functions**, so locally every `/api/*` call 404s unless a drive stubs it in the browser.
+accoworks.dev is a static Astro 6 site (no React shipped). Visitors touch web pages only: the home page, `/field-notes/` and its posts, `/projects/`, `/about/`, `/contact/`, the unlisted `/coaching/` application form, the unlisted `/subtero-banilad/` slide deck (static files in `public/`), `/links/` and the `/power/` outage tracker. Two pieces of behavior live in Cloudflare Pages Functions (`functions/api/*`): the coaching form's `POST /api/coaching` (emails Ac through Resend) and the like button's `/api/reactions` (Workers KV). **`astro preview` does not run Pages Functions**, so locally every `/api/*` call 404s unless a drive stubs it in the browser.
 
 `main` is production: a push deploys to https://accoworks.dev. This skill never builds for, pushes to, or requests production. Every browser context it opens aborts any request whose origin is not the local preview and reports it under `blocked`.
 
@@ -21,7 +21,7 @@ npm run -s control-app -- doctor  # same tool via npm; -s keeps stdout pure JSON
 
 - **Node >= 22.12** (package.json `engines`; Astro refuses older). Both the `node` running control-app and the `node` on `PATH` (used by `npm run build`) must qualify. `launch` and `doctor` check this and say what they found. If the default node is too old, put a newer one first on PATH for the whole session, e.g. `export PATH=/path/to/node22/bin:$PATH`.
 - `npm ci` done (`node_modules/astro`, `node_modules/playwright-core`).
-- Chrome at `/usr/bin/google-chrome`, or set `CHROME_PATH`.
+- Chrome at `/usr/bin/google-chrome` or the macOS app, or set `CHROME_PATH`.
 
 ## Launch
 
@@ -52,7 +52,7 @@ node $C shot <route> [--viewport desktop|mobile] [--out DIR] [--full] [--motion]
 
 Features: `home-cover`, `coaching-form`, `field-notes`, `post-like`, `nav-footer`, `about-contact`, `subtero-deck`. Each one is a scripted user path that uses accessible names and the repo's stable handles (`#intake-form`, `[data-done]`, `[data-status]`, `[data-like-btn]`, `.flash[data-until]`, `nav[aria-label=Main|Footer]`). It prints every step as `{id, ok, action, expect, detail}`. The feature map in [`references/features/README.md`](references/features/README.md) is the source of truth for what each feature covers, its entry points and its traps: read the matching file before driving.
 
-Viewports: `desktop` = 1440x900 @1x; `mobile` = 390x844 @2x with touch. Reduced motion is on by default, so the home cover does not turn mid-capture; `--motion` turns it off for `shot`. `shot` captures the viewport only unless you pass `--full`.
+Viewports: `desktop` = 1440x900 @1x; `mobile` = 390x844 @2x with touch. Reduced motion is on by default, so the pinned home scenes are not caught mid-travel; `--motion` turns it off for `shot`. `shot` captures the viewport only unless you pass `--full`.
 
 Side effects: only `coaching-form` and `post-like` would have any, and only in production. Locally they stub their `/api/*` call inside the browser, record the exact request body under `captured`, and assert the UI's response. `--dry-run` goes further and never presses the submitting control (coaching-form never submits; post-like loads the count but never clicks the heart).
 
@@ -84,5 +84,5 @@ node $C stop
 
 - `scripts/control-app.mjs`: the only command-line helper. It is executable, `--help` documents it, and `npm run -s control-app -- <command>` also runs it.
 - `scripts/race-flash.mjs`: not a command. It holds `expectedFlash()`, the decision behind the `home-cover` `next-race` step. `control-app.mjs` imports it, and `tests/verify-race-flash.test.mjs` tests it with fake dates.
-- The repo's own checks complement this skill but do not replace it: `npm test` (source contracts), `npm run check:no-react` and `npm run check:cover` (cover layout at 9 viewports; it needs a build and Chrome).
+- The repo's own checks complement this skill but do not replace it: `npm test` (source contracts), `npm run check:no-react`, `npm run check:cover` (home hero and nav at 11 viewports, with and without motion) and `npm run check:pages` (overflow, console errors, failed requests and image sizes on every page at 1280, 390 and 360, with `/api/*` stubbed). The last two need a build and Chrome.
 - Keeping the map current: when a route, form field or nav item changes, update the matching `references/features/*.md` file and the drive in `control-app.mjs` in the same change.

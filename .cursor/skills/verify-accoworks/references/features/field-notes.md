@@ -13,7 +13,7 @@ Field Notes is the writing section. `/field-notes/` lists every non-draft MDX no
 ## How to get to it (user POV)
 
 - Click `Writing` in the Main nav, `Read the writing` or `All Field Notes` on home, or `Writing` in the footer.
-- Click a cover line or a contents entry on home.
+- Click a tile in the Field Notes bento on home.
 - Visit an old `/writing/<slug>` URL (production only).
 
 ## Driving it with control-app

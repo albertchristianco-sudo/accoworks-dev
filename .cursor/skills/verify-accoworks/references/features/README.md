@@ -7,7 +7,7 @@ This directory is the maintained source for verifying what a visitor can do on a
 - Node >= 22.12 is first on `PATH`, and `npm ci` has run.
 - `node .cursor/skills/verify-accoworks/scripts/control-app.mjs launch` returned `"ok": true` with a `http://127.0.0.1:<port>/` URL.
 - `control-app doctor` returns `"ok": true`, with no `build-fresh` or `revision` warning. If either warning shows, run `stop` and `launch` to rebuild.
-- `src/data/races.json` has a race on or after the build day, or you expect no roundel.
+- `src/data/races.json` has a race on or after the build day, or you expect no race line.
 - Never drive https://accoworks.dev or any instance this run did not start.
 
 ## Driving conventions
@@ -15,7 +15,7 @@ This directory is the maintained source for verifying what a visitor can do on a
 - Every command below is `control-app <command>`, short for `node .cursor/skills/verify-accoworks/scripts/control-app.mjs <command>`.
 - Each drive opens a fresh browser context: empty `localStorage` and reduced motion. Recipes start from the page they name.
 - Prefer accessible names (`getByRole`, `getByLabel`) and the repo's `data-*` handles over CSS position.
-- Run the mobile path with `--viewport mobile` whenever a feature changes layout. The cover, the nav and the coaching form all reflow at 760px.
+- Run the mobile path with `--viewport mobile` whenever a feature changes layout. The hero, the nav and the coaching form all reflow at 760px.
 - Treat `/api/*` as production-only. Locally it is either stubbed in the browser (coaching, reactions) or a 404.
 - Cleanup with `control-app stop` keeps every artifact under `--out`.
 
@@ -33,7 +33,7 @@ Each feature file starts with an H1 and one paragraph on the visitor-facing beha
 
 ## Features
 
-- [Home cover and next race](./home-cover.md) covers the masthead, cover lines, the next-race roundel and its build-time selection, and the click-through to the lead post.
+- [Home hero and next race](./home-cover.md) covers the hero, the nav, the Field Notes bento, the next race line and its build-time selection, and the click-through to the lead post.
 - [Field Notes and the like button](./field-notes.md) covers the archive, its CSS-only label filter, post pages and the stubbed like button.
 - [Remote coaching application](./coaching.md) covers `/coaching/`, form validation, fill, and stubbed submission in its success and error states.
 - [Navigation and footer](./nav-footer.md) covers the Main nav and `aria-current`, the `Ac, home` mark and the footer links.

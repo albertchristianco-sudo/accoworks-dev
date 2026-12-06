@@ -55,7 +55,7 @@ Commands
   drive <feature> [--viewport desktop|mobile] [--out DIR] [--dry-run] [--stub ok|error]
       Runs the scripted user path for a mapped feature and prints each step with
       ok/detail plus artifact paths. Features:
-        home-cover     cover masthead, cover lines, next-race roundel vs src/data/races.json,
+        home-cover     hero h1 and name line, Field Notes bento, next-race line vs src/data/races.json,
                        click the lead cover line through to its post
         coaching-form  /coaching/ application: empty-submit validation, fill every field,
                        submit with POST /api/coaching STUBBED in the browser (--stub ok shows
@@ -492,20 +492,22 @@ const DRIVES = {
     const buildDay = cebuToday(new Date(statSync(join(DIST, 'index.html')).mtimeMs));
     const today = cebuToday();
     const expected = expectedFlash(races, buildDay, today);
-    await step('open-home', 'Open /', 'Masthead "Ac", name h1, Main nav with 4 links', async () => {
+    await step('open-home', 'Open /', 'Nav mark "Ac", hero h1 and name line, Main nav with 4 links', async () => {
       await go('/');
-      const mast = (await page.locator('.cover .masthead').textContent())?.trim();
-      const h1 = (await page.getByRole('heading', { level: 1 }).textContent())?.trim();
-      const nav = await page.getByRole('navigation', { name: 'Main' }).first().getByRole('link').allTextContents();
-      return assert(mast === 'Ac' && h1.startsWith('Albert Christian Co') && nav.length === 4, { mast, h1, nav });
+      const mark = (await page.locator('.nav-mark').textContent())?.trim();
+      const h1 = (await page.locator('.hero h1').textContent())?.trim();
+      const name = (await page.locator('.hero-name').textContent())?.trim();
+      // The Main nav is in the DOM at every width; on phones its links sit in the Menu sheet.
+      const nav = await page.locator('nav[aria-label="Main"] a').allTextContents();
+      return assert(mark === 'Ac' && h1.startsWith('Coach') && name.startsWith('Albert Christian Co') && nav.length === 4, { mark, h1, name, nav });
     });
     await snap('home-cover');
-    await step('cover-lines', 'Read the "In this edition" list', '3 cover lines, each linking to /field-notes/<slug>/', async () => {
-      const links = page.getByRole('list', { name: 'In this edition' }).getByRole('link');
-      const items = await links.evaluateAll((as) => as.map((a) => ({ text: a.textContent.trim(), href: a.getAttribute('href') })));
-      return assert(items.length === 3 && items.every((i) => /^\/field-notes\/[^/]+\/$/.test(i.href)), items);
+    await step('cover-lines', 'Read the Field Notes bento', '6 tiles, each linking to /field-notes/<slug>/', async () => {
+      const links = page.locator('.bento .tile a');
+      const items = await links.evaluateAll((as) => as.map((a) => ({ text: a.querySelector('h3').textContent.trim(), href: a.getAttribute('href') })));
+      return assert(items.length === 6 && items.every((i) => /^\/field-notes\/[^/]+\/$/.test(i.href)), items);
     });
-    await step('next-race', 'Read the next-race roundel', expected.present ? `"Next race: ${expected.race.name}" with data-until=${expected.race.date}, visible` : `No .flash roundel (${expected.reason})`, async () => {
+    await step('next-race', 'Read the next-race line', expected.present ? `"Next race: ${expected.race.name}" with data-until=${expected.race.date}, visible` : `No .flash roundel (${expected.reason})`, async () => {
       const flash = page.locator('.flash');
       const count = await flash.count();
       if (!expected.present) return assert(count === 0, { buildDay, today, reason: expected.reason, flashCount: count });
@@ -514,19 +516,10 @@ const DRIVES = {
       const visible = await flash.isVisible();
       return assert(count === 1 && text.includes(expected.race.name) && until === expected.race.date && visible, { buildDay, today, text, until, visible });
     });
-    await step('pull-quote', 'Read the home pull quote', '3 pull__line spans; the quote appears verbatim in the post its caption links to', async () => {
-      const lines = await page.locator('.pull__quote .pull__line').allTextContents();
-      const href = await page.locator('.pull__src a').getAttribute('href');
-      const slug = href.match(/^\/field-notes\/([^/]+)\/$/)?.[1];
-      const file = ['mdx', 'md'].map((x) => join(REPO, 'src/content/field-notes', `${slug}.${x}`)).find((p) => existsSync(p));
-      const quote = lines.map((l) => l.trim()).join(' ');
-      const norm = (s) => s.replace(/[’‘]/g, "'").replace(/\s+/g, ' ');
-      const found = Boolean(file) && norm(readFileSync(file, 'utf8')).includes(norm(quote));
-      return assert(lines.length === 3 && found, { quote, href, found });
-    });
-    await step('open-lead', 'Click the lead cover line', 'Lands on that post with a matching h1', async () => {
-      const lead = page.locator('.coverline--lead a');
-      const [title, href] = [(await lead.textContent()).trim(), await lead.getAttribute('href')];
+    await step('open-lead', 'Click the lead bento tile', 'Lands on that post with a matching h1', async () => {
+      const lead = page.locator('.bento .tile-a a');
+      const [title, href] = [(await lead.locator('h3').textContent()).trim(), await lead.getAttribute('href')];
+      await lead.scrollIntoViewIfNeeded();
       await lead.click();
       await page.waitForURL((u) => u.pathname === href);
       const h1 = (await page.getByRole('heading', { level: 1 }).textContent()).trim();
@@ -598,7 +591,7 @@ const DRIVES = {
 
   async 'field-notes'({ b, step, snap }) {
     const { page, go } = b;
-    const items = page.locator('.archive__list > li');
+    const items = page.locator('.archive .note-list > li');
     const visibleLabels = () => items.evaluateAll((lis) => lis.filter((li) => li.offsetParent !== null).map((li) => li.dataset.label));
     const notes = readdirSync(join(REPO, 'src/content/field-notes')).filter((f) => /\.mdx?$/.test(f) && !/^draft:\s*true/m.test(readFileSync(join(REPO, 'src/content/field-notes', f), 'utf8')));
     let total = 0;
@@ -625,11 +618,11 @@ const DRIVES = {
     });
     await step('open-post', 'Click the first note', 'Post page: h1 matches, body has paragraphs, "Back to all Field Notes" link', async () => {
       const first = items.first().locator('a');
-      const title = (await first.locator('.toc__title').textContent()).trim();
+      const title = (await first.locator('h3').textContent()).trim();
       await first.click();
       await page.waitForURL(/\/field-notes\/[^/]+\/$/);
       const h1 = (await page.getByRole('heading', { level: 1 }).textContent()).trim();
-      const paras = await page.locator('.article__body p').count();
+      const paras = await page.locator('.article-body p').count();
       const back = await page.getByRole('link', { name: 'Back to all Field Notes' }).count();
       return assert(h1 === title && paras > 0 && back === 1, { url: page.url(), h1, paras });
     });
@@ -676,19 +669,22 @@ const DRIVES = {
   async 'nav-footer'({ b, step, snap }) {
     const { page, go } = b;
     await go('/about/');
-    const nav = page.getByRole('navigation', { name: 'Main' });
+    // Phones show the same four links in the Menu sheet (a details element) instead of the bar.
+    const mobile = (page.viewportSize()?.width ?? 1440) <= 760;
+    const label = mobile ? 'Menu' : 'Main';
     for (const [name, path] of [['Writing', '/field-notes/'], ['Projects', '/projects/'], ['About', '/about/'], ['Contact', '/contact/']]) {
-      await step(`nav-${name.toLowerCase()}`, `Click "${name}" in the Main nav`, `URL ${path}, that link has aria-current="page"`, async () => {
-        await nav.getByRole('link', { name, exact: true }).click();
+      await step(`nav-${name.toLowerCase()}`, `Click "${name}" in the ${label} nav`, `URL ${path}, that link has aria-current="page"`, async () => {
+        if (mobile) await page.locator('.nav-menu summary').click();
+        await page.getByRole('navigation', { name: label }).getByRole('link', { name, exact: true }).click();
         await page.waitForURL((u) => u.pathname === path);
-        const current = await nav.getByRole('link', { name, exact: true }).getAttribute('aria-current');
+        const current = await page.locator(`nav[aria-label="${label}"] a[href="${path}"]`).getAttribute('aria-current');
         return assert(current === 'page', { url: page.url(), current });
       });
     }
-    await step('home-mark', 'Click the "Ac, home" mark', 'Lands on / with the cover', async () => {
+    await step('home-mark', 'Click the "Ac, home" mark', 'Lands on / with the hero', async () => {
       await page.getByRole('link', { name: 'Ac, home' }).click();
       await page.waitForURL((u) => u.pathname === '/');
-      return assert(await page.locator('.cover').isVisible(), page.url());
+      return assert(await page.locator('.hero').isVisible(), page.url());
     });
     await step('footer', 'Read the Footer nav', 'Writing, Projects, Power tool, GitHub with expected hrefs', async () => {
       const links = await page.getByRole('navigation', { name: 'Footer' }).getByRole('link').evaluateAll((as) => as.map((a) => [a.textContent.trim(), a.getAttribute('href')]));
