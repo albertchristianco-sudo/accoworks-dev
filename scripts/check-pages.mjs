@@ -155,7 +155,14 @@ async function main() {
   if (!executablePath) throw new Error('Chrome not found. Set CHROME_PATH.');
   mkdirSync(OUT, { recursive: true });
   const { child, base } = await startPreview();
-  const browser = await chromium.launch({ executablePath, args: ['--no-sandbox'] });
+  let browser;
+  try {
+    browser = await chromium.launch({ executablePath, args: ['--no-sandbox'] });
+  } catch (error) {
+    // the preview server is a separate process and would outlive this one
+    child.kill();
+    throw error;
+  }
   let failures = 0;
   let checks = 0;
   try {
