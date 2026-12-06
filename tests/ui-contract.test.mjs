@@ -409,6 +409,10 @@ test('keeps content visible without JavaScript and honours reduced motion', () =
   }
   assert.ok(gatedRules > 30, 'the motion rules exist');
   assert.match(css, /html\.anim \.reveal \{\s*opacity: 0;/);
+  // The reading progress bar on a post has a driver in both modes, not only with scroll-driven CSS.
+  assert.match(css, /html\.sda \.progress \{\s*display: block;/);
+  assert.match(css, /html\.scrub \.progress \{ display: block; transform: scaleX\(var\(--read, 0\)\); \}/);
+  assert.match(motionScript, /put\(progress, '--read', /);
   assert.match(css, /html\.motion \.hero \{ height: calc\(100 \* var\(--svh\) \+ 170vh\); \}/);
   // The first-screen name line is a sighted-only copy that exists only with motion on.
   assert.match(css, /\.hero-intro \{\s*display: none;/);

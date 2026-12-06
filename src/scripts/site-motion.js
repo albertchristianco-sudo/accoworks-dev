@@ -66,10 +66,12 @@ if (menu) {
 const scrub = !reduce && !sda;
 let pins = [];
 let views = [];
+let progress = null;
 if (scrub) {
   root.classList.add('motion', 'scrub');
   pins = all('[data-scrub="pin"]');
   views = all('[data-scrub="view"]');
+  progress = document.querySelector('.progress');
 }
 const last = {};
 function put(el, name, value, key) {
@@ -94,6 +96,11 @@ function scrubFrame() {
     put(views[i], '--v', clamp01((vh - r.top) / (vh + r.height)), `v${i}`);
     put(views[i], '--e', clamp01((vh - r.top) / Math.max(1, r.height)), `e${i}`);
   });
+  if (progress) {
+    // reading progress on a Field Note, where scroll-driven CSS cannot draw it
+    const room = document.documentElement.scrollHeight - vh;
+    put(progress, '--read', room > 0 ? clamp01(window.scrollY / room) : 1, 'read');
+  }
   root.classList.toggle('is-scrolled', window.scrollY > 70);
 }
 
@@ -151,7 +158,8 @@ if (root.classList.contains('motion')) {
     hero.addEventListener('focusin', (event) => {
       if (!event.target.closest('.hero-copy')) return;
       const end = hero.offsetTop + hero.offsetHeight - window.innerHeight;
-      if (window.scrollY < end * 0.82 || window.scrollY > end) window.scrollTo({ top: end, behavior: 'instant' });
+      // the links finish fading in at the very end of the pin, so anything short of it is too early
+      if (Math.abs(window.scrollY - end) > 1) window.scrollTo({ top: end, behavior: 'instant' });
     });
   }
   const projects = document.querySelector('.projects');
