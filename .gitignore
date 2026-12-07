@@ -48,3 +48,6 @@ __pycache__/
 
 # screenshots from npm run check:pages
 /review-shots/
+
+# raw photo masters (large AI upscales; only the public/ derivatives ship)
+/_incoming/

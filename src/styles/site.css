@@ -376,11 +376,7 @@ html.nav-dark .nav-sheet { background: rgba(30, 30, 33, 0.86); }
   clip-path: inset(0 0 calc(var(--box) - var(--ch) / var(--s)) 0 round calc(var(--rr) / var(--s)));
 }
 .hero-media picture, .hero-media img { display: block; width: 100%; height: 100%; }
-.hero-media img { object-fit: cover; object-position: 50% 30%; background: #2a2a2e; }
-/* very wide, short screens: keep his head below the nav */
-@media (min-aspect-ratio: 2/1) {
-  .hero-media img { object-position: 50% 20%; }
-}
+.hero-media img { object-fit: cover; object-position: 45% 40%; background: #2a2a2e; }
 /* Name line on the photo. It is a child of the photo box, so it shrinks and travels with the
    card. Its bottom edge sits just inside the part of the box the final card still shows, so the
    closing clip never cuts it. Hidden at rest: the static page shows the name under the headline. */

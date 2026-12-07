@@ -460,14 +460,14 @@ test('uses responsive modern formats for the hero photo and preloads it', () => 
   assert.match(hero, /type="image\/webp" srcset=\{heroSrcset\('webp'\)\} sizes=\{HERO_SIZES\}/);
   assert.match(hero, /\[640, 1280, 1920, 2560\]\.map\(\(width\) => `\/hero-\$\{width\}\.\$\{format\} \$\{width\}w`\)/);
   for (const width of [640, 1280, 1920, 2560]) {
-    for (const format of ['avif', 'webp']) assert.ok(exists(`public/hero-${width}.${format}`), `hero-${width}.${format}`);
+    for (const format of ['avif', 'webp', 'jpg']) assert.ok(exists(`public/hero-${width}.${format}`), `hero-${width}.${format}`);
   }
-  // The photo box is 100vw x 114svh with object-fit: cover and the photo is 3:4, so on
-  // tall screens it is fitted by height: 114 x 1280/1707 = 85.5vh wide.
-  assert.match(hero, /export const HERO_SIZES = '\(max-aspect-ratio: 85\/100\) 86vh, 100vw';/);
-  assert.equal((114 * 1280 / 1707).toFixed(1), '85.5');
+  // The photo box is 100vw x 114svh with object-fit: cover and the photo is 3:2, so below a
+  // 171:100 screen it is fitted by height: 114 x 1280/852 = 171.3vh wide.
+  assert.match(hero, /export const HERO_SIZES = '\(max-aspect-ratio: 171\/100\) 172vh, 100vw';/);
+  assert.equal((114 * 1280 / 852).toFixed(1), '171.3');
   assert.match(css, /--box: calc\(114 \* var\(--svh\)\);/);
-  assert.match(hero, /src="\/hero-1280\.webp"\s+width="1280"\s+height="1707"/);
+  assert.match(hero, /src="\/hero-1280\.jpg"\s+srcset=\{heroSrcset\('jpg'\)\}\s+sizes=\{HERO_SIZES\}\s+width="1280"\s+height="852"/);
   assert.match(hero, /loading="eager"/);
   assert.match(hero, /fetchpriority="high"/);
   // LCP: the hero is the only high-priority image, and home preloads the same candidates.
@@ -482,7 +482,7 @@ test('sizes the About photo to its layout widths and loads it lazily on home', (
   // 5 of 11 columns of the 1240px wrap above 900px, the full wrap below.
   assert.match(profile, /const sizes = '\(max-width: 900px\) 92vw, min\(42vw, 530px\)';/);
   for (const width of [640, 960, 1440]) {
-    for (const format of ['avif', 'webp']) {
+    for (const format of ['avif', 'webp', 'jpg']) {
       assert.match(profile, new RegExp(`/about-${width}\\.${format} ${width}w`));
       assert.ok(exists(`public/about-${width}.${format}`));
     }

@@ -4,10 +4,11 @@
 // page scrolls through the pin.
 //
 // The photo box is 100vw wide and 114svh tall with object-fit: cover, and the photo is
-// 3:4, so on tall screens it is fitted by height and renders wider than the viewport:
-// 114svh x 1280/1707 = 85.5vh. `sizes` says so, or phones would fetch a file too small.
-export const HERO_SIZES = '(max-aspect-ratio: 85/100) 86vh, 100vw';
-export const heroSrcset = (format: 'avif' | 'webp') =>
+// 3:2 landscape, so below a 171:100 screen it is fitted by height and renders wider than
+// the viewport: 114svh x 1280/852 = 171.3vh. `sizes` says so, or phones would fetch a file
+// too small. The sides are cropped there; object-position in site.css keeps Ac in frame.
+export const HERO_SIZES = '(max-aspect-ratio: 171/100) 172vh, 100vw';
+export const heroSrcset = (format: 'avif' | 'webp' | 'jpg') =>
   [640, 1280, 1920, 2560].map((width) => `/hero-${width}.${format} ${width}w`).join(', ');
 ---
 
@@ -18,10 +19,12 @@ export const heroSrcset = (format: 'avif' | 'webp') =>
         <source type="image/avif" srcset={heroSrcset('avif')} sizes={HERO_SIZES} />
         <source type="image/webp" srcset={heroSrcset('webp')} sizes={HERO_SIZES} />
         <img
-          src="/hero-1280.webp"
+          src="/hero-1280.jpg"
+          srcset={heroSrcset('jpg')}
+          sizes={HERO_SIZES}
           width="1280"
-          height="1707"
-          alt="Ac in a black HYROX vest holding up two peace signs in front of the Why do you race? wall at HYROX Singapore"
+          height="852"
+          alt="Ac in a black tank and green shoes running through stage smoke with his doubles partner at HYROX Singapore"
           loading="eager"
           decoding="async"
           fetchpriority="high"
