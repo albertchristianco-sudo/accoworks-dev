@@ -1,6 +1,6 @@
 ---
 import SiteLayout from '../layouts/SiteLayout.astro';
-import Hero, { HERO_SIZES, heroSrcset } from '../components/site/Hero.astro';
+import HeroGlow from '../components/site/HeroGlow.astro';
 import NextRace from '../components/site/NextRace.astro';
 import Statement from '../components/site/Statement.astro';
 import Facts from '../components/site/Facts.astro';
@@ -18,9 +18,8 @@ const lede =
 <SiteLayout
   title="Ac | Coach, builder and business owner in Cebu"
   description="Albert Christian Co (Ac) runs two CrossFit gyms in Cebu, serves as Country Manager for CrossFit Philippines, operates a building materials business, and builds tools around the problems those jobs reveal."
-  preloadImage={{ srcset: heroSrcset('avif'), sizes: HERO_SIZES, type: 'image/avif' }}
 >
-  <Hero />
+  <HeroGlow />
 
   <div class="strip s-light">
     <div class="wrap">
