@@ -1,33 +1,24 @@
 #!/usr/bin/env node
-// Browser check of the home first screen (the hero that replaced the magazine cover)
-// on phones, tablets and desktops.
+// Browser check of the home first screen (dark code-glow hero) on phones, tablets and desktops.
 //
-// tests/ui-contract.test.mjs holds the source contract; this script proves the rendered
-// result in headless Chrome. It needs a real Chrome, which CI does not have, so it is not
-// part of npm test: run it after npm run build.
+// tests/ui-contract.test.mjs and tests/hero-glow.test.mjs hold the source contract;
+// this script proves the rendered result in headless Chrome. It needs a real Chrome,
+// which CI does not have, so it is not part of npm test: run it after npm run build.
 //
 // It serves dist/ itself on a free local port and closes the server when done.
-// For every viewport it loads home twice, at the top of the page.
-//
-// With reduced motion (the resting page, also what no JavaScript gets):
+// For every viewport it loads home twice (reduced motion and motion allowed), at the top:
 //   1. the page does not scroll sideways,
-//   2. the nav bar is inside the viewport and its items sit on one row: the four links
-//      above 760px, the Menu button at 760px and below,
+//   2. the nav bar is inside the viewport, sits on one row (4 links above 760px, Menu at <=760px),
+//      and flips dark (html.nav-dark) over the dark hero,
 //   3. the headline wraps to 3 lines or fewer and stays inside the viewport,
-//   4. the headline, the name line and the two links are fully opaque, in that order,
-//      and all of them sit above the photo card,
-//   5. the photo card starts inside the first screen and the hero is not pinned
-//      (it is one screen tall), and the sighted-only name line on the photo is off.
-//
-// With motion on:
-//   6. checks 1 to 3 again,
-//   7. the photo is full-bleed (its box covers the whole viewport),
-//   8. the name line on the photo is shown, below the nav and inside the viewport,
-//   9. the hero carries pin travel (it is taller than one screen).
-//
-// The next race line only exists while src/data/races.json has an upcoming race. When it
-// is rendered it must stay inside the viewport width; when it is not, the script prints
-// a warning that this check was skipped instead of passing quietly.
+//   4. the badge, headline, name line, subhead and CTA links are fully opaque, in order,
+//      clear of the nav bar, and the hero CTA links (including the primary pill) end at or
+//      above innerHeight on the first screen,
+//   5. the hero is a normal one-screen section (no scroll-pin travel with or without motion),
+//   6. the silhouette image and glyph canvas exist, stay aligned 1:1, and the copy stays
+//      clear of the silhouette face / glyph cloud area at 1280 and 390,
+//   7. the hero stats stay inside the viewport with no overflow,
+//   8. reduced motion sets no html.motion class; motion allowed sets html.motion.
 //
 // Usage: node scripts/check-cover-layout.mjs [distDir]
 // Chrome: CHROME_PATH, else /usr/bin/google-chrome, else the macOS app (run with --no-sandbox).
@@ -75,16 +66,25 @@ function measureHero() {
   const box = (el) => {
     if (!el) return null;
     const r = el.getBoundingClientRect();
-    return { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+    return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height };
   };
   const shown = (el) => Boolean(el) && getComputedStyle(el).display !== 'none' && el.getClientRects().length > 0;
   const opacity = (el) => (el ? Number(getComputedStyle(el).opacity) : 0);
 
-  const hero = document.querySelector('.hero');
-  const h1 = hero.querySelector('h1');
-  const name = hero.querySelector('.hero-name');
-  const linksEl = hero.querySelector('.hero-links');
-  const intro = hero.querySelector('.hero-intro');
+  const hero = document.querySelector('.hero-glow');
+  const badge = hero?.querySelector('.hero-badge');
+  const h1 = hero?.querySelector('h1');
+  const name = hero?.querySelector('.hero-name');
+  const sub = hero?.querySelector('.hero-sub');
+  const linksEl = hero?.querySelector('.hero-links');
+  const ctaEl = hero?.querySelector('.hero-cta');
+  const copyEl = hero?.querySelector('.hero-glow-copy');
+  const stageEl = hero?.querySelector('.hero-glow-stage');
+  const backCanvasEl = hero?.querySelector('.hero-glow-back');
+  const imgEl = hero?.querySelector('.hero-glow-silhouette img');
+  const canvasEl = hero?.querySelector('.hero-glow-canvas');
+  const statsEl = hero?.querySelector('.hero-glow-stats');
+  const statLabelEls = [...(hero?.querySelectorAll('.hero-stat-label') ?? [])];
   const bar = document.querySelector('.nav-bar');
   const navLinks = [...document.querySelectorAll('.nav-links a')].filter(shown);
   const summary = document.querySelector('.nav-menu summary');
@@ -93,26 +93,72 @@ function measureHero() {
   const centres = items.map((el) => { const r = el.getBoundingClientRect(); return Math.round((r.top + r.bottom) / 2); });
   const h1Rects = textRects(h1);
   const race = document.querySelector('.flash');
+  const stageBox = box(stageEl);
+  const stageStyle = stageEl ? getComputedStyle(stageEl) : null;
+  const readVar = (name, fb) => {
+    const v = stageStyle ? parseFloat(stageStyle.getPropertyValue(name)) : NaN;
+    return Number.isFinite(v) ? v : fb;
+  };
+  const headX = readVar('--head-x', 0.66);
+  const headY = readVar('--head-y', 0.128);
+  const headRx = readVar('--head-rx', 0.132);
+  const headRy = readVar('--head-ry', 0.102);
+  // Face ellipse bounding box in viewport coordinates (read from .hero-glow-stage CSS custom properties).
+  const faceBox = stageBox ? {
+    left: stageBox.left + stageBox.width * (headX - headRx),
+    right: stageBox.left + stageBox.width * (headX + headRx),
+    top: stageBox.top + stageBox.height * (headY - headRy),
+    bottom: stageBox.top + stageBox.height * (headY + headRy),
+  } : null;
+  const statLabels = statLabelEls.map((el) => {
+    const rects = textRects(el);
+    return {
+      text: el.textContent?.trim() ?? '',
+      lines: new Set(rects.map((r) => Math.round(r.top))).size,
+      box: box(el),
+    };
+  });
+
   return {
     innerWidth: window.innerWidth,
     innerHeight: window.innerHeight,
     scrollWidth: document.documentElement.scrollWidth,
     motion: document.documentElement.classList.contains('motion'),
-    heroHeight: hero.getBoundingClientRect().height,
+    navDark: document.documentElement.classList.contains('nav-dark'),
+    heroHeight: hero ? hero.getBoundingClientRect().height : 0,
     bar: box(bar),
     navMode: navLinks.length ? 'links' : shown(summary) ? 'menu' : 'none',
     navLinkCount: navLinks.length,
     navRowSpread: centres.length ? Math.max(...centres) - Math.min(...centres) : 0,
     h1Lines: new Set(h1Rects.map((r) => Math.round(r.top))).size,
+    badge: box(badge),
     h1: union(h1Rects),
     name: union(textRects(name)),
+    sub: box(sub),
     links: box(linksEl),
-    opacities: { h1: opacity(h1), name: opacity(name), links: opacity(linksEl) },
-    card: box(hero.querySelector('.hero-media')),
-    introShown: shown(intro) && opacity(intro) > 0.99,
-    intro: shown(intro) ? union(textRects(intro)) : null,
+    cta: box(ctaEl),
+    copy: box(copyEl),
+    stage: stageBox,
+    backCanvas: box(backCanvasEl),
+    img: box(imgEl),
+    canvas: box(canvasEl),
+    face: faceBox,
+    stats: shown(statsEl) ? box(statsEl) : null,
+    statLabels,
+    opacities: {
+      badge: opacity(badge),
+      h1: opacity(h1),
+      name: opacity(name),
+      sub: opacity(sub),
+      links: opacity(linksEl),
+    },
     race: race ? box(race) : null,
   };
+}
+
+function rectsOverlap(a, b) {
+  if (!a || !b) return false;
+  return a.left < b.right - 1 && a.right > b.left + 1 && a.top < b.bottom - 1 && a.bottom > b.top + 1;
 }
 
 function heroProblems(m, reducedMotion) {
@@ -124,6 +170,7 @@ function heroProblems(m, reducedMotion) {
   if (m.navMode !== wantNav) problems.push(`nav shows "${m.navMode}", expected "${wantNav}" at ${iw}px`);
   if (wantNav === 'links' && m.navLinkCount !== 4) problems.push(`nav has ${m.navLinkCount} links, expected 4`);
   if (m.navRowSpread > 2) problems.push(`nav items are not on one row (centres ${m.navRowSpread}px apart)`);
+  if (!m.navDark) problems.push('nav did not flip dark (html.nav-dark missing over dark hero)');
   if (!m.h1) problems.push('headline has no text boxes');
   else {
     if (m.h1Lines > 3) problems.push(`headline wraps to ${m.h1Lines} lines, expected <= 3`);
@@ -133,28 +180,75 @@ function heroProblems(m, reducedMotion) {
 
   if (reducedMotion === 'reduce') {
     if (m.motion) problems.push('motion class is set under reduced motion');
-    for (const [part, value] of Object.entries(m.opacities)) {
-      if (value < 0.99) problems.push(`${part} is not fully shown at rest (opacity ${value})`);
-    }
-    if (m.h1 && m.name && m.links && m.card) {
-      if (!(m.h1.top >= m.bar.bottom - 1)) problems.push('headline sits under the nav bar');
-      if (!(m.h1.bottom <= m.name.top + 1 && m.name.bottom <= m.links.bottom + 1)) problems.push('headline, name line and links are out of order');
-      if (!(m.links.bottom <= m.card.top + 1)) problems.push(`hero links overlap the photo card (links end ${m.links.bottom.toFixed(0)}px, card starts ${m.card.top.toFixed(0)}px)`);
-      if (!(m.card.top < ih * 0.76)) problems.push(`photo card starts at ${m.card.top.toFixed(0)}px, below 76% of a ${ih}px screen`);
-    } else problems.push('hero copy or photo card is missing');
-    if (m.introShown) problems.push('the photo name line is shown at rest');
-    if (Math.abs(m.heroHeight - ih) > 2) problems.push(`hero is ${m.heroHeight.toFixed(0)}px tall at rest, expected one screen (${ih}px)`);
-  } else {
-    if (!m.motion) problems.push('motion class is missing with motion allowed');
-    const c = m.card;
-    if (!c || c.left > 0.5 || c.top > 0.5 || c.right < iw - 0.5 || c.bottom < ih - 0.5) problems.push('photo is not full-bleed on the first screen');
-    if (!m.introShown || !m.intro) problems.push('the photo name line is not shown on the first screen');
-    else {
-      if (m.intro.top < m.bar.bottom) problems.push('the photo name line sits under the nav bar');
-      if (m.intro.left < 0 || m.intro.right > iw + 0.5 || m.intro.bottom > ih + 0.5) problems.push('the photo name line leaves the first screen');
-    }
-    if (!(m.heroHeight > ih * 1.5)) problems.push(`hero has no pin travel with motion on (${m.heroHeight.toFixed(0)}px tall)`);
+  } else if (!m.motion) {
+    problems.push('motion class is missing with motion allowed');
   }
+
+  for (const [part, value] of Object.entries(m.opacities)) {
+    if (value < 0.99) problems.push(`${part} is not fully shown (opacity ${value})`);
+  }
+
+  if (m.badge && m.h1 && m.name && m.sub && m.links && m.cta) {
+    if (!(m.badge.top >= m.bar.bottom - 1)) problems.push('hero badge sits under the nav bar');
+    if (!(m.badge.bottom <= m.h1.top + 2 && m.h1.bottom <= m.name.top + 2 && m.name.bottom <= m.sub.top + 2 && m.sub.bottom <= m.links.top + 2)) {
+      problems.push('hero copy elements are out of vertical order');
+    }
+    if (m.cta.bottom > ih) {
+      problems.push(`hero primary CTA ends below the first screen (${m.cta.bottom.toFixed(0)}px > ${ih}px)`);
+    }
+    if (m.links.bottom > ih) {
+      problems.push(`hero CTA links end below the first screen (${m.links.bottom.toFixed(0)}px > ${ih}px)`);
+    }
+  } else {
+    problems.push('hero copy parts are missing');
+  }
+
+  if (!m.stage || !m.img || !m.canvas || !m.backCanvas) {
+    problems.push('silhouette stage, image, behind canvas or glyph canvas is missing');
+  } else {
+    for (const edge of ['left', 'top', 'right', 'bottom']) {
+      if (Math.abs(m.img[edge] - m.canvas[edge]) > 2) {
+        problems.push(`canvas does not align with silhouette (${edge}: img ${m.img[edge].toFixed(1)}, canvas ${m.canvas[edge].toFixed(1)})`);
+      }
+    }
+    if (m.backCanvas.left > m.stage.left + 1 || m.backCanvas.right < m.stage.right - 1 || m.backCanvas.width <= m.stage.width + 4) {
+      problems.push(`behind canvas must extend wider than stage (stage ${m.stage.left.toFixed(0)}..${m.stage.right.toFixed(0)}, back ${m.backCanvas.left.toFixed(0)}..${m.backCanvas.right.toFixed(0)})`);
+    }
+    if (rectsOverlap(m.backCanvas, m.copy)) {
+      problems.push(`behind canvas overlaps hero copy (copy right ${m.copy.right.toFixed(0)}, bottom ${m.copy.bottom.toFixed(0)}; back left ${m.backCanvas.left.toFixed(0)}, top ${m.backCanvas.top.toFixed(0)})`);
+    }
+    if (m.stats && rectsOverlap(m.backCanvas, m.stats)) {
+      problems.push(`behind canvas overlaps hero stats (stats left ${m.stats.left.toFixed(0)}, bottom ${m.stats.bottom.toFixed(0)}; back right ${m.backCanvas.right.toFixed(0)}, top ${m.backCanvas.top.toFixed(0)})`);
+    }
+    if (iw < 1000 && m.stats && m.backCanvas.top < m.stats.bottom - 1) {
+      problems.push(`behind canvas rises into mobile stats row (stats bottom ${m.stats.bottom.toFixed(0)}, back top ${m.backCanvas.top.toFixed(0)})`);
+    }
+    if (rectsOverlap(m.copy, m.face)) {
+      problems.push('hero copy overlaps the silhouette face / glyph cloud area');
+    }
+  }
+
+  if (m.stats && (m.stats.left < -0.5 || m.stats.right > iw + 0.5)) {
+    problems.push('hero stats leave the viewport sideways');
+  }
+  for (let i = 0; i < (m.statLabels?.length ?? 0); i++) {
+    const sl = m.statLabels[i];
+    if (sl.lines > 1) problems.push(`stat label "${sl.text}" wraps to ${sl.lines} lines, expected 1`);
+    if (sl.box && (sl.box.left < -0.5 || sl.box.right > iw + 0.5)) {
+      problems.push(`stat label "${sl.text}" leaves the viewport sideways`);
+    }
+    for (let j = i + 1; j < m.statLabels.length; j++) {
+      if (rectsOverlap(sl.box, m.statLabels[j].box)) {
+        problems.push(`stat label "${sl.text}" overlaps "${m.statLabels[j].text}"`);
+      }
+    }
+  }
+
+  // No scroll-pin travel: desktop viewports stay one screen tall (<= 1.25x ih on stacked phones).
+  const maxHeight = iw >= 1000 ? ih + 4 : ih * 1.25;
+  if (m.heroHeight < ih - 2) problems.push(`hero is shorter than one screen (${m.heroHeight.toFixed(0)}px on ${ih}px)`);
+  if (m.heroHeight > maxHeight) problems.push(`hero carries unexpected pin travel (${m.heroHeight.toFixed(0)}px on ${ih}px)`);
+
   return problems;
 }
 
@@ -175,13 +269,12 @@ async function main() {
         const page = await context.newPage();
         await page.goto(base, { waitUntil: 'load' });
         await page.evaluate(() => document.fonts.ready);
-        // Scroll timelines become active on the first rendered frame; measure after it.
         await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
         const m = await page.evaluate(measureHero);
         await context.close();
         const problems = heroProblems(m, reducedMotion);
         failures += problems.length;
-        const summary = `headline ${m.h1Lines} lines, nav ${m.navMode}, ${reducedMotion === 'reduce' ? `card from ${m.card ? m.card.top.toFixed(0) : '?'}px` : `photo full-bleed, name line ${m.introShown ? 'shown' : 'off'}`}, race line ${m.race ? 'shown' : 'none'}`;
+        const summary = `headline ${m.h1Lines} lines, nav ${m.navMode} (dark=${m.navDark}), hero ${m.heroHeight.toFixed(0)}px, race line ${m.race ? 'shown' : 'none'}`;
         console.log(`${problems.length ? 'FAIL' : 'ok  '} ${width}x${height} motion=${reducedMotion}: ${summary}`);
         for (const problem of problems) console.log(`       ${problem}`);
         if (!m.race) skipped += 1;

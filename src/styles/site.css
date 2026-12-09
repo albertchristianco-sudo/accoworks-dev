@@ -14,6 +14,25 @@
     U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215,
     U+FEFF, U+FFFD;
 }
+/* Instrument Serif Italic (SIL OFL 1.1, licence in public/fonts/instrument-serif-OFL.txt) */
+@font-face {
+  font-family: "Instrument Serif";
+  font-style: italic;
+  font-display: swap;
+  font-weight: 400;
+  src: url("/fonts/instrument-serif-latin-italic.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC,
+    U+2000-206F, U+20AC, U+2122, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Instrument Serif Fallback";
+  font-style: italic;
+  font-weight: 400;
+  src: local("Georgia Italic"), local("Georgia-Italic"), local("Times New Roman Italic"), local("TimesNewRomanPS-ItalicMT");
+  size-adjust: 92%;
+  ascent-override: 98%;
+  descent-override: 24%;
+}
 
 /* ---------- Tokens ---------- */
 :root {
@@ -29,6 +48,7 @@
   --blue-press: #0950BE;
   --blue-on-black: #5AA2FF;
   --error: #B3261E;
+  --glow-bg: #050a15;
 
   /* radius scale: media, card, tile, pill */
   --r-media: 36px;
@@ -49,6 +69,7 @@
 
   --font: "Inter Variable", -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text",
     "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --font-serif: "Instrument Serif", "Instrument Serif Fallback", Georgia, "Times New Roman", serif;
 }
 @supports (height: 1svh) {
   :root { --svh: 1svh; }
@@ -452,6 +473,347 @@ html.nav-dark .nav-sheet { background: rgba(30, 30, 33, 0.86); }
   .hero-name { margin-top: 10px; font-size: 17px; }
   .hero-links { margin-top: 2px; gap: 8px 24px; }
   .hero-links a { font-size: 17px; }
+}
+
+/* ---------- Home 1b: dark code-glow hero ---------- */
+.hero.hero-glow {
+  position: relative;
+  isolation: isolate;
+  height: auto;
+  min-height: calc(100 * var(--svh));
+  display: flex;
+  align-items: center;
+  padding: 92px 0 44px;
+  overflow: hidden;
+  overflow: clip;
+  background-color: var(--glow-bg);
+  background-image: radial-gradient(ellipse 74% 68% at 62% 44%, rgba(14, 30, 62, 0.32) 0%, rgba(7, 15, 32, 0.18) 52%, rgba(2, 4, 10, 0.9) 100%);
+  color: #F5F5F7;
+}
+/* Faint 1px architectural grid overlay fading toward the edges */
+.hero-glow::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background-image:
+    repeating-linear-gradient(to right, rgba(148, 179, 255, 0.028) 0 1px, transparent 1px 48px),
+    repeating-linear-gradient(to bottom, rgba(148, 179, 255, 0.028) 0 1px, transparent 1px 48px);
+  -webkit-mask-image: radial-gradient(ellipse 84% 78% at 50% 48%, #000 18%, transparent 82%);
+  mask-image: radial-gradient(ellipse 84% 78% at 50% 48%, #000 18%, transparent 82%);
+}
+/* Faint film grain using an inline SVG feTurbulence data URI (<300B, zero network request) */
+.hero-glow-grain {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  opacity: 0.05;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-size: 160px 160px;
+}
+.hero-glow-inner {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1.08fr) minmax(260px, 0.92fr) minmax(132px, 0.28fr);
+  align-items: center;
+  gap: 24px clamp(16px, 2.6vw, 36px);
+}
+.hero-glow-copy {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  max-width: 560px;
+}
+.hero-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 34px;
+  padding: 4px 14px 4px 5px;
+  border-radius: var(--r-pill);
+  border: 1px solid rgba(148, 179, 255, 0.22);
+  background: rgba(13, 22, 40, 0.86);
+  color: #DCE4F2;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  transition: background-color 0.2s ease, border-color 0.2s ease;
+}
+.hero-badge:hover {
+  background: rgba(20, 34, 62, 0.95);
+  border-color: rgba(57, 255, 136, 0.45);
+}
+.hero-badge-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: var(--r-pill);
+  background: #39ff88;
+  color: #050a15;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+.hero-glow h1 {
+  margin-top: 18px;
+  font-size: clamp(34px, 3.5vw, 52px);
+  line-height: 1.05;
+  letter-spacing: -0.036em;
+  max-width: 14em;
+  color: #F5F5F7;
+}
+.hero-serif {
+  font-family: var(--font-serif);
+  font-style: italic;
+  font-weight: 400;
+  font-size: 1.14em;
+  letter-spacing: -0.01em;
+  color: #FFFFFF;
+}
+.hero-glow .hero-name {
+  margin-top: 14px;
+  font-size: clamp(16px, 1.35vw, 19px);
+  line-height: 1.35;
+  font-weight: 500;
+  letter-spacing: -0.015em;
+  color: #DCE4F2;
+}
+.hero-sub {
+  margin-top: 12px;
+  max-width: 44ch;
+  font-size: clamp(15px, 1.25vw, 17px);
+  line-height: 1.54;
+  letter-spacing: -0.008em;
+  color: #A8B4C7;
+}
+.hero-glow .hero-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 22px;
+  margin-top: 24px;
+}
+.hero-glow .hero-links a {
+  font-size: 16px;
+}
+.hero-cta {
+  background: #F5F5F7;
+  color: #050a15;
+  padding: 0 22px;
+}
+.hero-cta:hover {
+  background: #FFFFFF;
+}
+.hero-cta:focus-visible {
+  outline-color: #39ff88;
+}
+.hero-secondary {
+  color: var(--blue-on-black);
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+}
+.hero-glow-stage {
+  --head-x: 0.66;
+  --head-y: 0.128;
+  --head-rx: 0.132;
+  --head-ry: 0.102;
+  position: relative;
+  z-index: 2;
+  justify-self: center;
+  width: min(460px, 100%, calc((100 * var(--svh) - 148px) * 5 / 6));
+  aspect-ratio: 5 / 6;
+  overflow: hidden;
+  pointer-events: none;
+  -webkit-mask-image: radial-gradient(ellipse 50% 50% at 54% 40%, #000 60%, rgba(0, 0, 0, 0.78) 78%, transparent 98%);
+  mask-image: radial-gradient(ellipse 50% 50% at 54% 40%, #000 60%, rgba(0, 0, 0, 0.78) 78%, transparent 98%);
+}
+.hero-glow-stage::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse 30% 24% at calc(var(--head-x) * 100%) calc(var(--head-y) * 100%), rgba(57, 255, 136, 0.18) 0%, rgba(255, 210, 63, 0.08) 48%, transparent 76%);
+}
+.hero-glow-back {
+  --back-x: clamp(14px, 2.4vw, 34px);
+  position: absolute;
+  grid-column: 2 / 3;
+  grid-row: 1 / 2;
+  left: calc(-1 * var(--back-x));
+  top: -36px;
+  display: block;
+  width: calc(100% + 2 * var(--back-x));
+  height: calc(100% + 72px);
+  z-index: 1;
+  pointer-events: none;
+  -webkit-mask-image:
+    linear-gradient(to right, transparent 0%, #000 10%, #000 90%, transparent 100%),
+    linear-gradient(to bottom, transparent 0%, #000 10%, #000 88%, transparent 100%);
+  -webkit-mask-composite: source-in;
+  mask-image:
+    linear-gradient(to right, transparent 0%, #000 10%, #000 90%, transparent 100%),
+    linear-gradient(to bottom, transparent 0%, #000 10%, #000 88%, transparent 100%);
+  mask-composite: intersect;
+}
+.hero-glow-silhouette,
+.hero-glow-silhouette img,
+.hero-glow-canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.hero-glow-silhouette {
+  z-index: 2;
+}
+.hero-glow-silhouette img {
+  object-fit: cover;
+  object-position: 50% 50%;
+}
+.hero-glow-canvas {
+  z-index: 3;
+}
+.hero-glow-stats {
+  position: relative;
+  z-index: 3;
+  justify-self: end;
+  display: flex;
+  flex-direction: column;
+  gap: 26px;
+  text-align: right;
+}
+.hero-stat {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  padding-bottom: 14px;
+  border-bottom: 1px dashed rgba(155, 165, 184, 0.34);
+}
+.hero-stat:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+.hero-stat-val {
+  font-size: clamp(32px, 3.4vw, 48px);
+  font-weight: 600;
+  line-height: 0.96;
+  letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums;
+  color: #9BA5B8;
+}
+.hero-stat-label {
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  color: #8A96AB;
+  white-space: nowrap;
+}
+@media (max-width: 999px) {
+  .hero.hero-glow {
+    align-items: flex-start;
+    padding: 86px 0 36px;
+  }
+  .hero-glow-inner {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+  }
+  .hero-glow-copy {
+    max-width: 100%;
+    order: 1;
+  }
+  .hero-glow-stats {
+    order: 2;
+    justify-self: stretch;
+    flex-direction: row;
+    justify-content: space-between;
+    gap: 12px;
+    text-align: left;
+    padding-top: 14px;
+    border-top: 1px dashed rgba(155, 165, 184, 0.24);
+  }
+  .hero-stat {
+    align-items: flex-start;
+    flex: 0 1 auto;
+    min-width: 0;
+    padding-bottom: 0;
+    border-bottom: 0;
+  }
+  .hero-glow-back {
+    grid-column: 1 / 2;
+    grid-row: 3 / 4;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: calc(100% + 20px);
+    -webkit-mask-image:
+      linear-gradient(to right, transparent 0%, #000 6%, #000 94%, transparent 100%),
+      linear-gradient(to bottom, transparent 0%, #000 10%, #000 90%, transparent 100%);
+    mask-image:
+      linear-gradient(to right, transparent 0%, #000 6%, #000 94%, transparent 100%),
+      linear-gradient(to bottom, transparent 0%, #000 10%, #000 90%, transparent 100%);
+  }
+  .hero-glow-stage {
+    order: 3;
+    width: min(300px, 72vw);
+    margin-top: 4px;
+  }
+}
+@media (max-width: 760px) {
+  .hero.hero-glow {
+    padding: 76px 0 28px;
+  }
+  .hero-glow h1 {
+    margin-top: 14px;
+    font-size: clamp(29px, 7.8vw, 38px);
+    line-height: 1.06;
+  }
+  .hero-glow .hero-name {
+    margin-top: 10px;
+    font-size: 15px;
+  }
+  .hero-sub {
+    margin-top: 10px;
+    font-size: 15px;
+    line-height: 1.48;
+  }
+  .hero-glow .hero-links {
+    margin-top: 18px;
+    gap: 8px 18px;
+  }
+  .hero-stat-val {
+    font-size: 26px;
+  }
+  .hero-stat-label {
+    font-size: 12px;
+  }
+  .hero-glow-stage {
+    width: min(220px, 58vw);
+  }
+}
+@media (max-width: 440px) {
+  .hero-glow-stats {
+    gap: 8px;
+  }
+  .hero-stat-label {
+    font-size: clamp(10.5px, 2.9vw, 12px);
+    letter-spacing: -0.01em;
+  }
+}
+@media (max-width: 400px) and (max-height: 680px) {
+  .hero-glow-stage {
+    width: min(176px, 50vw);
+  }
 }
 
 /* Power strip, right after the hero */
@@ -1060,9 +1422,10 @@ html.motion .projects-grid .pcard { height: auto; min-height: 360px; }
 .links-label { font-weight: 600; letter-spacing: -0.02em; }
 .links-sub { overflow-wrap: anywhere; }
 
-/* Touch: every nav target is at least 44px tall */
+/* Touch: every nav target and hero badge is at least 44px tall */
 @media (pointer: coarse) {
   .nav-links a, .nav-menu summary, .nav-action { min-height: 44px; }
+  .hero-badge { min-height: 44px; }
 }
 
 /* ==========================================================================
@@ -1095,7 +1458,6 @@ html.anim .reveal.is-in {
 html.motion { scroll-behavior: smooth; }
 
 /* pin geometry, shared by both drivers */
-html.motion .hero { height: calc(100 * var(--svh) + 170vh); }
 html.motion .statement { height: calc(100 * var(--svh) + 140vh); }
 html.motion .statement-pin { position: sticky; top: 0; height: calc(100 * var(--svh)); min-height: 0; }
 @media (min-width: 761px) {
@@ -1116,49 +1478,10 @@ html.motion .statement-pin { position: sticky; top: 0; height: calc(100 * var(--
   html.motion .pcard { min-height: 0; height: clamp(360px, calc(58 * var(--svh)), 540px); }
   html.motion .projects-track { will-change: transform; }
 }
-html.motion .hero-media { will-change: transform, clip-path; }
-html.motion .hero-intro { display: block; }
-html.motion .hero-name { --rise: 18px; }
-html.motion .hero-links { --rise: 10px; }
-/* neutral scrim behind the name line, part of the photo so it shrinks and clips with it */
-html.motion .hero-media::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: calc(30 * var(--svh));
-  bottom: 0;
-  background: linear-gradient(to bottom, rgba(0, 0, 0, 0), rgba(0, 0, 0, 0.58) 50%);
-  pointer-events: none;
-}
-@media (max-width: 760px) {
-  html.motion .hero-media::after {
-    top: 0;
-    bottom: auto;
-    height: 270px;
-    background: linear-gradient(to bottom, rgba(0, 0, 0, 0.7), rgba(0, 0, 0, 0.62) 55%, rgba(0, 0, 0, 0));
-  }
-}
 
 /* ---- driver 1: CSS scroll-driven animations ---- */
 @keyframes nav-compact {
   to { transform: translateY(-3px) scale(0.86); }
-}
-@keyframes hero-media {
-  from { transform: translateY(0) scale(1); clip-path: inset(0 0 0 0 round 0px); }
-}
-@keyframes rise-in {
-  from { opacity: 0; transform: translateY(var(--rise, 28px)); }
-}
-@keyframes intro-out {
-  to { opacity: 0; }
-}
-/* After the pin lets go, the copy keeps its place on screen (moving down as fast as the page
-   moves up) and fades, so it never slides under the nav. The card then passes over it. */
-@keyframes copy-leave {
-  0% { opacity: 1; transform: translateY(0); }
-  20% { opacity: 0; }
-  100% { opacity: 0; transform: translateY(100vh); }
 }
 @keyframes word-on {
   from { opacity: 0.2; }
@@ -1183,34 +1506,6 @@ html.sda .nav-bar {
   animation-timeline: scroll(root block);
   animation-range: 0px 140px;
 }
-html.sda .hero { view-timeline: --hero block; view-timeline-inset: 0px; }
-html.sda .hero-media {
-  animation: hero-media linear both;
-  animation-timeline: --hero;
-  animation-range: contain 0% contain 70%;
-}
-html.sda .hero h1,
-html.sda .hero-name,
-html.sda .hero-links {
-  animation: rise-in linear both;
-  animation-timeline: --hero;
-}
-/* The name line holds until the headline is coming in, then the two cross over (53% to 64%
-   against 49% to 62%), so one of them is always readable. */
-html.sda .hero-intro,
-html.sda .hero-media::after {
-  animation: intro-out linear both;
-  animation-timeline: --hero;
-  animation-range: contain 53% contain 64%;
-}
-html.sda .hero-copy {
-  animation: copy-leave linear forwards;
-  animation-timeline: --hero;
-  animation-range: exit 0% exit 100%;
-}
-html.sda .hero h1 { animation-range: contain 49% contain 62%; }
-html.sda .hero-name { animation-range: contain 61% contain 77%; }
-html.sda .hero-links { animation-range: contain 70% contain 86%; }
 
 html.sda .statement { view-timeline: --statement block; view-timeline-inset: 0px; }
 html.sda .statement .w {
@@ -1260,30 +1555,6 @@ html.scrub [data-scrub] { --p: 0; --v: 0; --e: 0; --x: 0; --xo: 0; }
 html.scrub .nav-bar { transition: transform 0.5s var(--ease), color 0.35s ease; }
 html.scrub.is-scrolled .nav-bar { transform: translateY(-3px) scale(0.86); }
 html.scrub .progress { display: block; transform: scaleX(var(--read, 0)); }
-
-html.scrub .hero-media {
-  --q: clamp(0, var(--p) / 0.7, 1);
-  transform: translateY(calc(var(--q) * var(--ct))) scale(calc(1 - var(--q) * (1 - var(--s))));
-  clip-path: inset(0 0 calc(var(--q) * (var(--box) - var(--ch) / var(--s))) 0
-    round calc(var(--q) * var(--rr) / var(--s)));
-}
-html.scrub .hero h1,
-html.scrub .hero-name,
-html.scrub .hero-links {
-  --t: clamp(0, (var(--p) - var(--from)) / var(--span, 0.16), 1);
-  opacity: var(--t);
-  transform: translateY(calc((1 - var(--t)) * var(--rise, 28px)));
-}
-html.scrub .hero-intro,
-html.scrub .hero-media::after { opacity: calc(1 - clamp(0, (var(--p) - 0.53) / 0.11, 1)); }
-/* --x is how far the hero has scrolled past its pin, in px; --xo is the same as a share of the screen */
-html.scrub .hero-copy {
-  opacity: calc(1 - clamp(0, var(--xo) / 0.2, 1));
-  transform: translateY(calc(var(--x) * 1px));
-}
-html.scrub .hero h1 { --from: 0.49; --span: 0.13; }
-html.scrub .hero-name { --from: 0.61; }
-html.scrub .hero-links { --from: 0.7; }
 
 html.scrub .statement .w {
   opacity: clamp(0.2, 0.2 + 0.8 * (var(--p) - var(--i) * var(--stepn, 0.023)) / 0.07, 1);

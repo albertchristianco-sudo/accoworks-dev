@@ -164,7 +164,7 @@ const byKeyboard = (el) => {
   }
 };
 if (root.classList.contains('motion')) {
-  const hero = document.querySelector('.hero');
+  const hero = document.querySelector('.hero[data-scrub="pin"]');
   if (hero) {
     hero.addEventListener('focusin', (event) => {
       if (!event.target.closest('.hero-copy') || !byKeyboard(event.target)) return;
