@@ -413,10 +413,8 @@ test('keeps content visible without JavaScript and honours reduced motion', () =
   assert.match(css, /html\.sda \.progress \{\s*display: block;/);
   assert.match(css, /html\.scrub \.progress \{ display: block; transform: scaleX\(var\(--read, 0\)\); \}/);
   assert.match(motionScript, /put\(progress, '--read', /);
-  assert.match(css, /html\.motion \.hero \{ height: calc\(100 \* var\(--svh\) \+ 170vh\); \}/);
-  // The first-screen name line is a sighted-only copy that exists only with motion on.
-  assert.match(css, /\.hero-intro \{\s*display: none;/);
-  assert.match(css, /html\.motion \.hero-intro \{ display: block; \}/);
+  // The dark code-glow home hero is a normal one-screen section, with no pin travel.
+  assert.doesNotMatch(css, /html\.motion \.hero \{ height: calc\(100 \* var\(--svh\) \+ 170vh\); \}/);
   assert.match(hero, /<p class="hero-intro" aria-hidden="true">/);
   assert.match(hero, /<p class="hero-name">Albert Christian Co\. Goes by Ac\.<\/p>/);
 
@@ -474,7 +472,7 @@ test('uses responsive modern formats for the hero photo and preloads it', () => 
   const highPriority = srcFiles(/\.astro$/).filter((file) => /<img\b[^>]*fetchpriority="high"/s.test(readFileSync(file, 'utf8')));
   assert.deepEqual(highPriority.map((file) => file.split('/src/')[1]), ['components/site/Hero.astro']);
   assert.match(layout, /<link rel="preload" as="image" imagesrcset=\{preloadImage\.srcset\} imagesizes=\{preloadImage\.sizes\} type=\{preloadImage\.type\} fetchpriority="high" \/>/);
-  assert.match(home, /preloadImage=\{\{ srcset: heroSrcset\('avif'\), sizes: HERO_SIZES, type: 'image\/avif' \}\}/);
+  assert.doesNotMatch(home, /preloadImage=/);
   assert.doesNotMatch(hero + profile, /cover-\d+|field-coach|photo-\d+|placeholder/);
 });
 
@@ -635,9 +633,9 @@ test('removes decorative terminal pills, gradient headings, and static card grid
   assert.doesNotMatch(home + notes + links, /command-line|gradient-title|gword/);
   assert.doesNotMatch(home, /card-grid/);
   assert.doesNotMatch(projectsPage + projectsFeature, /card-grid|card--link/);
-  // One gradient on the whole site: the neutral scrim behind the hero name line.
+  // Approved gradients: the coaching select chevron and the dark code-glow hero backdrop/grid/glow.
   const gradients = styleRules(css).filter((rule) => /gradient\(/.test(rule.body)).map((rule) => rule.selector);
-  assert.deepEqual([...new Set(gradients)].sort(), ['.coach__form select', 'html.motion .hero-media::after']);
+  assert.deepEqual([...new Set(gradients)].sort(), ['.coach__form select', '.hero-glow-stage', '.hero-glow-stage::after', '.hero-glow::before', '.hero.hero-glow']);
   assert.doesNotMatch(css, /box-shadow|text-shadow|drop-shadow/);
 });
 

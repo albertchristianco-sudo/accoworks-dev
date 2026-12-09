@@ -1,0 +1,150 @@
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import test from 'node:test';
+
+const root = new URL('../', import.meta.url);
+const read = (path) => readFileSync(new URL(path, root), 'utf8');
+const exists = (path) => existsSync(new URL(path, root));
+const sizeOf = (path) => statSync(new URL(path, root)).size;
+
+function luminance(hex) {
+  const channels = hex.replace('#', '').match(/[a-f\d]{2}/gi).map((v) => Number.parseInt(v, 16) / 255);
+  const linear = channels.map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
+}
+
+function contrast(fg, bg) {
+  const [hi, lo] = [luminance(fg), luminance(bg)].sort((a, b) => b - a);
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+test('home renders HeroGlow, keeps Hero.astro untouched, and does not preload large hero images', () => {
+  const home = read('src/pages/index.astro');
+  assert.ok(exists('src/components/site/HeroGlow.astro'), 'HeroGlow.astro must exist');
+  assert.ok(exists('src/components/site/Hero.astro'), 'Hero.astro must stay in repo');
+  assert.match(home, /import HeroGlow from '\.\.\/components\/site\/HeroGlow\.astro';/);
+  assert.match(home, /<HeroGlow \/>/);
+  assert.doesNotMatch(home, /<Hero\b/);
+  assert.doesNotMatch(home, /preloadImage=/, 'home must not preload a large hero image so h1 is LCP');
+});
+
+test('HeroGlow sets dark section ground and nav theme with no scroll pin', () => {
+  const hero = read('src/components/site/HeroGlow.astro');
+  assert.match(hero, /<section class="hero hero-glow s-dark" data-nav="dark">/);
+  assert.doesNotMatch(hero, /data-scrub="pin"/);
+  assert.doesNotMatch(hero, /hero-intro/);
+});
+
+test('HeroGlow copy matches the brief and obeys plain-wording rules', () => {
+  const hero = read('src/components/site/HeroGlow.astro');
+  // Badge linking to /power/
+  assert.match(hero, /<a class="hero-badge" href="\/power\/">/);
+  assert.match(hero, />New</);
+  assert.match(hero, /Power outage check for Cebu/);
+
+  // Headline: exact sentence with only "builder" in italic serif
+  assert.match(hero, /<h1>Coach, <em class="hero-serif">builder<\/em> and business owner in Cebu\.<\/h1>/);
+
+  // Name line and subhead
+  assert.match(hero, /<p class="hero-name">Albert Christian Co\. Goes by Ac\.<\/p>/);
+  assert.match(
+    hero,
+    /I run two CrossFit gyms in Cebu, serve as Country Manager for CrossFit Philippines, and operate a building materials business\. I build tools around the problems those jobs reveal\./,
+  );
+
+  // Primary pill CTA + secondary link
+  assert.match(hero, /<a class="btn hero-cta" href="\/projects\/">See what I build<\/a>/);
+  assert.match(hero, /<a class="link hero-secondary" href="\/field-notes\/">Read the writing<\/a>/);
+
+  // Plain-wording check: no em/en dashes, arrows, emoji, middle dots, or "operator"
+  const markup = hero.slice(0, hero.indexOf('<script'));
+  assert.doesNotMatch(markup, /[\u{2013}\u{2014}\u{2190}-\u{21FF}\u{BB}\u{B7}]/u);
+  assert.doesNotMatch(markup, /\boperators?\b/i);
+});
+
+test('HeroGlow renders 3 clearly marked placeholder stats with launch comment', () => {
+  const hero = read('src/components/site/HeroGlow.astro');
+  assert.match(hero, /<!--[\s\S]*?replace[\s\S]*?before launch[\s\S]*?-->/i);
+  const items = [...hero.matchAll(/data-placeholder="true"/g)];
+  assert.ok(items.length >= 3, 'all 3 placeholder stats must carry data-placeholder="true"');
+  const zeros = [...hero.matchAll(/class="hero-stat-val">00</g)];
+  const labels = [...hero.matchAll(/class="hero-stat-label">placeholder</g)];
+  assert.equal(zeros.length, 3, 'exactly 3 placeholder "00" stat values');
+  assert.equal(labels.length, 3, 'exactly 3 "placeholder" stat labels');
+});
+
+test('HeroGlow uses small blurred silhouette assets with fixed aspect ratio and no high fetchpriority', () => {
+  const hero = read('src/components/site/HeroGlow.astro');
+  const css = read('src/styles/site.css');
+
+  assert.ok(exists('public/glow-ac-640.webp'), 'glow-ac-640.webp must exist');
+  assert.ok(exists('public/glow-ac-640.jpg'), 'glow-ac-640.jpg fallback must exist');
+  assert.ok(sizeOf('public/glow-ac-640.webp') <= 40 * 1024, 'webp silhouette must be <= 40KB');
+  assert.ok(sizeOf('public/glow-ac-640.jpg') <= 40 * 1024, 'jpg silhouette must be <= 40KB');
+
+  assert.match(hero, /srcset="\/glow-ac-640\.webp"/);
+  assert.match(hero, /src="\/glow-ac-640\.jpg"/);
+  assert.match(hero, /width="640"\s+height="768"/);
+  assert.doesNotMatch(hero, /fetchpriority="high"/, 'silhouette must not steal LCP priority from h1');
+  assert.match(hero, /<canvas class="hero-glow-canvas"[^>]*width="640"[^>]*height="768"/);
+  assert.match(css, /\.hero-glow-stage\s*\{[^}]*aspect-ratio:\s*5\s*\/\s*6;/);
+});
+
+test('HeroGlow self-hosts Instrument Serif Italic with OFL licence or uses system serif italic', () => {
+  const css = read('src/styles/site.css');
+  assert.match(css, /\.hero-serif\s*\{[^}]*font-style:\s*italic;/);
+  if (exists('public/fonts/instrument-serif-latin-italic.woff2')) {
+    assert.ok(exists('public/fonts/instrument-serif-OFL.txt'), 'Instrument Serif OFL licence must ship with font');
+    assert.match(css, /font-family:\s*"Instrument Serif"[\s\S]*?font-style:\s*italic[\s\S]*?font-display:\s*swap/);
+    assert.match(css, /url\("\/fonts\/instrument-serif-latin-italic\.woff2"\)/);
+  }
+  assert.doesNotMatch(css, /fonts\.googleapis|fonts\.gstatic/);
+});
+
+test('HeroGlow canvas script implements glyph field, reduced-motion single frame, pause/resume, and mobile throttling', () => {
+  const hero = read('src/components/site/HeroGlow.astro');
+  const scriptMatch = hero.match(/<script>([\s\S]*?)<\/script>/);
+  assert.ok(scriptMatch, 'HeroGlow must use an inline Astro <script>');
+  const script = scriptMatch[1];
+
+  // Character set and palette
+  assert.ok(script.includes('0123456789ABCDEFXYZ+='), 'must use exact glyph set');
+  assert.match(script, /39ff88|57,\s*255,\s*136/i, 'must include neon green');
+  assert.match(script, /ffd23f|255,\s*210,\s*63/i, 'must include warm yellow');
+  assert.match(script, /ff7a1a|255,\s*122,\s*26/i, 'must include orange');
+
+  // Accessibility, lifecycle, and perf controls
+  assert.match(script, /prefers-reduced-motion:\s*reduce/);
+  assert.match(script, /IntersectionObserver/);
+  assert.match(script, /visibilitychange/);
+  assert.match(script, /cancelAnimationFrame/);
+  assert.match(script, /ResizeObserver/);
+  assert.match(script, /pointer:\s*coarse/);
+  assert.match(script, /1\.5/);
+  assert.match(script, /requestIdleCallback/);
+
+  // Compact JS budget (under 8KB source)
+  assert.ok(script.length < 8192, `inline script should stay compact (got ${script.length} bytes)`);
+});
+
+test('HeroGlow dark palette meets WCAG AA contrast and has no React or pin travel', () => {
+  const css = read('src/styles/site.css');
+  assert.match(css, /--glow-bg:\s*#050a15;/i);
+  assert.doesNotMatch(css, /html\.motion \.hero\s*\{\s*height:\s*calc\(100 \* var\(--svh\) \+ 170vh\)/);
+
+  // Key text contrast pairs on #050a15
+  const bg = '#050a15';
+  const pairs = [
+    ['headline (#F5F5F7)', '#F5F5F7', bg, 4.5],
+    ['name (#DCE4F2)', '#DCE4F2', bg, 4.5],
+    ['subhead (#A8B4C7)', '#A8B4C7', bg, 4.5],
+    ['badge tag (#050a15 on #39ff88)', '#050a15', '#39ff88', 4.5],
+    ['primary CTA (#050a15 on #F5F5F7)', '#050a15', '#F5F5F7', 4.5],
+    ['secondary link (#5AA2FF)', '#5AA2FF', bg, 4.5],
+    ['placeholder stat (#9BA5B8)', '#9BA5B8', bg, 4.5],
+  ];
+  for (const [label, fg, ground, min] of pairs) {
+    const ratio = contrast(fg, ground);
+    assert.ok(ratio >= min, `${label} contrast ${ratio.toFixed(2)}:1 < ${min}:1`);
+  }
+});
