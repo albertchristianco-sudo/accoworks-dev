@@ -19,6 +19,7 @@ const layout = read('src/layouts/SiteLayout.astro');
 const motionScript = read('src/scripts/site-motion.js');
 const home = read('src/pages/index.astro');
 const hero = read('src/components/site/Hero.astro');
+const heroGlow = read('src/components/site/HeroGlow.astro');
 const statement = read('src/components/site/Statement.astro');
 const facts = read('src/components/site/Facts.astro');
 const bento = read('src/components/site/NotesBento.astro');
@@ -473,7 +474,7 @@ test('uses responsive modern formats for the hero photo and preloads it', () => 
   assert.deepEqual(highPriority.map((file) => file.split('/src/')[1]), ['components/site/Hero.astro']);
   assert.match(layout, /<link rel="preload" as="image" imagesrcset=\{preloadImage\.srcset\} imagesizes=\{preloadImage\.sizes\} type=\{preloadImage\.type\} fetchpriority="high" \/>/);
   assert.doesNotMatch(home, /preloadImage=/);
-  assert.doesNotMatch(hero + profile, /cover-\d+|field-coach|photo-\d+|placeholder/);
+  assert.doesNotMatch(hero + heroGlow + profile, /cover-\d+|field-coach|photo-\d+|placeholder/i);
 });
 
 test('sizes the About photo to its layout widths and loads it lazily on home', () => {

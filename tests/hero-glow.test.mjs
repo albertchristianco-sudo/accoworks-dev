@@ -62,15 +62,20 @@ test('HeroGlow copy matches the brief and obeys plain-wording rules', () => {
   assert.doesNotMatch(markup, /\boperators?\b/i);
 });
 
-test('HeroGlow renders 3 clearly marked placeholder stats with launch comment', () => {
+test('HeroGlow renders 3 confirmed stats with no placeholder markup or copy', () => {
   const hero = read('src/components/site/HeroGlow.astro');
-  assert.match(hero, /<!--[\s\S]*?replace[\s\S]*?before launch[\s\S]*?-->/i);
-  const items = [...hero.matchAll(/data-placeholder="true"/g)];
-  assert.ok(items.length >= 3, 'all 3 placeholder stats must carry data-placeholder="true"');
-  const zeros = [...hero.matchAll(/class="hero-stat-val">00</g)];
-  const labels = [...hero.matchAll(/class="hero-stat-label">placeholder</g)];
-  assert.equal(zeros.length, 3, 'exactly 3 placeholder "00" stat values');
-  assert.equal(labels.length, 3, 'exactly 3 "placeholder" stat labels');
+  const markup = hero.slice(0, hero.indexOf('<script'));
+  assert.doesNotMatch(markup, /data-placeholder/i, 'must not retain data-placeholder attributes');
+  assert.doesNotMatch(markup, /placeholder/i, 'must not retain placeholder text, aria-label, or comments');
+  assert.match(markup, /<ul class="hero-glow-stats" aria-label="Highlights">/);
+
+  const pairs = [...markup.matchAll(/<li class="hero-stat">\s*<span class="hero-stat-val">([^<]+)<\/span>\s*<span class="hero-stat-label">([^<]+)<\/span>\s*<\/li>/g)]
+    .map((m) => [m[1], m[2]]);
+  assert.deepEqual(pairs, [
+    ['10+', 'Years coaching'],
+    ['25+', 'Code repositories'],
+    ['5+', 'Business start-ups'],
+  ]);
 });
 
 test('HeroGlow uses small blurred silhouette assets with fixed aspect ratio and no high fetchpriority', () => {
@@ -141,7 +146,7 @@ test('HeroGlow dark palette meets WCAG AA contrast and has no React or pin trave
     ['badge tag (#050a15 on #39ff88)', '#050a15', '#39ff88', 4.5],
     ['primary CTA (#050a15 on #F5F5F7)', '#050a15', '#F5F5F7', 4.5],
     ['secondary link (#5AA2FF)', '#5AA2FF', bg, 4.5],
-    ['placeholder stat (#9BA5B8)', '#9BA5B8', bg, 4.5],
+    ['hero stat (#9BA5B8)', '#9BA5B8', bg, 4.5],
   ];
   for (const [label, fg, ground, min] of pairs) {
     const ratio = contrast(fg, ground);
@@ -161,7 +166,7 @@ function compositeOver(fgRgb, alpha, bgRgb) {
   return fgRgb.map((v, i) => v * alpha + bgRgb[i] * (1 - alpha));
 }
 
-test('HeroGlow placeholder stat labels meet WCAG AA against the lightest hero background stop without container opacity', () => {
+test('HeroGlow stat labels meet WCAG AA against the lightest hero background stop without container opacity', () => {
   const css = read('src/styles/site.css');
 
   // Remove container opacity that previously dragged stat labels below AA
@@ -169,7 +174,7 @@ test('HeroGlow placeholder stat labels meet WCAG AA against the lightest hero ba
   assert.ok(statsRule, '.hero-glow-stats rule must exist');
   assert.doesNotMatch(statsRule[1], /\bopacity\s*:/, '.hero-glow-stats must not dim its text via container opacity');
 
-  // Placeholder treatment keeps dashed dividers
+  // Stat list keeps dashed dividers
   assert.match(css, /\.hero-stat\s*\{[^}]*border-bottom:[^;]*dashed/);
 
   // Compute the lightest composited background stop from .hero.hero-glow over --glow-bg
@@ -206,6 +211,24 @@ test('HeroGlow canvas re-arms DPR listener and batches glyph fillText with a pre
   const drawBody = script.slice(script.indexOf('function draw('), script.indexOf('function stop('));
   assert.match(drawBody, /ctx!\.fillStyle\s*=\s*PALETTE\[/);
   assert.doesNotMatch(drawBody, /ctx!\.fillStyle\s*=\s*`rgba\(/, 'draw() must not allocate per-glyph rgba() fillStyle strings');
+});
+
+test('HeroGlow glyph ellipse targets the silhouette head with denser desktop cells and lighter mobile cells', () => {
+  const hero = read('src/components/site/HeroGlow.astro');
+  const script = hero.match(/<script>([\s\S]*?)<\/script>/)[1];
+  const fcx = Number(script.match(/\bFCX\s*=\s*([\d.]+)/)?.[1]);
+  const fcy = Number(script.match(/\bFCY\s*=\s*([\d.]+)/)?.[1]);
+  const frx = Number(script.match(/\bFRX\s*=\s*([\d.]+)/)?.[1]);
+  const fry = Number(script.match(/\bFRY\s*=\s*([\d.]+)/)?.[1]);
+  assert.ok(fcx >= 0.58 && fcx <= 0.72, `FCX (${fcx}) must sit over the head`);
+  assert.ok(fcy >= 0.08 && fcy <= 0.18, `FCY (${fcy}) must sit over the head`);
+  assert.ok(frx >= 0.1 && frx <= 0.18, `FRX (${frx}) must cover the head without sprawling`);
+  assert.ok(fry >= 0.08 && fry <= 0.15, `FRY (${fry}) must stay above the crossed arms`);
+
+  const cellMatch = script.match(/cell\s*=\s*mobile\s*\?\s*([\d.]+)\s*:\s*([\d.]+)/);
+  assert.ok(cellMatch, 'cell size must split mobile vs desktop');
+  assert.ok(Number(cellMatch[2]) <= 9, `desktop cell (${cellMatch[2]}px) should be dense (<= 9px)`);
+  assert.ok(Number(cellMatch[1]) > Number(cellMatch[2]), 'mobile cell must stay lighter than desktop');
 });
 
 test('HeroGlow feathers the silhouette stage to transparent inside its edges', () => {

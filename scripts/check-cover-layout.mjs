@@ -17,7 +17,7 @@
 //   5. the hero is a normal one-screen section (no scroll-pin travel with or without motion),
 //   6. the silhouette image and glyph canvas exist, stay aligned 1:1, and the copy stays
 //      clear of the silhouette face / glyph cloud area at 1280 and 390,
-//   7. the placeholder stats stay inside the viewport with no overflow,
+//   7. the hero stats stay inside the viewport with no overflow,
 //   8. reduced motion sets no html.motion class; motion allowed sets html.motion.
 //
 // Usage: node scripts/check-cover-layout.mjs [distDir]
@@ -92,12 +92,12 @@ function measureHero() {
   const h1Rects = textRects(h1);
   const race = document.querySelector('.flash');
   const stageBox = box(stageEl);
-  // Face ellipse bounding box in viewport coordinates (matches HeroGlow crop geometry: cx=0.5, cy=0.35, rx=0.215, ry=0.225).
+  // Face ellipse bounding box in viewport coordinates (matches HeroGlow head geometry: cx=0.66, cy=0.128, rx=0.132, ry=0.102).
   const faceBox = stageBox ? {
-    left: stageBox.left + stageBox.width * (0.50 - 0.215),
-    right: stageBox.left + stageBox.width * (0.50 + 0.215),
-    top: stageBox.top + stageBox.height * (0.35 - 0.225),
-    bottom: stageBox.top + stageBox.height * (0.35 + 0.225),
+    left: stageBox.left + stageBox.width * (0.66 - 0.132),
+    right: stageBox.left + stageBox.width * (0.66 + 0.132),
+    top: stageBox.top + stageBox.height * (0.128 - 0.102),
+    bottom: stageBox.top + stageBox.height * (0.128 + 0.102),
   } : null;
 
   return {
@@ -196,7 +196,7 @@ function heroProblems(m, reducedMotion) {
   }
 
   if (m.stats && (m.stats.left < -0.5 || m.stats.right > iw + 0.5)) {
-    problems.push('placeholder stats leave the viewport sideways');
+    problems.push('hero stats leave the viewport sideways');
   }
 
   // No scroll-pin travel: desktop viewports stay one screen tall (<= 1.25x ih on stacked phones).

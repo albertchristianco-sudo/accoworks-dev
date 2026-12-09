@@ -37,19 +37,18 @@
       <canvas class="hero-glow-canvas" data-glyph-field width="640" height="768"></canvas>
     </div>
 
-    <!-- Placeholder metrics: replace all three values and labels with real figures before launch. -->
-    <ul class="hero-glow-stats" aria-label="Placeholder metrics" data-placeholder="true">
-      <li class="hero-stat" data-placeholder="true">
-        <span class="hero-stat-val">00</span>
-        <span class="hero-stat-label">placeholder</span>
+    <ul class="hero-glow-stats" aria-label="Highlights">
+      <li class="hero-stat">
+        <span class="hero-stat-val">10+</span>
+        <span class="hero-stat-label">Years coaching</span>
       </li>
-      <li class="hero-stat" data-placeholder="true">
-        <span class="hero-stat-val">00</span>
-        <span class="hero-stat-label">placeholder</span>
+      <li class="hero-stat">
+        <span class="hero-stat-val">25+</span>
+        <span class="hero-stat-label">Code repositories</span>
       </li>
-      <li class="hero-stat" data-placeholder="true">
-        <span class="hero-stat-val">00</span>
-        <span class="hero-stat-label">placeholder</span>
+      <li class="hero-stat">
+        <span class="hero-stat-val">5+</span>
+        <span class="hero-stat-label">Business start-ups</span>
       </li>
     </ul>
   </div>
@@ -62,7 +61,7 @@
   if (!canvas || !ctx) return;
 
   const CHARS = '0123456789ABCDEFXYZ+=';
-  const FCX = 0.5, FCY = 0.35, FRX = 0.215, FRY = 0.225;
+  const FCX = 0.66, FCY = 0.128, FRX = 0.132, FRY = 0.102;
   const G0 = [57, 255, 136], Y1 = [255, 210, 63], O2 = [255, 122, 26];
   const CS = 24, AS = 8, AMIN = 0.08, ASPAN = 1 - AMIN;
   const PALETTE: string[] = new Array(CS * AS);
@@ -84,7 +83,7 @@
   const coarseMQ = matchMedia('(pointer: coarse)');
   const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
 
-  let w = 0, h = 0, dpr = 1, cell = 11, fontPx = 10.5, stepMs = 1000 / 24;
+  let w = 0, h = 0, dpr = 1, cell = 8, fontPx = 8, stepMs = 1000 / 24;
   let cells: Cell[] = [], raf = 0, last = 0, nextAt = 0, inView = true, reduced = reducedMQ.matches, sim = 2.4;
   let nextI = new Int32Array(0), gIdx = new Uint8Array(0), dx = new Float32Array(0), dy = new Float32Array(0);
   let dprMQ: MediaQueryList | null = null;
@@ -94,8 +93,8 @@
     if (r.width < 10 || r.height < 10) return;
     const mobile = innerWidth < 768 || coarseMQ.matches;
     dpr = Math.min(devicePixelRatio || 1, mobile ? 1.5 : 2);
-    cell = mobile ? 12.5 : 11;
-    fontPx = mobile ? 11.5 : 10.5;
+    cell = mobile ? 9.5 : 8;
+    fontPx = mobile ? 8.8 : 8;
     stepMs = mobile ? 1000 / 16 : 1000 / 24;
     w = r.width;
     h = r.height;
@@ -132,8 +131,8 @@
     ctx!.clearRect(0, 0, w, h);
 
     const gp = 0.84 + 0.16 * Math.sin(t * 0.85);
-    const gx = w * (FCX + 0.015 * Math.sin(t * 0.6)), gy = h * (FCY + 0.012 * Math.cos(t * 0.5));
-    const gr = Math.max(w * FRX, h * FRY) * 1.15;
+    const gx = w * (FCX + 0.01 * Math.sin(t * 0.6)), gy = h * (FCY + 0.008 * Math.cos(t * 0.5));
+    const gr = Math.max(w * FRX, h * FRY) * 1.25;
     const grad = ctx!.createRadialGradient(gx, gy, gr * 0.08, gx, gy, gr);
     grad.addColorStop(0, `rgba(57,255,136,${(0.28 * gp).toFixed(3)})`);
     grad.addColorStop(0.48, `rgba(255,210,63,${(0.14 * gp).toFixed(3)})`);
