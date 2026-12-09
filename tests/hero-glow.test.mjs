@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import test from 'node:test';
+import vm from 'node:vm';
+import ts from 'typescript';
 
 const root = new URL('../', import.meta.url);
 const read = (path) => readFileSync(new URL(path, root), 'utf8');
@@ -398,4 +400,254 @@ test('browser check scripts enforce first-screen CTA visibility and non-pinned h
   assert.match(cover, /rectsOverlap\(m\.backCanvas,\s*m\.stats\)/, 'check:cover must reject back canvas overlapping stats');
   assert.doesNotMatch(pages, /02-hero-mid[\s\S]*?1\.7/);
   assert.doesNotMatch(pages, /03-hero-done[\s\S]*?1\.7/);
+});
+
+function runHeroGlowSim({ innerWidth, bW, bH, sW, sH, dpr = 2, coarse = false, reducedMotion = false, frames = 12 }) {
+  const hero = read('src/components/site/HeroGlow.astro');
+  const tsCode = hero.match(/<script>([\s\S]*?)<\/script>/)[1];
+  const jsCode = ts.transpileModule(tsCode, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+
+  const makeCtx = (record) => ({
+    fillStyle: '',
+    font: '',
+    textAlign: '',
+    textBaseline: '',
+    setTransform() {},
+    clearRect() {
+      if (record) record.push([]);
+    },
+    fillText(ch, x, y) {
+      if (record && record.length) {
+        const m = String(this.fillStyle).match(/rgba\(([^,]+),([^,]+),([^,]+),([\d.]+)\)/);
+        record[record.length - 1].push({
+          ch,
+          x,
+          y,
+          a: m ? Number(m[4]) : 1,
+          style: String(this.fillStyle),
+        });
+      }
+    },
+    createRadialGradient() {
+      return { addColorStop() {} };
+    },
+    beginPath() {},
+    arc() {},
+    fill() {},
+  });
+
+  const backFrames = [];
+  const frontFrames = [];
+  const backCanvas = {
+    width: 640,
+    height: 768,
+    getContext: () => makeCtx(backFrames),
+    getBoundingClientRect: () => ({ width: bW, height: bH, left: 0, top: 0, right: bW, bottom: bH }),
+  };
+  const frontCanvas = {
+    width: 640,
+    height: 768,
+    getContext: () => makeCtx(frontFrames),
+    getBoundingClientRect: () => ({ width: sW, height: sH, left: (bW - sW) / 2, top: 0, right: (bW + sW) / 2, bottom: sH }),
+  };
+  const stageEl = {};
+  const heroEl = {};
+
+  let rafId = 0;
+  const rafQueue = new Map();
+  let canceledIds = 0;
+  const listeners = new Map();
+  const docListeners = new Map();
+  let ioCallback = null;
+
+  const doc = {
+    readyState: 'complete',
+    hidden: false,
+    querySelector(sel) {
+      if (sel === '.hero-glow-stage') return stageEl;
+      if (sel === '.hero-glow') return heroEl;
+      if (sel === '[data-glyph-field]') return frontCanvas;
+      if (sel === '[data-glyph-back]') return backCanvas;
+      return null;
+    },
+    addEventListener(ev, fn) {
+      docListeners.set(ev, fn);
+    },
+  };
+
+  const sandbox = {
+    Math,
+    Int32Array,
+    Uint8Array,
+    Float32Array,
+    Array,
+    Number,
+    parseFloat,
+    innerWidth,
+    devicePixelRatio: dpr,
+    document: doc,
+    getComputedStyle: () => ({ getPropertyValue: () => '' }),
+    matchMedia(q) {
+      const matches =
+        q.includes('prefers-reduced-motion') ? reducedMotion :
+        q.includes('pointer: coarse') ? coarse :
+        false;
+      return { matches, addEventListener() {}, removeEventListener() {} };
+    },
+    requestAnimationFrame(cb) {
+      const id = ++rafId;
+      rafQueue.set(id, cb);
+      return id;
+    },
+    cancelAnimationFrame(id) {
+      if (rafQueue.delete(id)) canceledIds++;
+    },
+    requestIdleCallback(cb) {
+      cb();
+      return 1;
+    },
+    setTimeout(cb) {
+      cb();
+      return 1;
+    },
+    clearTimeout() {},
+    addEventListener(ev, fn) {
+      listeners.set(ev, fn);
+    },
+    IntersectionObserver: class {
+      constructor(cb) { ioCallback = cb; }
+      observe() {}
+    },
+    ResizeObserver: class {
+      observe() {}
+    },
+  };
+  sandbox.window = sandbox;
+
+  vm.runInNewContext(jsCode, sandbox);
+
+  const initialRafScheduled = rafQueue.size > 0;
+  let now = 0;
+  // Advance 60Hz ticks until we collect `frames` rendered back frames (or hit safety limit)
+  for (let tick = 0; tick < frames * 6 && backFrames.length < frames && rafQueue.size > 0; tick++) {
+    now += 1000 / 60;
+    const batch = [...rafQueue.entries()];
+    rafQueue.clear();
+    for (const [, cb] of batch) cb(now);
+  }
+
+  return {
+    backFrames,
+    frontFrames,
+    backCanvas,
+    frontCanvas,
+    initialRafScheduled,
+    get activeRafs() { return rafQueue.size; },
+    get canceledIds() { return canceledIds; },
+    setIntersecting(flag) {
+      ioCallback?.([{ isIntersecting: flag }]);
+    },
+    setHidden(flag) {
+      doc.hidden = flag;
+      docListeners.get('visibilitychange')?.();
+    },
+  };
+}
+
+test('HeroGlow mobile back layer delivers denser, brighter, side-weighted glyphs while preserving desktop and mobile caps', () => {
+  const hero = read('src/components/site/HeroGlow.astro');
+  const css = read('src/styles/site.css');
+  const script = hero.match(/<script>([\s\S]*?)<\/script>/)[1];
+
+  // Mobile CSS keeps back canvas strictly in grid row 3 below stats (top: 0)
+  const mobBlock = css.match(/@media\s*\(max-width:\s*999px\)\s*\{([\s\S]*?)\n\}/);
+  assert.ok(mobBlock, '@media (max-width: 999px) block must exist');
+  const mobBackRule = mobBlock[1].match(/\.hero-glow-back\s*\{([^}]*)\}/);
+  assert.ok(mobBackRule, 'mobile .hero-glow-back rule must exist');
+  assert.match(mobBackRule[1], /grid-row:\s*3\s*\/\s*4;/);
+  assert.match(mobBackRule[1], /top:\s*0;/);
+
+  // Mobile uses a brighter precomputed palette without per-glyph rgba() allocations in draw()
+  const drawBody = script.slice(script.indexOf('function draw('), script.indexOf('function stop('));
+  assert.doesNotMatch(drawBody, /bCtx!?\.fillStyle\s*=\s*`rgba\(/, 'mobile back layer must not allocate per-glyph rgba() strings');
+
+  const m390 = runHeroGlowSim({ innerWidth: 390, bW: 350, bH: 288, sW: 220, sH: 264, dpr: 3, coarse: true, frames: 18 });
+  const m360 = runHeroGlowSim({ innerWidth: 360, bW: 320, bH: 275, sW: 209, sH: 251, dpr: 3, coarse: true, frames: 18 });
+  const desk = runHeroGlowSim({ innerWidth: 1280, bW: 510, bH: 610, sW: 448, sH: 538, dpr: 2, coarse: false, frames: 12 });
+
+  // DPR caps preserved: 1.5 on mobile (even at 3x screen), 2 on desktop
+  assert.equal(m390.backCanvas.width, Math.round(350 * 1.5), 'mobile back canvas must cap DPR at 1.5');
+  assert.equal(m360.backCanvas.width, Math.round(320 * 1.5), '360px back canvas must cap DPR at 1.5');
+  assert.equal(desk.backCanvas.width, Math.round(510 * 2), 'desktop back canvas must keep DPR up to 2');
+
+  const analyze = (frames, bW, bH) => {
+    let onCanvas = 0;
+    let sideVisible = 0;
+    let centerBand = 0;
+    let alphaSum = 0;
+    for (const f of frames) {
+      for (const g of f) {
+        if (g.x >= 0 && g.x <= bW && g.y >= 0 && g.y <= bH) {
+          onCanvas++;
+          alphaSum += g.a;
+          const nx = g.x / bW;
+          // Approximate opaque torso span on mobile: nx in [0.42, 0.68] and y in [0.15*bH, 0.88*bH]
+          const inTorso = nx >= 0.42 && nx <= 0.68 && g.y >= bH * 0.15 && g.y <= bH * 0.88;
+          if (inTorso) centerBand++;
+          else sideVisible++;
+        }
+      }
+    }
+    const n = frames.length;
+    return {
+      avgOnCanvas: onCanvas / n,
+      avgSideVisible: sideVisible / n,
+      avgCenter: centerBand / n,
+      avgAlpha: onCanvas ? alphaSum / onCanvas : 0,
+    };
+  };
+
+  const s390 = analyze(m390.backFrames, 350, 288);
+  const s360 = analyze(m360.backFrames, 320, 275);
+  const sDesk = analyze(desk.backFrames, 510, 610);
+
+  // Target: ~80 to 110 visible back glyphs per frame on mobile (beside figure + on-canvas)
+  assert.ok(s390.avgSideVisible >= 80 && s390.avgSideVisible <= 115, `390px visible back glyphs beside figure (${s390.avgSideVisible.toFixed(1)}) must be in 80..115`);
+  assert.ok(s360.avgSideVisible >= 80 && s360.avgSideVisible <= 115, `360px visible back glyphs beside figure (${s360.avgSideVisible.toFixed(1)}) must be in 80..115`);
+  assert.ok(s390.avgOnCanvas >= 80 && s390.avgOnCanvas <= 125, `390px on-canvas back glyphs (${s390.avgOnCanvas.toFixed(1)}) must stay within mobile budget`);
+  assert.ok(s360.avgOnCanvas >= 80 && s360.avgOnCanvas <= 125, `360px on-canvas back glyphs (${s360.avgOnCanvas.toFixed(1)}) must stay within mobile budget`);
+
+  // Streams must favor falling beside the figure rather than behind the opaque torso
+  assert.ok(s390.avgSideVisible / s390.avgOnCanvas >= 0.85, `at least 85% of 390px drawn glyphs should fall outside torso (got ${((s390.avgSideVisible / s390.avgOnCanvas) * 100).toFixed(1)}%)`);
+  assert.ok(s360.avgSideVisible / s360.avgOnCanvas >= 0.85, `at least 85% of 360px drawn glyphs should fall outside torso (got ${((s360.avgSideVisible / s360.avgOnCanvas) * 100).toFixed(1)}%)`);
+
+  // Mobile glyphs must be noticeably brighter than desktop
+  assert.ok(s390.avgAlpha > sDesk.avgAlpha + 0.12, `390px avg alpha (${s390.avgAlpha.toFixed(3)}) must be noticeably brighter than desktop (${sDesk.avgAlpha.toFixed(3)})`);
+  assert.ok(s360.avgAlpha > sDesk.avgAlpha + 0.12, `360px avg alpha (${s360.avgAlpha.toFixed(3)}) must be noticeably brighter than desktop (${sDesk.avgAlpha.toFixed(3)})`);
+
+  // Desktop density must stay unchanged (do not make desktop denser)
+  assert.ok(sDesk.avgOnCanvas >= 590 && sDesk.avgOnCanvas <= 670, `desktop back glyph count (${sDesk.avgOnCanvas.toFixed(1)}) must stay unchanged (~620-650)`);
+
+  // Reduced-motion mobile renders one static frame (no rAF) with the same denser mobile count
+  const r390 = runHeroGlowSim({ innerWidth: 390, bW: 350, bH: 288, sW: 220, sH: 264, dpr: 2, coarse: true, reducedMotion: true, frames: 5 });
+  const r360 = runHeroGlowSim({ innerWidth: 360, bW: 320, bH: 275, sW: 209, sH: 251, dpr: 2, coarse: true, reducedMotion: true, frames: 5 });
+  assert.equal(r390.initialRafScheduled, false, 'reduced-motion 390px must not start rAF');
+  assert.equal(r360.initialRafScheduled, false, 'reduced-motion 360px must not start rAF');
+  assert.equal(r390.backFrames.length, 1, 'reduced-motion 390px must draw exactly one static frame');
+  assert.equal(r360.backFrames.length, 1, 'reduced-motion 360px must draw exactly one static frame');
+  const rs390 = analyze(r390.backFrames, 350, 288);
+  const rs360 = analyze(r360.backFrames, 320, 275);
+  assert.ok(rs390.avgSideVisible >= 80 && rs390.avgSideVisible <= 115, `reduced-motion 390px static frame (${rs390.avgSideVisible.toFixed(1)}) must match denser mobile target`);
+  assert.ok(rs360.avgSideVisible >= 80 && rs360.avgSideVisible <= 115, `reduced-motion 360px static frame (${rs360.avgSideVisible.toFixed(1)}) must match denser mobile target`);
+
+  // Offscreen and hidden-tab pause still stop the rAF loop on mobile
+  assert.ok(m390.activeRafs > 0, 'active mobile hero should have rAF running');
+  m390.setIntersecting(false);
+  assert.equal(m390.activeRafs, 0, 'offscreen hero must pause rAF');
+  m390.setIntersecting(true);
+  assert.ok(m390.activeRafs > 0, 'visible hero must resume rAF');
+  m390.setHidden(true);
+  assert.equal(m390.activeRafs, 0, 'hidden tab must pause rAF');
 });

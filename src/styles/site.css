@@ -757,11 +757,11 @@ html.nav-dark .nav-sheet { background: rgba(30, 30, 33, 0.86); }
     width: 100%;
     height: calc(100% + 20px);
     -webkit-mask-image:
-      linear-gradient(to right, transparent 0%, #000 14%, #000 86%, transparent 100%),
-      linear-gradient(to bottom, transparent 0%, #000 20%, #000 84%, transparent 100%);
+      linear-gradient(to right, transparent 0%, #000 6%, #000 94%, transparent 100%),
+      linear-gradient(to bottom, transparent 0%, #000 10%, #000 90%, transparent 100%);
     mask-image:
-      linear-gradient(to right, transparent 0%, #000 14%, #000 86%, transparent 100%),
-      linear-gradient(to bottom, transparent 0%, #000 20%, #000 84%, transparent 100%);
+      linear-gradient(to right, transparent 0%, #000 6%, #000 94%, transparent 100%),
+      linear-gradient(to bottom, transparent 0%, #000 10%, #000 90%, transparent 100%);
   }
   .hero-glow-stage {
     order: 3;
