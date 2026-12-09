@@ -217,3 +217,68 @@ test('HeroGlow feathers the silhouette stage to transparent inside its edges', (
   assert.ok(Number(maskMatch[1]) <= 50, `horizontal mask radius ${maskMatch[1]}% must be <= 50% to dissolve before edges`);
   assert.ok(Number(maskMatch[2]) <= 50, `vertical mask radius ${maskMatch[2]}% must be <= 50% to dissolve before edges`);
 });
+
+test('HeroGlow badge keeps 34px on fine pointers and expands to a 44px touch target on coarse pointers', () => {
+  const css = read('src/styles/site.css');
+  assert.match(css, /\.hero-badge\s*\{[^}]*min-height:\s*34px;/);
+  const coarseBlock = css.match(/@media\s*\(pointer:\s*coarse\)\s*\{((?:[^{}]|\{[^{}]*\})*)\}/);
+  assert.ok(coarseBlock, '@media (pointer: coarse) block must exist');
+  assert.match(coarseBlock[1], /\.hero-badge\s*\{\s*min-height:\s*44px;\s*\}/);
+});
+
+test('HeroGlow frame throttle uses an accumulated deadline so 60Hz stays near 24fps desktop and 16fps mobile', () => {
+  const hero = read('src/components/site/HeroGlow.astro');
+  const script = hero.match(/<script>([\s\S]*?)<\/script>/)[1];
+  assert.match(script, /\bnextAt\b/);
+  assert.match(script, /now\s*>=\s*nextAt\s*-\s*1/);
+  assert.match(script, /nextAt\s*\+\s*stepMs/);
+  assert.match(script, /function sync\(\)[\s\S]*?nextAt\s*=\s*0/);
+
+  // Verify the accumulated deadline math produces ~24fps (desktop) and ~16fps (mobile) on 60Hz ticks
+  const measureFps = (targetFps) => {
+    const stepMs = 1000 / targetFps;
+    let nextAt = 0;
+    let draws = 0;
+    for (let frame = 0; frame < 600; frame++) {
+      const now = frame * (1000 / 60);
+      if (!nextAt || now >= nextAt - 1) {
+        nextAt = nextAt && now - nextAt < stepMs ? nextAt + stepMs : now + stepMs;
+        draws++;
+      }
+    }
+    return draws / 10;
+  };
+  assert.ok(Math.abs(measureFps(24) - 24) <= 0.5, `60Hz desktop cadence should be ~24fps, got ${measureFps(24)}`);
+  assert.ok(Math.abs(measureFps(16) - 16) <= 0.5, `60Hz mobile cadence should be ~16fps, got ${measureFps(16)}`);
+});
+
+test('Instrument Serif Fallback lists italic local faces and excludes upright Georgia', () => {
+  const css = read('src/styles/site.css');
+  const face = css.match(/@font-face\s*\{[^}]*font-family:\s*"Instrument Serif Fallback"[^}]*\}/);
+  assert.ok(face, 'Instrument Serif Fallback @font-face must exist');
+  assert.match(face[0], /font-style:\s*italic;/);
+  assert.match(face[0], /local\("Georgia Italic"\)/);
+  assert.match(face[0], /local\("Georgia-Italic"\)/);
+  assert.doesNotMatch(face[0], /local\("Georgia"\)/, 'must not map upright Georgia to an italic font-face');
+});
+
+test('home passes dark themeColor and no-JS navDark through SiteLayout without changing other pages', () => {
+  const layout = read('src/layouts/SiteLayout.astro');
+  const home = read('src/pages/index.astro');
+  assert.match(layout, /themeColor\?:\s*string;/);
+  assert.match(layout, /navDark\?:\s*boolean;/);
+  assert.match(layout, /<html lang="en" class=\{navDark \? 'nav-dark' : undefined\}>/);
+  assert.equal((layout.match(/name="theme-color"/g) || []).length, 1, 'SiteLayout renders a single theme-color meta tag');
+  assert.match(home, /<SiteLayout[\s\S]*?themeColor="#050a15"/);
+  assert.match(home, /<SiteLayout[\s\S]*?\bnavDark\b/);
+});
+
+test('browser check scripts enforce first-screen CTA visibility and non-pinned hero scene offsets', () => {
+  const cover = read('scripts/check-cover-layout.mjs');
+  const pages = read('scripts/check-pages.mjs');
+  assert.match(cover, /hero-cta/);
+  assert.match(cover, /m\.cta\.bottom\s*>\s*ih/);
+  assert.match(cover, /m\.links\.bottom\s*>\s*ih/);
+  assert.doesNotMatch(pages, /02-hero-mid[\s\S]*?1\.7/);
+  assert.doesNotMatch(pages, /03-hero-done[\s\S]*?1\.7/);
+});

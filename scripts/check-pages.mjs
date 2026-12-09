@@ -223,8 +223,8 @@ async function main() {
       const { context, page, report } = await openPage(browser, base, viewport, '/', 'no-preference');
       const scenes = [
         ['01-first', '0'],
-        ['02-hero-mid', 'Math.round(innerHeight * 1.7 * 0.6)'],
-        ['03-hero-done', 'Math.round(innerHeight * 1.7 * 0.96)'],
+        ['02-hero-mid', 'Math.round(innerHeight * 0.25)'],
+        ['03-hero-done', 'Math.round(innerHeight * 0.5)'],
         ['04-statement', "Math.round(document.querySelector('.statement').offsetTop + innerHeight * 0.7)"],
         ['05-facts', "document.querySelector('.facts').offsetTop + Math.round(innerHeight * 0.1)"],
         ['06-projects', "Math.round(document.querySelector('.projects').offsetTop + Math.max(0, document.querySelector('.projects').offsetHeight - innerHeight) * 0.5)"],

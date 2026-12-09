@@ -28,7 +28,7 @@
   font-family: "Instrument Serif Fallback";
   font-style: italic;
   font-weight: 400;
-  src: local("Georgia Italic"), local("Georgia"), local("Times New Roman Italic");
+  src: local("Georgia Italic"), local("Georgia-Italic"), local("Times New Roman Italic"), local("TimesNewRomanPS-ItalicMT");
   size-adjust: 92%;
   ascent-override: 98%;
   descent-override: 24%;
@@ -1373,9 +1373,10 @@ html.motion .projects-grid .pcard { height: auto; min-height: 360px; }
 .links-label { font-weight: 600; letter-spacing: -0.02em; }
 .links-sub { overflow-wrap: anywhere; }
 
-/* Touch: every nav target is at least 44px tall */
+/* Touch: every nav target and hero badge is at least 44px tall */
 @media (pointer: coarse) {
   .nav-links a, .nav-menu summary, .nav-action { min-height: 44px; }
+  .hero-badge { min-height: 44px; }
 }
 
 /* ==========================================================================

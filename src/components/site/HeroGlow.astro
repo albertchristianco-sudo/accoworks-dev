@@ -85,7 +85,7 @@
   const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
 
   let w = 0, h = 0, dpr = 1, cell = 11, fontPx = 10.5, stepMs = 1000 / 24;
-  let cells: Cell[] = [], raf = 0, last = 0, inView = true, reduced = reducedMQ.matches, sim = 2.4;
+  let cells: Cell[] = [], raf = 0, last = 0, nextAt = 0, inView = true, reduced = reducedMQ.matches, sim = 2.4;
   let nextI = new Int32Array(0), gIdx = new Uint8Array(0), dx = new Float32Array(0), dy = new Float32Array(0);
   let dprMQ: MediaQueryList | null = null;
 
@@ -203,9 +203,10 @@
   function tick(now: number) {
     raf = 0;
     if (reduced || !inView || document.hidden) return;
-    if (now - last >= stepMs) {
+    if (!nextAt || now >= nextAt - 1) {
       sim += last ? Math.min(0.1, (now - last) / 1000) : 0;
       last = now;
+      nextAt = nextAt && now - nextAt < stepMs ? nextAt + stepMs : now + stepMs;
       draw(sim);
     }
     raf = requestAnimationFrame(tick);
@@ -213,7 +214,7 @@
 
   function sync() {
     if (reduced || !inView || document.hidden) { stop(); return; }
-    if (!raf) { last = 0; raf = requestAnimationFrame(tick); }
+    if (!raf) { last = 0; nextAt = 0; raf = requestAnimationFrame(tick); }
   }
 
   function boot() {

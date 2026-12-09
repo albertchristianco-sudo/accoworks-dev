@@ -13,6 +13,8 @@ interface Props {
   image?: string;
   ogType?: string;
   noindex?: boolean;
+  themeColor?: string;
+  navDark?: boolean;
   // The hero photo on home is the LCP element, so home preloads nothing else large.
   preloadImage?: { srcset: string; sizes: string; type: string };
 }
@@ -23,19 +25,21 @@ const {
   image = '/og.png',
   ogType = 'website',
   noindex = false,
+  themeColor: themeColorProp,
+  navDark = false,
   preloadImage,
 } = Astro.props;
 
 const site = Astro.site ?? new URL('https://accoworks.dev');
 const canonical = new URL(Astro.url.pathname, site).href;
 const ogImage = new URL(image, site).href;
-// Browser chrome takes the paper token, read from the stylesheet so it cannot drift.
-const themeColor = siteCss.match(/--paper:\s*(#[0-9A-Fa-f]{6});/)?.[1];
+// Browser chrome takes the paper token by default, read from the stylesheet so it cannot drift.
+const themeColor = siteCss.match(/--paper:\s*(#[0-9A-Fa-f]{6});/)?.[1]?.replace(/.+/, (paper) => themeColorProp || paper);
 if (!themeColor) throw new Error('site.css must define --paper as a hex color');
 ---
 
 <!doctype html>
-<html lang="en">
+<html lang="en" class={navDark ? 'nav-dark' : undefined}>
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />

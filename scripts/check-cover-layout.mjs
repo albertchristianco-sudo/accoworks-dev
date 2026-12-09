@@ -12,7 +12,8 @@
 //      and flips dark (html.nav-dark) over the dark hero,
 //   3. the headline wraps to 3 lines or fewer and stays inside the viewport,
 //   4. the badge, headline, name line, subhead and CTA links are fully opaque, in order,
-//      and clear of the nav bar,
+//      clear of the nav bar, and the hero CTA links (including the primary pill) end at or
+//      above innerHeight on the first screen,
 //   5. the hero is a normal one-screen section (no scroll-pin travel with or without motion),
 //   6. the silhouette image and glyph canvas exist, stay aligned 1:1, and the copy stays
 //      clear of the silhouette face / glyph cloud area at 1280 and 390,
@@ -76,6 +77,7 @@ function measureHero() {
   const name = hero?.querySelector('.hero-name');
   const sub = hero?.querySelector('.hero-sub');
   const linksEl = hero?.querySelector('.hero-links');
+  const ctaEl = hero?.querySelector('.hero-cta');
   const copyEl = hero?.querySelector('.hero-glow-copy');
   const stageEl = hero?.querySelector('.hero-glow-stage');
   const imgEl = hero?.querySelector('.hero-glow-silhouette img');
@@ -115,6 +117,7 @@ function measureHero() {
     name: union(textRects(name)),
     sub: box(sub),
     links: box(linksEl),
+    cta: box(ctaEl),
     copy: box(copyEl),
     stage: stageBox,
     img: box(imgEl),
@@ -164,10 +167,16 @@ function heroProblems(m, reducedMotion) {
     if (value < 0.99) problems.push(`${part} is not fully shown (opacity ${value})`);
   }
 
-  if (m.badge && m.h1 && m.name && m.sub && m.links) {
+  if (m.badge && m.h1 && m.name && m.sub && m.links && m.cta) {
     if (!(m.badge.top >= m.bar.bottom - 1)) problems.push('hero badge sits under the nav bar');
     if (!(m.badge.bottom <= m.h1.top + 2 && m.h1.bottom <= m.name.top + 2 && m.name.bottom <= m.sub.top + 2 && m.sub.bottom <= m.links.top + 2)) {
       problems.push('hero copy elements are out of vertical order');
+    }
+    if (m.cta.bottom > ih) {
+      problems.push(`hero primary CTA ends below the first screen (${m.cta.bottom.toFixed(0)}px > ${ih}px)`);
+    }
+    if (m.links.bottom > ih) {
+      problems.push(`hero CTA links end below the first screen (${m.links.bottom.toFixed(0)}px > ${ih}px)`);
     }
   } else {
     problems.push('hero copy parts are missing');
