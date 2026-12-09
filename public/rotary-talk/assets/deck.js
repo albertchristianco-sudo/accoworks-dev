@@ -58,7 +58,7 @@
     });
   }
 
-  /* ---------- Video (slide 15) ---------- */
+  /* ---------- Video (slide 16) ---------- */
 
   var videoBox = deck.querySelector('.video-box');
   var video = videoBox ? videoBox.querySelector('video') : null;
