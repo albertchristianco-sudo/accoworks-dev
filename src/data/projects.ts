@@ -8,14 +8,6 @@ export type Project = {
   link?: { href: string; label: string };
 };
 
-export const leadProject: Project = {
-  name: 'Will I have a power interruption?',
-  summary:
-    'A free tracker for scheduled Visayan Electric outages in Cebu City, Mandaue, Talisay and nearby towns: when it starts, how long it lasts, and when power returns.',
-  status: 'Live, public',
-  link: { href: '/power/', label: 'Check your barangay' },
-};
-
 export const projects: Project[] = [
   {
     name: 'Character Forge',

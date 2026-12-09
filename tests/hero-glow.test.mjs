@@ -39,10 +39,8 @@ test('HeroGlow sets dark section ground and nav theme with no scroll pin', () =>
 
 test('HeroGlow copy matches the brief and obeys plain-wording rules', () => {
   const hero = read('src/components/site/HeroGlow.astro');
-  // Badge linking to /power/
-  assert.match(hero, /<a class="hero-badge" href="\/power\/">/);
-  assert.match(hero, />New</);
-  assert.match(hero, /Power outage check for Cebu/);
+  // /power/ badge is retired
+  assert.doesNotMatch(hero, /hero-badge|\/power/);
 
   // Headline: exact sentence with only "builder" in italic serif
   assert.match(hero, /<h1>Coach, <em class="hero-serif">builder<\/em> and business owner in Cebu\.<\/h1>/);
@@ -155,7 +153,6 @@ test('HeroGlow dark palette meets WCAG AA contrast and has no React or pin trave
     ['headline (#F5F5F7)', '#F5F5F7', bg, 4.5],
     ['name (#DCE4F2)', '#DCE4F2', bg, 4.5],
     ['subhead (#A8B4C7)', '#A8B4C7', bg, 4.5],
-    ['badge tag (#050a15 on #39ff88)', '#050a15', '#39ff88', 4.5],
     ['primary CTA (#050a15 on #F5F5F7)', '#050a15', '#F5F5F7', 4.5],
     ['secondary link (#5AA2FF)', '#5AA2FF', bg, 4.5],
     ['hero stat (#9BA5B8)', '#9BA5B8', bg, 4.5],
@@ -251,14 +248,6 @@ test('HeroGlow feathers the silhouette stage to transparent inside its edges', (
   assert.ok(maskMatch, '.hero-glow-stage must apply a radial-gradient mask-image');
   assert.ok(Number(maskMatch[1]) <= 50, `horizontal mask radius ${maskMatch[1]}% must be <= 50% to dissolve before edges`);
   assert.ok(Number(maskMatch[2]) <= 50, `vertical mask radius ${maskMatch[2]}% must be <= 50% to dissolve before edges`);
-});
-
-test('HeroGlow badge keeps 34px on fine pointers and expands to a 44px touch target on coarse pointers', () => {
-  const css = read('src/styles/site.css');
-  assert.match(css, /\.hero-badge\s*\{[^}]*min-height:\s*34px;/);
-  const coarseBlock = css.match(/@media\s*\(pointer:\s*coarse\)\s*\{((?:[^{}]|\{[^{}]*\})*)\}/);
-  assert.ok(coarseBlock, '@media (pointer: coarse) block must exist');
-  assert.match(coarseBlock[1], /\.hero-badge\s*\{\s*min-height:\s*44px;\s*\}/);
 });
 
 test('HeroGlow frame throttle uses an accumulated deadline so 60Hz stays near 24fps desktop and 16fps mobile', () => {

@@ -9,8 +9,10 @@ import NotesBento from '../components/site/NotesBento.astro';
 import Profile from '../components/site/Profile.astro';
 import Colophon from '../components/site/Colophon.astro';
 import { getNotes } from '../lib/notes';
+import { nextRace } from '../lib/races';
 
 const notes = await getNotes();
+const hasRace = Boolean(nextRace());
 const lede =
   'I run two CrossFit gyms in Cebu, serve as Country Manager for CrossFit Philippines, and operate a building materials business. I build tools around the problems those jobs reveal. Training keeps me honest. Family keeps the work in perspective.';
 ---
@@ -23,15 +25,13 @@ const lede =
 >
   <HeroGlow />
 
-  <div class="strip s-light">
-    <div class="wrap">
-      <a class="strip-card reveal" href="/power/">
-        <span class="strip-q">Will I have a power interruption?</span>
-        <span class="strip-go">Check your barangay</span>
-      </a>
-      <NextRace />
+  {hasRace && (
+    <div class="strip s-light">
+      <div class="wrap">
+        <NextRace />
+      </div>
     </div>
-  </div>
+  )}
 
   <Statement text={lede} />
   <Facts noteCount={notes.length} />

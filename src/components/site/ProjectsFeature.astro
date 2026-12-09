@@ -2,7 +2,7 @@
 // "Things I build". On home (layout "row") the cards sit in one row that moves sideways
 // while the section is pinned; at rest and on phones it is a native sideways scroller.
 // On /projects/ (layout "grid") the same cards sit in a plain grid under an h1.
-import { atHome, leadProject, projects, type Project } from '../../data/projects';
+import { atHome, projects, type Project } from '../../data/projects';
 
 interface Props {
   level?: 1 | 2;
@@ -18,10 +18,7 @@ const row = layout === 'row';
 const media: Record<string, { base: string; alt: string }> = {
   'Flame & Finish systems': { base: '/field-build', alt: 'The Flame & Finish storefront home page' },
 };
-const cards: { project: Project; lead: boolean }[] = [
-  { project: leadProject, lead: true },
-  ...projects.map((project) => ({ project, lead: false })),
-];
+const cards: Project[] = projects;
 const external = (href: string) => /^https?:/.test(href);
 ---
 
@@ -39,8 +36,8 @@ const external = (href: string) => /^https?:/.test(href);
     </div>
     <div class:list={[row ? 'projects-viewport' : 'wrap']}>
       <ul class:list={[row ? 'projects-track' : 'projects-grid']}>
-        {cards.map(({ project, lead }) => (
-          <li class:list={['pcard', { 'pcard-power': lead }]}>
+        {cards.map((project) => (
+          <li class="pcard">
             {media[project.name] && (
               <div class="pcard-media">
                 <picture>
@@ -55,7 +52,7 @@ const external = (href: string) => /^https?:/.test(href);
             <div class="pcard-foot">
               <p class="meta">{project.status}</p>
               {project.link && (
-                <a class:list={['btn', { 'btn-white': lead }]} href={project.link.href} rel={external(project.link.href) ? 'noopener' : undefined}>{project.link.label}</a>
+                <a class="btn" href={project.link.href} rel={external(project.link.href) ? 'noopener' : undefined}>{project.link.label}</a>
               )}
             </div>
           </li>

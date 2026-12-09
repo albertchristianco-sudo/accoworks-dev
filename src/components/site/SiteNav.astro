@@ -15,7 +15,6 @@ const current = (href: string) => {
   if (path.startsWith(href)) return 'true';
   return undefined;
 };
-const onPower = path === '/power/' || path === '/power';
 ---
 
 <header class="nav">
@@ -26,7 +25,6 @@ const onPower = path === '/power/' || path === '/power';
         <a href={item.href} aria-current={current(item.href)}>{item.label}</a>
       ))}
     </nav>
-    <a class:list={['btn', 'nav-action', { 'btn-accent': !onPower }]} href="/power/" aria-current={onPower ? 'page' : undefined}>Power</a>
     <details class="nav-menu">
       <summary>Menu</summary>
       <nav class="nav-sheet" aria-label="Menu">

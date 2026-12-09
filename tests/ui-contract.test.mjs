@@ -12,8 +12,7 @@ const root = new URL('../', import.meta.url);
 const read = (path) => readFileSync(new URL(path, root), 'utf8');
 const exists = (path) => existsSync(new URL(path, root));
 
-// One design system for every page: SiteLayout + site.css. The Power pages keep
-// their page styles in their own files, on the same tokens.
+// One design system for every page: SiteLayout + site.css.
 const css = read('src/styles/site.css');
 const layout = read('src/layouts/SiteLayout.astro');
 const motionScript = read('src/scripts/site-motion.js');
@@ -33,8 +32,6 @@ const post = read('src/pages/field-notes/[slug].astro');
 const noteList = read('src/components/site/NoteList.astro');
 const coaching = read('src/pages/coaching.astro');
 const links = read('src/pages/links.astro');
-const power = read('src/pages/power.astro');
-const powerUpdate = read('src/pages/power/update.astro');
 const forge = read('public/ravenloft-forge/index.html');
 
 const pkg = JSON.parse(read('package.json'));
@@ -101,11 +98,11 @@ test('self-hosts Inter and loads no font from Google or a CDN', () => {
   assert.ok(exists('public/fonts/inter-latin-opsz-normal.woff2'));
   assert.ok(exists('public/fonts/inter-OFL.txt'), 'the Inter licence ships with the font');
   assert.match(layout, /rel="preload" href="\/fonts\/inter-latin-opsz-normal\.woff2" as="font" type="font\/woff2" crossorigin/);
-  for (const source of [css, layout, power, powerUpdate, forge]) {
+  for (const source of [css, layout, forge]) {
     assert.doesNotMatch(source, /fonts\.googleapis|fonts\.gstatic|Space Mono/);
   }
   // The retired faces are gone from the pages and from the dependencies.
-  for (const source of [css, layout, power, powerUpdate]) {
+  for (const source of [css, layout]) {
     assert.doesNotMatch(source, /Gloock|Schibsted|Barlow|IBM Plex|JetBrains Mono|@fontsource/);
   }
   assert.deepEqual(Object.keys(pkg.dependencies).filter((name) => name.startsWith('@fontsource')), []);
@@ -325,11 +322,7 @@ test('uses accessible solid text colors without gradient clipping', () => {
   assert.match(dark, /--accent:\s*var\(--blue-on-black\)/);
   assert.match(css, /:focus-visible \{\s*outline: 3px solid var\(--accent, var\(--blue\)\);/);
   assert.match(css, /\.filter input:focus-visible \+ label \{ outline: 3px solid var\(--accent\);/);
-  // The blue Power card puts white text on --blue and a white ring on it.
-  assert.match(css, /\.pcard-power \{ background: var\(--blue\); color: var\(--white\); --accent: var\(--white\); \}/);
-  for (const source of [css, power, powerUpdate]) {
-    assert.doesNotMatch(source, /background-clip:\s*text|-webkit-text-fill-color:\s*transparent/);
-  }
+  assert.doesNotMatch(css, /background-clip:\s*text|-webkit-text-fill-color:\s*transparent/);
 });
 
 test('provides a skip link and a stable main-content target', () => {
@@ -348,21 +341,18 @@ test('keeps head essentials and drops the concept preview robots tag', () => {
   for (const tag of [/<link rel="canonical"/, /property="og:image"/, /name="twitter:card"/, /rel="icon"/, /rel="apple-touch-icon"/, /name="theme-color"/, /<meta name="description"/]) {
     assert.match(layout, tag);
   }
-  // robots noindex only when a page opts in: the unlisted coaching page and the private Power form.
+  // robots noindex only when a page opts in (the unlisted coaching page).
   assert.match(layout, /\{noindex && <meta name="robots"/);
   assert.match(layout, /noindex = false/);
-  for (const source of [home, notes, post, projectsPage, links, power, read('src/pages/about.astro'), read('src/pages/contact.astro')]) {
+  for (const source of [home, notes, post, projectsPage, links, read('src/pages/about.astro'), read('src/pages/contact.astro')]) {
     assert.doesNotMatch(source, /noindex|name="robots"/);
   }
   assert.match(coaching, /<SiteLayout\s+noindex\b/);
-  assert.match(powerUpdate, /<SiteLayout[^>]*\bnoindex\b/);
-  // The Power tool keeps its own share image.
-  assert.match(power, /<SiteLayout[^>]*image="\/og-power\.png"/);
 });
 
 test('puts every page on the one layout and the one stylesheet', () => {
   const pages = srcFiles(/src\/pages\/.*\.astro$/);
-  assert.ok(pages.length >= 10);
+  assert.ok(pages.length >= 8);
   for (const file of pages) {
     const source = readFileSync(file, 'utf8');
     assert.match(source, /import SiteLayout from '[./]+\/layouts\/SiteLayout\.astro'/, file);
@@ -425,8 +415,6 @@ test('keeps content visible without JavaScript and honours reduced motion', () =
   }
   // Nothing hijacks the wheel or touch scrolling.
   assert.doesNotMatch(motionScript + css, /preventDefault|\bwheel\b|touchmove|overflow:\s*hidden;\s*\}\s*body/i);
-  // The Power pages have no scroll-driven motion of their own.
-  for (const source of [power, powerUpdate]) assert.doesNotMatch(source, /animation-timeline|view-timeline/);
 });
 
 test('pins and scrubs only where the concept does, with a native scroller at rest', () => {
@@ -503,7 +491,7 @@ test('marks the nav item as the current page only on an exact match', () => {
   for (const label of ['Writing', 'Projects', 'About', 'Contact']) assert.match(nav, new RegExp(`label: '${label}'`));
   assert.match(nav, /<nav class="nav-links" aria-label="Main">/);
   assert.match(nav, /<details class="nav-menu">\s*<summary>Menu<\/summary>\s*<nav class="nav-sheet" aria-label="Menu">/);
-  assert.match(nav, /href="\/power\/" aria-current=\{onPower \? 'page' : undefined\}>Power</);
+  assert.doesNotMatch(nav, /\/power/);
   assert.match(css, /@media \(max-width: 760px\) \{[\s\S]*?\.nav-links \{ display: none; \}\s*\.nav-menu \{ display: block; \}/);
   // No backdrop-filter: the plate turns nearly opaque instead.
   assert.match(css, /@supports not \(\(backdrop-filter: blur\(1px\)\) or \(-webkit-backdrop-filter: blur\(1px\)\)\)/);
@@ -536,8 +524,8 @@ test('builds home from real data: notes, projects, the lede and the race line', 
   assert.match(profile, /I've coached CrossFit for more than ten years, hold the Level 3 credential/);
   assert.match(profile, /two gyms in Cebu City/);
   assert.match(projectsData, /character builder for levels 1 to 6/);
-  // Projects come from the data file, lead first.
-  assert.match(projectsFeature, /import \{ atHome, leadProject, projects, type Project \} from '\.\.\/\.\.\/data\/projects';/);
+  // Projects come from the data file.
+  assert.match(projectsFeature, /import \{ atHome, projects, type Project \} from '\.\.\/\.\.\/data\/projects';/);
   assert.match(home, /I run two CrossFit gyms in Cebu, serve as Country Manager for CrossFit Philippines, and operate a building materials business\./);
   assert.match(home, /<Statement text=\{lede\} \/>/);
 
@@ -581,11 +569,9 @@ test('removes a stale race line in the browser once the Asia/Manila date is past
 test('does not describe Ac as an operator anywhere a visitor reads', () => {
   const files = [...srcFiles(/\.(astro|ts)$/), ...srcFiles(/src\/content\/.*\.mdx?$/)];
   for (const file of files) {
-    // Identifiers such as operatorState in the Power data wiring, and code comments, are not copy.
     const text = readFileSync(file, 'utf8')
       .replace(/^\s*\/\/.*$/gm, '')
-      .replace(/\/\*[\s\S]*?\*\//g, '')
-      .replace(/\b\w*[oO]perator(State|Summary)\w*|MAP_OPERATOR\w*/g, '');
+      .replace(/\/\*[\s\S]*?\*\//g, '');
     assert.doesNotMatch(text, /\boperators?\b/i, file);
   }
 });
@@ -672,19 +658,30 @@ test('keeps public service paths focused on coaching and uses semantic link-grou
   assert.equal(links.match(/<h1\b/g)?.length, 1);
 });
 
-test('keeps the Power pages wired to their data and behaviour', () => {
-  // The restyle must not cut the tool off from its sources or its script hooks.
-  assert.match(power, /import \{ FRANCHISE, fold \} from '\.\.\/scripts\/franchise\.mjs';/);
-  assert.match(power, /<datalist id="barangays">/);
-  for (const hook of ['data-form', 'data-search', 'data-check', 'data-locate', 'data-verdict', 'data-verdict-head', 'data-answer-announcement', 'data-evidence', 'data-fyi-panel', 'data-browse', 'data-toolbar', 'data-chips', 'data-fortnight', 'data-feed', 'data-empty', 'data-updated']) {
-    assert.match(power, new RegExp(`\\b${hook}\\b`), hook);
+test('retires /power/ cleanly and redirects its paths to home', () => {
+  for (const gone of [
+    'src/pages/power.astro',
+    'src/pages/power/update.astro',
+    'public/og-power.png',
+    'functions/api/outages.js',
+    'functions/api/fyi.js',
+    'functions/api/fyi-source.js',
+    'functions/api/fyi-map.js',
+    'functions/api/rotational.js',
+    'functions/api/rotational-health.js',
+    'functions/api/where.js',
+    'functions/api/osm-tiles/[[path]].js',
+  ]) {
+    assert.equal(exists(gone), false, `${gone} must be removed`);
   }
-  for (const endpoint of ['/api/outages', '/api/fyi']) assert.ok(power.includes(endpoint), endpoint);
-  assert.equal(power.match(/<h1\b/g)?.length, 1);
-  assert.match(power, /<h1 id="outage-title"[^>]*>Will I have a power interruption in my area\?<\/h1>/);
-  for (const hook of ['data-form', 'data-token', 'data-source', 'data-text', 'data-quick', 'data-submit', 'data-replace', 'data-clear', 'data-status', 'data-result', 'data-list', 'data-ingest']) {
-    assert.match(powerUpdate, new RegExp(`\\b${hook}\\b`), hook);
+  for (const file of srcFiles(/\.(astro|ts|js|mjs|css)$/)) {
+    assert.doesNotMatch(readFileSync(file, 'utf8'), /\/power\/?/, file);
   }
+  const redirects = read('public/_redirects');
+  assert.match(redirects, /^\/power \/ 301$/m);
+  assert.match(redirects, /^\/power\/ \/ 301$/m);
+  assert.match(redirects, /^\/power\/update \/ 301$/m);
+  assert.match(redirects, /^\/power\/update\/ \/ 301$/m);
 });
 
 test('restyles the Character Forge without touching its engine', () => {
@@ -746,9 +743,7 @@ test('puts the unlisted coaching page on the site layout and keeps its intake co
 });
 
 test('does not animate layout properties', () => {
-  for (const source of [css, power, powerUpdate]) {
-    assert.doesNotMatch(source, /transition:[^;]*(padding|margin|width|height|top|left)/);
-  }
+  assert.doesNotMatch(css, /transition:[^;]*(padding|margin|width|height|top|left)/);
 });
 
 test('defines coarse-pointer touch targets at 44px or larger', () => {
@@ -756,20 +751,16 @@ test('defines coarse-pointer touch targets at 44px or larger', () => {
   assert.match(css, /min-height:\s*44px/);
   // Buttons are 44px by default; the nav items grow to it on touch screens.
   assert.match(css, /\.btn \{[^}]*min-height: 44px;/);
-  assert.match(css, /@media \(pointer: coarse\) \{\s*\.nav-links a, \.nav-menu summary, \.nav-action \{ min-height: 44px; \}/);
+  assert.match(css, /@media \(pointer: coarse\) \{\s*\.nav-links a, \.nav-menu summary \{ min-height: 44px; \}/);
 });
 
 test('adds no em dashes, en dashes, arrows, or middle dots to site files', () => {
-  // The Power tool's script predates this rule (its runtime strings are covered by
-  // tests/power-view.test.mjs), so only its markup and styles are checked here.
-  const beforeScript = (source) => source.slice(0, source.indexOf('\n<script>'));
   const files = ['src/pages', 'src/components', 'src/layouts', 'src/styles', 'src/data', 'src/lib']
     .flatMap((dir) => walk(new URL(dir, root).pathname))
     .concat([new URL('src/scripts/site-motion.js', root).pathname, new URL('src/scripts/next-race.mjs', root).pathname]);
   assert.ok(files.length > 10);
   for (const file of files) {
-    const source = readFileSync(file, 'utf8');
-    const text = /src\/pages\/power(\.astro|\/update\.astro)$/.test(file) ? beforeScript(source) : source;
+    const text = readFileSync(file, 'utf8');
     // en dash, em dash, arrows block, right guillemet, middle dot
     assert.doesNotMatch(text, /[\u{2013}\u{2014}\u{2190}-\u{21FF}\u{BB}\u{B7}]/u, file);
   }
