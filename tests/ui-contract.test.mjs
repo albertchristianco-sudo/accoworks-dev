@@ -634,9 +634,9 @@ test('removes decorative terminal pills, gradient headings, and static card grid
   assert.doesNotMatch(home + notes + links, /command-line|gradient-title|gword/);
   assert.doesNotMatch(home, /card-grid/);
   assert.doesNotMatch(projectsPage + projectsFeature, /card-grid|card--link/);
-  // Approved gradients: the coaching select chevron and the dark code-glow hero backdrop/grid/glow.
+  // Approved gradients: the coaching select chevron and the dark code-glow hero backdrop/grid/glow/masks.
   const gradients = styleRules(css).filter((rule) => /gradient\(/.test(rule.body)).map((rule) => rule.selector);
-  assert.deepEqual([...new Set(gradients)].sort(), ['.coach__form select', '.hero-glow-stage', '.hero-glow-stage::after', '.hero-glow::before', '.hero.hero-glow']);
+  assert.deepEqual([...new Set(gradients)].sort(), ['.coach__form select', '.hero-glow-back', '.hero-glow-stage', '.hero-glow-stage::after', '.hero-glow::before', '.hero.hero-glow']);
   assert.doesNotMatch(css, /box-shadow|text-shadow|drop-shadow/);
 });
 

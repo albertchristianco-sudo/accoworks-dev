@@ -210,9 +210,18 @@ function heroProblems(m, reducedMotion) {
       if (Math.abs(m.img[edge] - m.canvas[edge]) > 2) {
         problems.push(`canvas does not align with silhouette (${edge}: img ${m.img[edge].toFixed(1)}, canvas ${m.canvas[edge].toFixed(1)})`);
       }
-      if (Math.abs(m.img[edge] - m.backCanvas[edge]) > 2) {
-        problems.push(`behind canvas does not align with silhouette (${edge}: img ${m.img[edge].toFixed(1)}, back ${m.backCanvas[edge].toFixed(1)})`);
-      }
+    }
+    if (m.backCanvas.left > m.stage.left + 1 || m.backCanvas.right < m.stage.right - 1 || m.backCanvas.width <= m.stage.width + 4) {
+      problems.push(`behind canvas must extend wider than stage (stage ${m.stage.left.toFixed(0)}..${m.stage.right.toFixed(0)}, back ${m.backCanvas.left.toFixed(0)}..${m.backCanvas.right.toFixed(0)})`);
+    }
+    if (rectsOverlap(m.backCanvas, m.copy)) {
+      problems.push(`behind canvas overlaps hero copy (copy right ${m.copy.right.toFixed(0)}, bottom ${m.copy.bottom.toFixed(0)}; back left ${m.backCanvas.left.toFixed(0)}, top ${m.backCanvas.top.toFixed(0)})`);
+    }
+    if (m.stats && rectsOverlap(m.backCanvas, m.stats)) {
+      problems.push(`behind canvas overlaps hero stats (stats left ${m.stats.left.toFixed(0)}, bottom ${m.stats.bottom.toFixed(0)}; back right ${m.backCanvas.right.toFixed(0)}, top ${m.backCanvas.top.toFixed(0)})`);
+    }
+    if (iw < 1000 && m.stats && m.backCanvas.top < m.stats.bottom - 1) {
+      problems.push(`behind canvas rises into mobile stats row (stats bottom ${m.stats.bottom.toFixed(0)}, back top ${m.backCanvas.top.toFixed(0)})`);
     }
     if (rectsOverlap(m.copy, m.face)) {
       problems.push('hero copy overlaps the silhouette face / glyph cloud area');

@@ -321,36 +321,51 @@ test('HeroGlow uses transparent RGBA WebP silhouette without lighten blend mode'
   assert.ok(hasAlpha, `public/glow-ac-640.webp must have an alpha channel (got ${chunk})`);
 });
 
-test('HeroGlow renders a subtler animated glyph layer behind the silhouette', () => {
+test('HeroGlow renders a busier multi-depth streaming glyph layer behind the silhouette and outside the stage clip', () => {
   const hero = read('src/components/site/HeroGlow.astro');
   const css = read('src/styles/site.css');
   const markup = hero.slice(0, hero.indexOf('<script'));
   const script = hero.match(/<script>([\s\S]*?)<\/script>/)[1];
 
   assert.match(markup, /<canvas class="hero-glow-back"[^>]*data-glyph-back[^>]*width="640"[^>]*height="768"/);
-  assert.ok(
-    markup.indexOf('hero-glow-back') < markup.indexOf('hero-glow-silhouette'),
-    'behind canvas must sit before silhouette in DOM order',
-  );
-  assert.ok(
-    markup.indexOf('hero-glow-silhouette') < markup.indexOf('hero-glow-canvas'),
-    'silhouette must sit before foreground head canvas in DOM order',
-  );
+  const backIdx = markup.indexOf('hero-glow-back');
+  const stageIdx = markup.indexOf('hero-glow-stage');
+  const silIdx = markup.indexOf('hero-glow-silhouette');
+  const frontIdx = markup.indexOf('hero-glow-canvas');
+  assert.ok(backIdx >= 0 && backIdx < stageIdx, 'behind canvas must sit outside and before .hero-glow-stage so stage clip does not crop it');
+  assert.ok(backIdx < silIdx, 'behind canvas must sit before silhouette in DOM order');
+  assert.ok(silIdx < frontIdx, 'silhouette must sit before foreground head canvas in DOM order');
 
   const zOf = (sel) => {
     const m = css.match(new RegExp(`${sel.replace('.', '\\.')}\\s*\\{[^}]*z-index:\\s*(\\d+)`));
     return m ? Number(m[1]) : -1;
   };
   const zBack = zOf('.hero-glow-back');
+  const zStage = zOf('.hero-glow-stage');
   const zSil = zOf('.hero-glow-silhouette');
   const zFront = zOf('.hero-glow-canvas');
+  const zCopy = zOf('.hero-glow-copy');
+  const zStats = zOf('.hero-glow-stats');
+  assert.ok(zBack >= 0 && zBack < zStage, `behind canvas (${zBack}) must stack behind stage (${zStage})`);
+  assert.ok(zBack < zCopy && zBack < zStats, `behind canvas (${zBack}) must stack behind copy (${zCopy}) and stats (${zStats})`);
   assert.ok(zBack >= 0 && zBack < zSil && zSil < zFront, `layer order must be back (${zBack}) < silhouette (${zSil}) < front (${zFront})`);
+
+  const backRule = css.match(/\.hero-glow-back\s*\{([^}]*)\}/);
+  assert.ok(backRule, '.hero-glow-back rule must exist');
+  assert.match(backRule[1], /mask-image:[^;]*gradient\(/, '.hero-glow-back must fade edges via CSS mask-image');
 
   assert.match(script, /\[data-glyph-back\]/);
   assert.match(script, /BACK_PALETTE/);
+  const backAlphaMatch = script.match(/BACK_PALETTE\[[^\]]+\]\s*=\s*`rgba\(\$\{rgb\},\$\{\(([\d.]+)\+f\*([\d.]+)\)/);
+  assert.ok(backAlphaMatch, 'BACK_PALETTE must precompute alpha ramp');
+  const maxBackAlpha = Number(backAlphaMatch[1]) + Number(backAlphaMatch[2]);
+  assert.ok(maxBackAlpha >= 0.6 && maxBackAlpha <= 0.82, `BACK_PALETTE peak alpha (${maxBackAlpha.toFixed(2)}) should be brighter than 0.44 while staying below head cloud 1.0`);
+
   const drawBody = script.slice(script.indexOf('function draw('), script.indexOf('function stop('));
   assert.match(drawBody, /bCtx!?\.fillStyle\s*=\s*BACK_PALETTE\[/);
   assert.doesNotMatch(drawBody, /bCtx!?\.fillStyle\s*=\s*`rgba\(/, 'behind layer must not allocate per-glyph rgba() strings');
+  // Must render multi-glyph trails per stream (inner trail loop)
+  assert.match(drawBody, /for\s*\(\s*let\s+j\s*=\s*0\s*;/, 'behind layer draw() must iterate trail glyphs per stream');
 });
 
 test('HeroGlow centralises head geometry via CSS custom properties on .hero-glow-stage', () => {
@@ -379,6 +394,8 @@ test('browser check scripts enforce first-screen CTA visibility and non-pinned h
   assert.match(cover, /m\.cta\.bottom\s*>\s*ih/);
   assert.match(cover, /m\.links\.bottom\s*>\s*ih/);
   assert.match(cover, /hero-stat-label/, 'check:cover must measure stat labels for single-line fit');
+  assert.match(cover, /rectsOverlap\(m\.backCanvas,\s*m\.copy\)/, 'check:cover must reject back canvas overlapping copy');
+  assert.match(cover, /rectsOverlap\(m\.backCanvas,\s*m\.stats\)/, 'check:cover must reject back canvas overlapping stats');
   assert.doesNotMatch(pages, /02-hero-mid[\s\S]*?1\.7/);
   assert.doesNotMatch(pages, /03-hero-done[\s\S]*?1\.7/);
 });
