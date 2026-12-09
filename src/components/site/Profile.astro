@@ -1,0 +1,53 @@
+---
+// About: story, credentials and off the clock. Home section (h2) or /about/ page (h1).
+interface Props {
+  level?: 1 | 2;
+}
+
+const { level = 2 } = Astro.props;
+const Title = level === 1 ? 'h1' : 'h2';
+const Sub = level === 1 ? 'h2' : 'h3';
+// The photo column is 5/11 of the wrap above 900px (at most about 530px) and the full
+// wrap below it.
+const sizes = '(max-width: 900px) 92vw, min(42vw, 530px)';
+---
+
+<section class:list={['about', 's-dark', { 'about-page': level === 1 }]} id="about" data-nav="dark" aria-labelledby="about-title">
+  <div class="wrap about-grid">
+    <figure class="about-photo reveal" data-scrub="view">
+      <picture>
+        <source type="image/avif" srcset="/about-640.avif 640w, /about-960.avif 960w, /about-1440.avif 1440w" sizes={sizes} />
+        <source type="image/webp" srcset="/about-640.webp 640w, /about-960.webp 960w, /about-1440.webp 1440w" sizes={sizes} />
+        <img
+          src="/about-960.jpg"
+          srcset="/about-640.jpg 640w, /about-960.jpg 960w, /about-1440.jpg 1440w"
+          sizes={sizes}
+          width="960"
+          height="1200"
+          alt="Ac pushing a weighted sled at HYROX Singapore, head down over the plates"
+          loading={level === 1 ? 'eager' : 'lazy'}
+          decoding="async"
+        />
+      </picture>
+    </figure>
+    <div class="about-body">
+      <Title id="about-title" class:list={[level === 1 ? 'h1' : 'h2', 'reveal']}>About</Title>
+      <p class="lead reveal" style="--d:1">I studied Information Technology at the University of San Carlos, then went all in on CrossFit.</p>
+      <p class="reveal">I own CrossFit Subtero, two gyms in Cebu City, and I'm Country Manager for CrossFit Philippines. I also own Flame &amp; Finish, which imports building materials, and <a class="link" href="https://andar.ph">Andar</a>, a software automation and AI solutions company.</p>
+      <p class="reveal">I've coached CrossFit for more than ten years, hold the Level 3 credential and race HYROX.</p>
+      <Sub class="h3 reveal">Credentials</Sub>
+      <ul class="creds">
+        <li class="reveal">CrossFit Level 3 Trainer</li>
+        <li class="reveal" style="--d:1">OPEX CCP1</li>
+        <li class="reveal" style="--d:2">Precision Nutrition Level 1</li>
+        <li class="reveal" style="--d:3">HYROX athlete</li>
+      </ul>
+      <Sub class="h3 reveal">Off the clock</Sub>
+      <p class="reveal">Husband and father. They are the whole point. Then Dungeons &amp; Dragons, World of Warcraft, and whatever problem refuses to leave my head.</p>
+      <div class="about-coach reveal">
+        <p>I also coach athletes remotely. I write your program, check your training and adjust it as you go.</p>
+        <a class="link" href="/coaching/">Read about remote coaching</a>
+      </div>
+    </div>
+  </div>
+</section>

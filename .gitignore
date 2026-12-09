@@ -45,3 +45,9 @@ __pycache__/
 
 # verify-accoworks evidence (control-app default --out)
 /.verify-proof/
+
+# screenshots from npm run check:pages
+/review-shots/
+
+# raw photo masters (large AI upscales; only the public/ derivatives ship)
+/_incoming/

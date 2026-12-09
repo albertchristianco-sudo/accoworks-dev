@@ -1,0 +1,69 @@
+---
+// "Things I build". On home (layout "row") the cards sit in one row that moves sideways
+// while the section is pinned; at rest and on phones it is a native sideways scroller.
+// On /projects/ (layout "grid") the same cards sit in a plain grid under an h1.
+import { atHome, leadProject, projects, type Project } from '../../data/projects';
+
+interface Props {
+  level?: 1 | 2;
+  layout?: 'row' | 'grid';
+}
+
+const { level = 2, layout = 'row' } = Astro.props;
+const Title = level === 1 ? 'h1' : 'h2';
+const Item = level === 1 ? 'h2' : 'h3';
+const row = layout === 'row';
+
+// The storefront screenshot is the only real project image in the repo.
+const media: Record<string, { base: string; alt: string }> = {
+  'Flame & Finish systems': { base: '/field-build', alt: 'The Flame & Finish storefront home page' },
+};
+const cards: { project: Project; lead: boolean }[] = [
+  { project: leadProject, lead: true },
+  ...projects.map((project) => ({ project, lead: false })),
+];
+const external = (href: string) => /^https?:/.test(href);
+---
+
+<section
+  class:list={[row ? 'projects' : 'projects-page', 's-dark']}
+  id="projects"
+  data-scrub={row ? 'pin' : undefined}
+  data-nav="dark"
+  aria-labelledby="projects-title"
+  style={`--n:${cards.length + 1}`}
+>
+  <div class:list={[{ 'projects-pin': row }]}>
+    <div class="wrap projects-head">
+      <Title id="projects-title" class:list={[level === 1 ? 'h1' : 'h2']}>Things I build</Title>
+    </div>
+    <div class:list={[row ? 'projects-viewport' : 'wrap']}>
+      <ul class:list={[row ? 'projects-track' : 'projects-grid']}>
+        {cards.map(({ project, lead }) => (
+          <li class:list={['pcard', { 'pcard-power': lead }]}>
+            {media[project.name] && (
+              <div class="pcard-media">
+                <picture>
+                  <source type="image/avif" srcset={`${media[project.name].base}-480.avif 480w, ${media[project.name].base}-720.avif 720w`} sizes="(max-width: 760px) 82vw, 470px" />
+                  <source type="image/webp" srcset={`${media[project.name].base}-480.webp 480w, ${media[project.name].base}-720.webp 720w`} sizes="(max-width: 760px) 82vw, 470px" />
+                  <img src={`${media[project.name].base}-720.webp`} width="720" height="472" alt={media[project.name].alt} loading="lazy" decoding="async" />
+                </picture>
+              </div>
+            )}
+            <Item>{project.name}</Item>
+            <p class="pcard-text">{project.summary}</p>
+            <div class="pcard-foot">
+              <p class="meta">{project.status}</p>
+              {project.link && (
+                <a class:list={['btn', { 'btn-white': lead }]} href={project.link.href} rel={external(project.link.href) ? 'noopener' : undefined}>{project.link.label}</a>
+              )}
+            </div>
+          </li>
+        ))}
+        <li class="pcard pcard-note">
+          <p>{atHome}</p>
+        </li>
+      </ul>
+    </div>
+  </div>
+</section>

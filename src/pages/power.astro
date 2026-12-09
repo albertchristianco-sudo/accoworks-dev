@@ -1,5 +1,5 @@
 ---
-import BaseLayout from '../layouts/BaseLayout.astro';
+import SiteLayout from '../layouts/SiteLayout.astro';
 import { FRANCHISE, fold } from '../scripts/franchise.mjs';
 
 const title = 'Will I have a power interruption? | Cebu outage tracker';
@@ -33,357 +33,378 @@ const optionLabel = ({ value, lgus }: Suggestion) =>
   lgus.length < 2 ? undefined : `${value}, in ${lgus.slice(0, -1).join(', ')} and ${lgus[lgus.length - 1]}`;
 ---
 
-<BaseLayout title={title} description={description} image="/og-power.png">
+<SiteLayout title={title} description={description} image="/og-power.png">
   <section class="outage" aria-labelledby="outage-title">
-    <header class="ask">
-      <p class="power-context">POWER / CEBU</p>
-      <h1 id="outage-title">Will I have a power interruption in my area?</h1>
-      <p class="trust-line">
-        Visayan Electric’s published interruption schedule, refreshed automatically. Every time is Cebu time.
-      </p>
+    <!-- Light first block: the question and the form on the left, the answer card on the
+         right. On phones the order is question, form, answer. -->
+    <header class="ask s-light">
+      <div class="wrap task-zone">
+        <div class="ask-question">
+          <h1 id="outage-title">Will I have a power interruption in my area?</h1>
+          <p class="trust-line">
+            Visayan Electric’s published interruption schedule, refreshed automatically. Every time is Cebu time.
+          </p>
 
-      <div class="task-zone">
-        <form class="locator" data-form novalidate>
-          <label for="area">Your barangay, street or city</label>
-          <div class="ask-row">
-            <div class="field">
-              <svg class="field-ico" viewBox="0 0 20 20" aria-hidden="true">
-                <circle cx="9" cy="9" r="5.4" fill="none" stroke="currentColor" stroke-width="1.7" />
-                <path d="M13.1 13.1 17.4 17.4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
-              </svg>
-              <input
-                id="area"
-                name="area"
-                type="text"
-                data-search
-                list="barangays"
-                placeholder="Barangay, street or city"
-                autocomplete="address-level4"
-                enterkeyhint="search"
-                aria-autocomplete="list"
-                aria-describedby="area-desc"
-                spellcheck="false"
-              />
-              <!-- Shown by CSS off :placeholder-shown once the reader types or geolocation fills
-                   the field, and it never sits in the tab order empty. -->
-              <button type="button" class="field-clear" data-clear-input aria-label="Clear">
-                <svg viewBox="0 0 20 20" aria-hidden="true">
-                  <path d="M6 6l8 8M14 6l-8 8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
+          <form class="locator" data-form novalidate>
+            <label for="area">Your barangay, street or city</label>
+            <div class="ask-row">
+              <div class="field">
+                <svg class="field-ico" viewBox="0 0 20 20" aria-hidden="true">
+                  <circle cx="9" cy="9" r="5.4" fill="none" stroke="currentColor" stroke-width="1.7" />
+                  <path d="M13.1 13.1 17.4 17.4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
                 </svg>
+                <input
+                  id="area"
+                  name="area"
+                  type="text"
+                  data-search
+                  list="barangays"
+                  placeholder="Barangay, street or city"
+                  autocomplete="address-level4"
+                  enterkeyhint="search"
+                  aria-autocomplete="list"
+                  aria-describedby="area-desc"
+                  spellcheck="false"
+                />
+                <!-- Shown by CSS off :placeholder-shown once the reader types or geolocation fills
+                     the field, and it never sits in the tab order empty. -->
+                <button type="button" class="field-clear" data-clear-input aria-label="Clear">
+                  <svg viewBox="0 0 20 20" aria-hidden="true">
+                    <path d="M6 6l8 8M14 6l-8 8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
+                  </svg>
+                </button>
+              </div>
+              <button type="submit" class="btn btn-accent" data-check>Check my area</button>
+            </div>
+            <datalist id="barangays">
+              {suggestions.map((item) => <option value={item.value} label={optionLabel(item)} />)}
+            </datalist>
+            <p class="search-aux">
+              <button type="button" class="txtbtn" data-locate>
+                <svg class="ico" viewBox="0 0 20 20" aria-hidden="true">
+                  <circle cx="10" cy="10" r="3.2" fill="none" stroke="currentColor" stroke-width="1.7" />
+                  <circle cx="10" cy="10" r="6.6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-dasharray="3.2 3.4" />
+                  <path d="M10 1v2.2M10 16.8V19M1 10h2.2M16.8 10H19" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
+                </svg>
+                Use my location
               </button>
-            </div>
-            <button type="submit" class="btn" data-check>Check my area</button>
-          </div>
-          <datalist id="barangays">
-            {suggestions.map((item) => <option value={item.value} label={optionLabel(item)} />)}
-          </datalist>
-          <p class="search-aux">
-            <button type="button" class="txtbtn" data-locate>
-              <svg class="ico" viewBox="0 0 20 20" aria-hidden="true">
-                <circle cx="10" cy="10" r="3.2" fill="none" stroke="currentColor" stroke-width="1.7" />
-                <circle cx="10" cy="10" r="6.6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-dasharray="3.2 3.4" />
-                <path d="M10 1v2.2M10 16.8V19M1 10h2.2M16.8 10H19" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
-              </svg>
-              Use my location
-            </button>
-          </p>
-          <p class="field-hint visually-hidden" id="area-desc">
-            Type a barangay, street or city in Visayan Electric’s franchise: Cebu City, Mandaue,
-            Talisay, Naga, Liloan, Consolacion, Minglanilla or San Fernando. Suggestions are
-            offered as you type.
-          </p>
-          <p class="field-hint" data-hint>Type an area, then check the published schedule.</p>
-        </form>
+            </p>
+            <p class="field-hint visually-hidden" id="area-desc">
+              Type a barangay, street or city in Visayan Electric’s franchise: Cebu City, Mandaue,
+              Talisay, Naga, Liloan, Consolacion, Minglanilla or San Fernando. Suggestions are
+              offered as you type.
+            </p>
+            <p class="field-hint" data-hint>Type an area, then check the published schedule.</p>
+          </form>
+        </div>
 
-        <div class="verdict" data-verdict data-tone="idle">
-          <span class="verdict-mark" data-verdict-mark aria-hidden="true" hidden></span>
-          <div class="verdict-body">
-            <div class="verdict-summary">
-              <p class="verdict-head" data-verdict-head tabindex="-1">Tell me where you are</p>
-              <p class="verdict-detail" data-verdict-detail>Type your barangay, street or city for a local answer.</p>
-              <span class="visually-hidden" data-answer-announcement aria-live="polite" aria-atomic="true"></span>
+        <div class="ask-answer">
+          <div class="verdict" data-verdict data-tone="idle">
+            <span class="verdict-mark" data-verdict-mark aria-hidden="true" hidden></span>
+            <div class="verdict-body">
+              <div class="verdict-summary">
+                <p class="verdict-head" data-verdict-head tabindex="-1">Tell me where you are</p>
+                <p class="verdict-detail" data-verdict-detail>Type your barangay, street or city for a local answer.</p>
+                <span class="visually-hidden" data-answer-announcement aria-live="polite" aria-atomic="true"></span>
+              </div>
+              <div class="answer-sources" data-answer-sources hidden>
+                <a href="https://www.visayanelectric.com/serviceinterruptioncalendar" rel="noopener" target="_blank" aria-label="Open Visayan Electric’s official service interruption calendar">Official interruption calendar</a>
+                <p data-rotational-context>Rotational windows are used only if NGCP, which runs the national grid, asks Visayan Electric to reduce load.</p>
+                <p class="fyi-status" data-fyi-status hidden>
+                  <a href="https://fyi.aboitizpower.com/" rel="noopener" target="_blank">AboitizPower FYI</a>
+                  <span data-fyi-status-copy></span>
+                </p>
+              </div>
+              <p class="verdict-confidence" data-confidence>Checking the published schedule in Cebu time.</p>
+              <p class="verdict-meta" data-verdict-meta hidden></p>
+              <div class="verdict-actions" data-verdict-actions hidden>
+                <button type="button" class="txtbtn" data-reset hidden>Not my area</button>
+                <button type="button" class="txtbtn" data-retry hidden>Try again</button>
+              </div>
+              <div class="city-prompt" data-city-prompt hidden></div>
+              <div class="evidence" data-evidence hidden></div>
             </div>
-            <div class="answer-sources" data-answer-sources hidden>
-              <a href="https://www.visayanelectric.com/serviceinterruptioncalendar" rel="noopener" target="_blank" aria-label="Open Visayan Electric’s official service interruption calendar">Official interruption calendar</a>
-              <p data-rotational-context>Rotational windows are used only if NGCP, the national grid operator, asks Visayan Electric to reduce load.</p>
-              <p class="fyi-status" data-fyi-status hidden>
-                <a href="https://fyi.aboitizpower.com/" rel="noopener" target="_blank">AboitizPower FYI</a>
-                <span data-fyi-status-copy></span>
+          </div>
+          <noscript>
+            <div class="nojs">
+              <p>
+                This page needs JavaScript to check an area. The official schedule is on
+                <a href="https://www.visayanelectric.com/serviceinterruptioncalendar" rel="noopener" target="_blank">Visayan Electric’s service interruption calendar</a>.
+              </p>
+              <p class="fyi-nojs">
+                For the separate supplemental service, <a href="https://fyi.aboitizpower.com/" rel="noopener" target="_blank">open AboitizPower FYI</a>.
               </p>
             </div>
-            <p class="verdict-confidence" data-confidence>Checking the published schedule in Cebu time.</p>
-            <p class="verdict-meta" data-verdict-meta hidden></p>
-            <div class="verdict-actions" data-verdict-actions hidden>
-              <button type="button" class="txtbtn" data-reset hidden>Not my area</button>
-              <button type="button" class="txtbtn" data-retry hidden>Try again</button>
-            </div>
-            <div class="city-prompt" data-city-prompt hidden></div>
-          </div>
+          </noscript>
         </div>
-        <div class="evidence" data-evidence hidden></div>
       </div>
     </header>
 
-    <section class="fyi-map-panel" data-fyi-panel hidden aria-labelledby="fyi-map-title">
-      <details class="fyi-disclosure" data-fyi-disclosure open>
-        <summary class="fyi-toggle">
-          <span id="fyi-map-title">Supplemental FYI plan map</span>
-          <span class="fyi-preview" data-fyi-preview></span>
-        </summary>
-        <div class="fyi-panel-body">
-          <p class="fyi-trust">
-            FYI is a separate supplemental service. Its plans and operator records are not
-            confirmation for this address; use the published Visayan Electric schedule above for
-            the local answer.
-          </p>
-          <div class="fyi-map-layout">
-            <div class="fyi-map-copy">
-              <p class="fyi-window-label">Readable Cebu plan windows for today and tomorrow</p>
-              <div class="fyi-map-controls">
-                <button type="button" class="btn fyi-map-load" data-fyi-map-load>Load map</button>
-                <button type="button" class="txtbtn fyi-map-reset" data-fyi-map-reset hidden>Reset map view</button>
+    <section class="fyi-map-panel s-light" data-fyi-panel hidden aria-labelledby="fyi-map-title">
+      <div class="wrap">
+        <details class="fyi-disclosure" data-fyi-disclosure open>
+          <summary class="fyi-toggle">
+            <span id="fyi-map-title">Supplemental FYI plan map</span>
+            <span class="fyi-preview" data-fyi-preview></span>
+            <svg class="disc-ico" viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M3.5 6 8 10.5 12.5 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </summary>
+          <div class="fyi-panel-body">
+            <p class="fyi-trust">
+              FYI is a separate supplemental service. Its plans and utility records are not
+              confirmation for this address; use the published Visayan Electric schedule above for
+              the local answer.
+            </p>
+            <div class="fyi-map-layout">
+              <div class="fyi-map-copy">
+                <p class="fyi-window-label">Readable Cebu plan windows for today and tomorrow</p>
+                <div class="fyi-map-controls">
+                  <button type="button" class="btn fyi-map-load" data-fyi-map-load>Load map</button>
+                  <button type="button" class="txtbtn fyi-map-reset" data-fyi-map-reset hidden>Reset map view</button>
+                </div>
+                <ul class="fyi-window-list" data-fyi-window-list aria-label="Supplemental FYI plan windows"></ul>
+                <p class="fyi-map-status" data-fyi-map-status role="status" aria-live="polite">
+                  The plan-window list is available. The supplemental map loads as this panel approaches the viewport.
+                </p>
+                <p class="fyi-map-source">
+                  <a href="https://fyi.aboitizpower.com/" rel="noopener" target="_blank">Open AboitizPower FYI</a>
+                  for the separate source.
+                </p>
               </div>
-              <ul class="fyi-window-list" data-fyi-window-list aria-label="Supplemental FYI plan windows"></ul>
-              <p class="fyi-map-status" data-fyi-map-status role="status" aria-live="polite">
-                The plan-window list is available. The supplemental map loads as this panel approaches the viewport.
-              </p>
-              <p class="fyi-map-source">
-                <a href="https://fyi.aboitizpower.com/" rel="noopener" target="_blank">Open AboitizPower FYI</a>
-                for the separate source.
-              </p>
-            </div>
-            <div class="fyi-map-activated" data-fyi-map-activated hidden>
-              <div
-                class="fyi-map-canvas"
-                data-fyi-map-canvas
-                role="img"
-                aria-label="Supplemental FYI feeder-area point map. Use the plan-window list to select the map window."
-              ></div>
-              <ul class="fyi-map-legend" aria-label="Map legend">
-                <li><span class="fyi-legend-swatch fyi-legend-neutral" aria-hidden="true"></span>Outside the selected plan window, subdued dots</li>
-                <li><span class="fyi-legend-swatch fyi-legend-confirmed" aria-hidden="true"></span>Confirmed individual feeder records</li>
-                <li><span class="fyi-legend-swatch fyi-legend-scheduled" aria-hidden="true"></span>Selected current plan window</li>
-                <li><span class="fyi-legend-swatch fyi-legend-planned" aria-hidden="true"></span>Selected future plan window</li>
-                <li><span class="fyi-legend-swatch fyi-legend-finished" aria-hidden="true"></span>Selected finished plan window, subdued dots</li>
-                <li class="fyi-legend-note">Aggregate operator activity is not assigned to individual dots.</li>
-                <li><span class="fyi-legend-swatch fyi-legend-marker" aria-hidden="true"></span>Your browser location, when shared</li>
-              </ul>
-              <p class="fyi-attribution" data-fyi-map-attribution hidden></p>
+              <div class="fyi-map-activated" data-fyi-map-activated hidden>
+                <div
+                  class="fyi-map-canvas"
+                  data-fyi-map-canvas
+                  role="img"
+                  aria-label="Supplemental FYI feeder-area point map. Use the plan-window list to select the map window."
+                ></div>
+                <ul class="fyi-map-legend" aria-label="Map legend">
+                  <li><span class="fyi-legend-swatch fyi-legend-neutral" aria-hidden="true"></span>Outside the selected plan window, subdued dots</li>
+                  <li><span class="fyi-legend-swatch fyi-legend-confirmed" aria-hidden="true"></span>Confirmed individual feeder records</li>
+                  <li><span class="fyi-legend-swatch fyi-legend-scheduled" aria-hidden="true"></span>Selected current plan window</li>
+                  <li><span class="fyi-legend-swatch fyi-legend-planned" aria-hidden="true"></span>Selected future plan window</li>
+                  <li><span class="fyi-legend-swatch fyi-legend-finished" aria-hidden="true"></span>Selected finished plan window, subdued dots</li>
+                  <li class="fyi-legend-note">Aggregate utility activity is not assigned to individual dots.</li>
+                  <li><span class="fyi-legend-swatch fyi-legend-marker" aria-hidden="true"></span>Your browser location, when shared</li>
+                </ul>
+                <p class="fyi-attribution" data-fyi-map-attribution hidden></p>
+              </div>
             </div>
           </div>
-        </div>
-      </details>
-    </section>
-    <noscript>
-      <p class="fyi-nojs">
-        For the separate supplemental service, <a href="https://fyi.aboitizpower.com/" rel="noopener" target="_blank">open AboitizPower FYI</a>.
-      </p>
-    </noscript>
-
-    <section class="browse" aria-labelledby="browse-title">
-      <div class="browse-head">
-        <h2 id="browse-title">Published schedule</h2>
-        <p>Today’s published window is ready below. Open the schedule to filter every record by city, type, day, or finished history.</p>
+        </details>
       </div>
-
-      <details class="browse-disclosure" data-browse>
-        <summary class="browse-toggle">
-          <span>Browse schedule</span>
-          <span class="browse-preview" data-browse-preview>Loading the published schedule…</span>
-        </summary>
-        <div class="browse-panel">
-          <div class="toolbar" data-toolbar role="group" aria-label="Filter the schedule" hidden>
-            <fieldset class="types">
-              <legend>Interruption type</legend>
-              <label class="check">
-                <input type="checkbox" data-type="scheduled" checked />
-                <span>Scheduled</span>
-              </label>
-              <label class="check">
-                <input type="checkbox" data-type="emergency" checked />
-                <span>Emergency</span>
-              </label>
-              <label class="check">
-                <input type="checkbox" data-type="rotational" checked />
-                <span>Rotational</span>
-              </label>
-            </fieldset>
-            <label class="check history-toggle">
-              <input type="checkbox" data-show-finished />
-              <span>Include finished history</span>
-            </label>
-          </div>
-
-          <p class="note" data-toolbar-note hidden>
-            Possible rotational brownouts are mapped windows, not confirmed outages. Visayan Electric
-            carries them out only if NGCP calls for load reduction that day.
-          </p>
-
-          <nav class="cities" data-cities aria-label="City scope" hidden>
-            <p class="cities-lab">City scope</p>
-            <div class="chips" data-chips></div>
-          </nav>
-
-          <h3 class="list-head" data-range>Published schedule</h3>
-          <nav class="fortnight" data-fortnight aria-label="Published days" hidden></nav>
-
-          <div class="feed" data-feed></div>
-
-          <div class="empty" data-empty hidden>
-            <p data-empty-line></p>
-            <button type="button" class="txtbtn" data-clear>Show everything</button>
-          </div>
-
-          <div class="empty" data-empty-feed hidden>
-            <p data-empty-feed-line></p>
-          </div>
-        </div>
-      </details>
     </section>
 
-    <footer class="outage-foot">
-      <p class="stamp" data-updated></p>
-      <p class="sources">
-        <a href="https://www.visayanelectric.com/serviceinterruptioncalendar" rel="noopener" target="_blank">Visayan Electric service interruption calendar</a>
-        <a href="https://www.facebook.com/visayanelectriccompany" rel="noopener" target="_blank">Visayan Electric on Facebook</a>
-        <a href="https://fyi.aboitizpower.com/" rel="noopener" target="_blank">AboitizPower FYI</a>
-      </p>
-      <p class="fine">
-        An unofficial mirror of Visayan Electric’s Service Interruption Calendar, checked
-        automatically. Facebook is supplementary for updates that have not reached the calendar.
-      </p>
-      <p class="fine">
-        Visayan Electric distributes to 8 local governments, and this page can only answer for
-        those: Cebu City, Mandaue, Talisay, Naga, Liloan, Consolacion, Minglanilla and San
-        Fernando. Lapu-Lapu, Olango and Cordova are Mactan Electric. Danao, Compostela, Carmen
-        and Bogo are Cebu II Electric Cooperative. Carcar, Barili and Dumanjug are Cebu I.
-        Toledo, Balamban and Asturias are Cebu III. Interruptions in those areas are announced
-        by those utilities and never appear here.
-      </p>
-      <p class="fine">
-        Schedules get moved, shortened, extended and cancelled without notice. Confirm on the
-        official channels before you plan a day around one.
-      </p>
-      <p class="built">
-        Built by <a href="https://andar.ph" rel="noopener" target="_blank">Andar</a>, a software
-        and AI company in Cebu. We build the systems that make an operation run.
-      </p>
-    </footer>
+    <!-- The schedule list is the page's one dark block; the nav flips over it. -->
+    <section class="browse s-dark" data-nav="dark" aria-labelledby="browse-title">
+      <div class="wrap">
+        <div class="browse-head">
+          <h2 id="browse-title" class="h2 reveal">Published schedule</h2>
+          <p class="reveal" style="--d:1">Today’s published window is ready below. Open the schedule to filter every record by city, type, day, or finished history.</p>
+        </div>
+
+        <details class="browse-disclosure" data-browse>
+          <summary class="browse-toggle">
+            <span>Browse schedule</span>
+            <span class="browse-preview" data-browse-preview>Loading the published schedule…</span>
+            <svg class="disc-ico" viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M3.5 6 8 10.5 12.5 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </summary>
+          <div class="browse-panel">
+            <div class="toolbar" data-toolbar role="group" aria-label="Filter the schedule" hidden>
+              <fieldset class="types">
+                <legend>Interruption type</legend>
+                <label class="check">
+                  <input type="checkbox" data-type="scheduled" checked />
+                  <span>Scheduled</span>
+                </label>
+                <label class="check">
+                  <input type="checkbox" data-type="emergency" checked />
+                  <span>Emergency</span>
+                </label>
+                <label class="check">
+                  <input type="checkbox" data-type="rotational" checked />
+                  <span>Rotational</span>
+                </label>
+              </fieldset>
+              <label class="check history-toggle">
+                <input type="checkbox" data-show-finished />
+                <span>Include finished history</span>
+              </label>
+            </div>
+
+            <p class="note" data-toolbar-note hidden>
+              Possible rotational brownouts are mapped windows, not confirmed outages. Visayan Electric
+              carries them out only if NGCP calls for load reduction that day.
+            </p>
+
+            <nav class="cities" data-cities aria-label="City scope" hidden>
+              <p class="cities-lab">City scope</p>
+              <div class="chips" data-chips></div>
+            </nav>
+
+            <h3 class="list-head" data-range>Published schedule</h3>
+            <nav class="fortnight" data-fortnight aria-label="Published days" hidden></nav>
+
+            <div class="feed" data-feed></div>
+
+            <div class="empty" data-empty hidden>
+              <p data-empty-line></p>
+              <button type="button" class="txtbtn" data-clear>Show everything</button>
+            </div>
+
+            <div class="empty" data-empty-feed hidden>
+              <p data-empty-feed-line></p>
+            </div>
+          </div>
+        </details>
+      </div>
+    </section>
+
+    <!-- Light closing block: where the schedule comes from and what it cannot answer. -->
+    <section class="outage-foot s-light" aria-labelledby="source-title">
+      <div class="wrap source-grid">
+        <h2 id="source-title" class="h2 reveal">The source</h2>
+        <div class="source-body">
+          <p class="fine lead reveal">
+            An unofficial mirror of Visayan Electric’s Service Interruption Calendar, checked
+            automatically. Facebook is supplementary for updates that have not reached the calendar.
+          </p>
+          <p class="stamp" data-updated></p>
+          <p class="fine reveal">
+            Visayan Electric distributes to 8 local governments, and this page can only answer for
+            those: Cebu City, Mandaue, Talisay, Naga, Liloan, Consolacion, Minglanilla and San
+            Fernando. Lapu-Lapu, Olango and Cordova are Mactan Electric. Danao, Compostela, Carmen
+            and Bogo are Cebu II Electric Cooperative. Carcar, Barili and Dumanjug are Cebu I.
+            Toledo, Balamban and Asturias are Cebu III. Interruptions in those areas are announced
+            by those utilities and never appear here.
+          </p>
+          <p class="fine reveal">
+            Schedules get moved, shortened, extended and cancelled without notice. Confirm on the
+            official channels before you plan a day around one.
+          </p>
+          <ul class="sources reveal">
+            <li><a href="https://www.visayanelectric.com/serviceinterruptioncalendar" rel="noopener" target="_blank">Visayan Electric service interruption calendar</a></li>
+            <li><a href="https://www.facebook.com/visayanelectriccompany" rel="noopener" target="_blank">Visayan Electric on Facebook</a></li>
+            <li><a href="https://fyi.aboitizpower.com/" rel="noopener" target="_blank">AboitizPower FYI</a></li>
+          </ul>
+          <p class="built reveal">
+            Built by <a href="https://andar.ph" rel="noopener" target="_blank">Andar</a>, a software
+            and AI company in Cebu.
+          </p>
+        </div>
+      </div>
+    </section>
   </section>
-</BaseLayout>
+</SiteLayout>
 
 <!-- Rows are built at runtime from /api/outages, so Astro's scoped attributes never reach
-     them. This block is global; every selector stays under .outage. -->
+     them. This block is global; every selector stays under .outage. Tokens come from
+     src/styles/site.css; the status tones below are this page's own. -->
 <style is:global>
-  /* ── Shell and this page's own tokens ────────────────────────────────── */
+  /* ── Page tokens ─────────────────────────────────────────────────────── */
 
   .outage {
-    /* Derived from house ink so the row bar and the day rail read as one instrument.
-       Declared here, never in global.css: this is one page's vocabulary. */
-    --bar-next: rgba(13, 21, 38, 0.7);
-    --bar-done: rgba(13, 21, 38, 0.18);
-    --strip-next: rgba(13, 21, 38, 0.55);
-    --strip-done: rgba(13, 21, 38, 0.16);
-    /* "Possible" is a pattern fill that encodes a state, not a decorative gradient. The
-       amber wash under the stripes is what lets stacked hatches darken at all. */
+    /* Status tones on the light grounds (Paper and White). Each is text-safe there:
+       4.5:1 or better. "out" is power off, "wait" is possible or soon, "clear" is nothing
+       listed. A failed interface uses the site's own error red, never these. */
+    --out: #B3261E;
+    --wait: #8A5300;
+    --clear: #0F6B3C;
+    /* The search hit, washed in place. */
+    --hit: rgba(11, 98, 228, 0.18);
+    /* "Possible" is a pattern fill that encodes a state, not a decorative gradient. */
     --hatch: repeating-linear-gradient(135deg, var(--wait) 0 1.5px, transparent 1.5px 4px);
-    --hit: var(--accent-soft);
-    /* The lazily loaded map reads its state palette from the page rather than bringing a
-       second visual system with it. */
-    --fyi-map-neutral: var(--ink-3);
+    /* The lazily loaded map reads its dot palette from the page (src/scripts/fyi-map.mjs).
+       It sits on a light ground with light map tiles, so these are the light tones. */
+    --fyi-map-neutral: var(--slate);
     --fyi-map-confirmed: var(--out);
-    --fyi-map-aggregate: var(--wait);
-    --fyi-map-restored: var(--clear);
-    --fyi-map-marker: var(--ink);
-    --fyi-map-stale: var(--wait);
     --fyi-map-scheduled: var(--wait);
-    --fyi-map-planned: var(--accent);
-    --fyi-map-finished: var(--ink-3);
-    --fyi-map-marker-ring: var(--surface);
-
-
-
-
-    max-width: 60rem;
-    padding: clamp(24px, 5vw, 48px) 0 72px;
+    --fyi-map-planned: var(--blue);
+    --fyi-map-finished: var(--slate);
+    --fyi-map-marker: var(--ink);
+    --fyi-map-marker-ring: var(--white);
   }
 
-  .outage .power-context {
-    margin: 0 0 8px;
-    color: var(--ink-2);
-    font-family: var(--font-mono);
-    font-size: 12px;
-    font-weight: 500;
-    line-height: 1.2;
-    letter-spacing: 0.06em;
+  /* The same tones on Black and Graphite: the schedule list, and the answer card while
+     power is out. Each is 4.5:1 or better on both. */
+  .outage .s-dark,
+  .outage .verdict[data-tone='out'] {
+    --out: #FF8A80;
+    --wait: #F2B544;
+    --clear: #5FD38D;
+    --hit: rgba(90, 162, 255, 0.4);
+    --hatch: repeating-linear-gradient(135deg, var(--wait) 0 1.5px, transparent 1.5px 4px);
   }
 
-  /* The search hit, washed in place instead of wrapped in a <mark>: no DOM churn per
-     keystroke. Where the API is missing the wash silently does not appear. */
-  .outage ::highlight(hit) { background-color: var(--hit); color: var(--ink); }
+  /* Where the Custom Highlight API is missing the wash silently does not appear. */
+  .outage ::highlight(hit) { background-color: var(--hit); color: inherit; }
+
+  /* Pills on this page change colour only; the press scale waits for the motion block. */
+  .outage .btn { transition: background-color 0.2s ease, color 0.2s ease; }
 
   /* ── Ask ─────────────────────────────────────────────────────────────── */
 
+  .outage .ask { padding: var(--page-top) 0 clamp(40px, 6vw, 80px); }
+
+  .outage .task-zone {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+  }
+
+  .outage .ask-question,
+  .outage .ask-answer,
+  .outage .locator,
+  .outage .verdict,
+  .outage .evidence { min-width: 0; }
+
   .outage h1 {
-    margin: 0;
-    max-width: 20em;
-    font-family: var(--font-display);
-    font-size: var(--text-page);
-    font-weight: 700;
-    line-height: 1.05;
-    letter-spacing: -0.02em;
+    max-width: 9.5em;
+    font-size: clamp(34px, 6vw, 84px);
+    line-height: 0.98;
+    letter-spacing: -0.045em;
   }
 
-  .outage .trust-line {
-    margin: 12px 0 0;
-    max-width: 42em;
-    color: var(--ink-2);
-    font-size: 15px;
-    line-height: 1.5;
-  }
+  .outage .trust-line { margin-top: clamp(14px, 2vw, 24px); max-width: 30em; }
 
-  .outage .task-zone { margin-top: 28px; }
-  .outage .locator { margin: 0; }
+  .outage .locator { margin-top: clamp(18px, 2.6vw, 34px); }
 
   .outage .locator > label {
     display: block;
     margin-bottom: 8px;
-    font-size: 14px;
     font-weight: 600;
-    line-height: 1.4;
+    letter-spacing: -0.015em;
   }
 
-  /* The field and its Check read as one control from 560px up; below that Check stacks
-     under it and goes full width. */
-  .outage .ask-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 12px;
-    max-width: 34em;
-  }
+  .outage .ask-row { display: flex; gap: 8px; }
 
-  /* A surface, a boundary all round and a magnifier: at a glance this is something you
-     type into, which a 1px bottom rule alone never said. Still not a card. */
+  /* The field is the box: white on Paper, and a 2px border that only shows on hover and
+     focus, so nothing changes size. */
   .outage .field {
     position: relative;
     display: flex;
-    flex: 1 1 15em;
+    flex: 1 1 0;
     align-items: center;
+    min-width: 0;
     height: 56px;
-    background: var(--surface);
-    /* 0.47 alpha ink: the 3:1 a control boundary needs. Anything lighter is decoration. */
-    border: 1px solid var(--line-control);
-    border-radius: var(--radius);
-    transition: border-color 150ms var(--ease), box-shadow 150ms var(--ease);
+    border: 2px solid transparent;
+    border-radius: var(--r-tile);
+    background: var(--white);
+    transition: border-color 0.2s ease;
   }
+
+  .outage .field:hover { border-color: rgba(17, 17, 19, 0.16); }
+  .outage .field:focus-within { border-color: var(--blue); }
 
   .outage .field-ico {
     position: absolute;
-    left: 16px;
+    left: 18px;
     width: 18px;
     height: 18px;
-    color: var(--ink-3);
+    color: var(--slate);
     pointer-events: none;
   }
 
@@ -392,35 +413,23 @@ const optionLabel = ({ value, lgus }: Suggestion) =>
     width: 100%;
     min-width: 0;
     height: 100%;
-    padding: 0 4px 0 46px;
-    color: var(--ink);
-    background: transparent;
+    padding: 0 6px 0 46px;
     border: 0;
-    border-radius: var(--radius);
-    font-family: var(--font-sans);
-    font-size: clamp(18px, 3.4vw, 22px);
+    border-radius: inherit;
+    background: transparent;
+    color: var(--ink);
+    font-size: 19px;
     line-height: 1.25;
-    letter-spacing: -0.02em;
   }
 
-  .outage input[type='text']::placeholder { color: var(--ink-3); opacity: 1; }
+  .outage input[type='text']::placeholder { color: var(--slate); opacity: 1; }
+  /* The focus mark is the field's blue border, drawn by :focus-within above. */
   .outage input[type='text']:focus { outline: none; }
 
-  /* Chrome draws its own black arrow for a `list` input, off-brand and right where the clear
-     sits. The magnifier and type-ahead are the affordance, and suggestions still filter as
-     you type, which is all Safari and Firefox ever offered. The !important is not a shortcut:
-     Chrome's UA sheet wins this pseudo-element without it, verified in the browser. */
+  /* Chrome draws its own black arrow for a `list` input, right where the clear sits. The
+     type-ahead is the affordance, and suggestions still filter as you type. The !important
+     is not a shortcut: Chrome's UA sheet wins this pseudo-element without it. */
   .outage input[type='text']::-webkit-calendar-picker-indicator { display: none !important; }
-
-  /* 2px of accent drawn as a 1px border plus a 1px inset shadow, so nothing about the box
-     changes size on focus. Never a padding swap here: the icon is positioned off this edge. */
-  .outage .field:focus-within {
-    border-color: var(--accent);
-    box-shadow: inset 0 0 0 1px var(--accent);
-  }
-
-  /* The keyboard ring belongs to the whole control, not to the text inside its border. */
-  .outage .field:has(input:focus-visible) { outline: 3px solid var(--accent); outline-offset: 4px; }
 
   /* Only ever meaningful when there is something to clear, and the placeholder is the tell:
      no keystroke listener, and no invisible button in the tab order. */
@@ -429,549 +438,561 @@ const optionLabel = ({ value, lgus }: Suggestion) =>
     flex: none;
     align-items: center;
     justify-content: center;
-    /* 44 square, centred in the control rather than stretched to it: the touch target the
-       guideline asks for, and a focus ring that clears the field's own border. */
     width: 44px;
     height: 44px;
     margin-right: 4px;
     padding: 0;
-    color: var(--ink-3);
-    background: none;
     border: 0;
-    border-radius: var(--radius-sm);
-    cursor: pointer;
-    transition: color 160ms var(--ease);
+    border-radius: var(--r-pill);
+    background: none;
+    color: var(--slate);
+    transition: color 0.2s ease, background-color 0.2s ease;
   }
 
-  .outage .field-clear:hover { color: var(--ink); }
-  .outage .field-clear:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; }
+  .outage .field-clear:hover { color: var(--ink); background: var(--soft); }
+  .outage .field-clear:focus-visible { outline-offset: -3px; }
   .outage .field-clear svg { width: 20px; height: 20px; }
   .outage input[type='text']:placeholder-shown ~ .field-clear { display: none; }
 
-  /* Check is the page's one solid action. It stays the submit, which is what makes Enter
+  /* Check is the page's one accent action. It stays the submit, which is what makes Enter
      answer at all. */
-  .outage .btn {
-    display: inline-flex;
+  .outage .ask-row .btn {
     flex: none;
-    align-items: center;
-    justify-content: center;
-    min-height: 44px;
-    padding: 0 20px;
-    color: var(--accent-ink);
-    background: var(--accent);
-    border: 1px solid var(--accent);
-    border-radius: var(--radius);
-    font-family: var(--font-sans);
-    font-size: 15px;
-    font-weight: 500;
-    line-height: 1.2;
-    cursor: pointer;
-    transition: background-color 160ms var(--ease), border-color 160ms var(--ease);
-  }
-
-  .outage .btn:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
-  .outage .btn:active { background: var(--accent-active); border-color: var(--accent-active); }
-  .outage .btn:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
-
-  @media (max-width: 559px) {
-    .outage .btn { width: 100%; }
+    min-height: 56px;
+    padding: 0 24px;
+    border-radius: var(--r-tile);
   }
 
   .outage .search-aux {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px 24px;
-    margin: 12px 0 0;
+    gap: 8px;
+    margin-top: 12px;
   }
 
+  /* The quiet pill: location, "Not my area", "Try again", map reset, empty-state actions. */
   .outage .txtbtn {
     display: inline-flex;
     align-items: center;
+    justify-content: center;
     gap: 8px;
-    min-height: 32px;
-    padding: 0;
-    color: var(--accent);
-    background: none;
+    min-height: 44px;
+    padding: 0 18px;
     border: 0;
-    font-family: var(--font-sans);
-    font-size: 14px;
-    font-weight: 500;
-    line-height: 1.4;
-    text-decoration: underline;
-    text-underline-offset: 2px;
-    cursor: pointer;
-    transition: color 160ms var(--ease);
+    border-radius: var(--r-pill);
+    background: var(--soft);
+    color: var(--fg);
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 1;
+    letter-spacing: -0.015em;
+    white-space: nowrap;
+    transition: background-color 0.2s ease, color 0.2s ease;
   }
 
-  .outage .txtbtn:hover { color: var(--accent-hover); }
-  .outage .txtbtn:disabled { color: var(--ink-3); cursor: not-allowed; }
+  .outage .txtbtn:hover { background: var(--soft-hover); }
+  .outage .txtbtn:disabled { color: var(--muted); cursor: not-allowed; }
   /* Busy wins over disabled: the control is working, not forbidden. */
-  .outage .txtbtn[aria-busy='true'] { color: var(--ink-3); cursor: progress; }
+  .outage .txtbtn[aria-busy='true'],
+  .outage .btn[aria-busy='true'] { color: var(--muted); cursor: progress; }
 
-  .outage .ico { width: 16px; height: 16px; flex: none; }
+  .outage .ico { flex: none; width: 16px; height: 16px; }
 
   .outage .field-hint {
-    margin: 8px 0 0;
+    margin-top: 10px;
     max-width: 34em;
-    color: var(--ink-3);
-    font-size: 13px;
-    line-height: 1.5;
+    color: var(--muted);
+    font-size: 15px;
+    line-height: 1.4;
   }
 
   /* A declined geolocation permission is a failed interface, not an outage. */
   .outage .field-hint[data-tone='error'] { color: var(--error); }
 
-  /* ── Verdict ─────────────────────────────────────────────────────────── */
+  /* ── Answer card ─────────────────────────────────────────────────────── */
+
+  .outage .ask-answer { display: flex; flex-direction: column; gap: 12px; }
 
   .outage .verdict {
-    position: relative;
-    margin: 32px 0 0;
+    display: flex;
+    flex-direction: column;
+    padding: clamp(22px, 2.6vw, 34px);
+    border-radius: var(--r-card);
+    background: var(--white);
+    transition: background-color 0.2s ease, color 0.2s ease;
   }
 
-  /* The answer's tone as a rule, not a card: 3px of colour in the gutter. The site shell
-     keeps 16px of margin at every width, so -12px never reaches the viewport edge. */
+  /* Power is out: the card turns black, and everything inside it takes the dark ground. */
+  .outage .verdict[data-tone='out'] {
+    --fg: #F5F5F7;
+    --muted: var(--slate-on-black);
+    --accent: var(--blue-on-black);
+    --soft: rgba(255, 255, 255, 0.14);
+    --soft-hover: rgba(255, 255, 255, 0.22);
+    background: var(--black);
+    color: var(--fg);
+  }
+
+  /* The tone as a status light above the answer. An idle answer has none (it is hidden). */
   .outage .verdict-mark {
-    position: absolute;
-    top: 2px;
-    bottom: 2px;
-    left: -12px;
-    width: 3px;
+    flex: none;
+    width: 12px;
+    height: 12px;
+    margin-bottom: 18px;
+    border-radius: 50%;
+    background: var(--muted);
   }
 
   .outage .verdict[data-tone='out'] .verdict-mark { background: var(--out); }
   .outage .verdict[data-tone='wait'] .verdict-mark { background: var(--wait); }
   .outage .verdict[data-tone='clear'] .verdict-mark { background: var(--clear); }
 
-  .outage .verdict-body { min-width: 0; }
+  .outage .verdict-body,
+  .outage .verdict-summary {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+  }
 
   .outage .verdict-head {
-    margin: 0;
-    max-width: 27em;
-    font-size: clamp(22px, 3.6vw, 28px);
-    font-weight: 500;
+    font-size: clamp(26px, 3vw, 42px);
+    font-weight: 600;
     font-variant-numeric: tabular-nums;
-    line-height: 1.25;
-    letter-spacing: -0.018em;
-    text-wrap: pretty;
+    line-height: 1.04;
+    letter-spacing: -0.04em;
+    text-wrap: balance;
   }
 
-  .outage .verdict[data-tone='out'] .verdict-head { color: var(--out); }
-  .outage .verdict[data-tone='wait'] .verdict-head { color: var(--wait); }
-  .outage .verdict[data-tone='clear'] .verdict-head { color: var(--clear); }
+  /* Focus is moved here by script after a city choice; the answer itself is the cue. */
+  .outage .verdict-head:focus { outline: none; }
   /* Before the first paint there is no answer yet, only the promise of one. */
-  .outage .verdict:not([data-key]) .verdict-head { color: var(--ink-2); }
+  .outage .verdict:not([data-key]) .verdict-head { color: var(--muted); }
 
+  /* In a tall idle card the detail settles at the bottom, as in the answer it becomes. */
   .outage .verdict-detail {
-    margin: 12px 0 0;
-    max-width: 32em;
-    color: var(--ink-2);
-    font-size: 14px;
+    margin-top: auto;
+    padding-top: clamp(18px, 2.2vw, 28px);
     font-variant-numeric: tabular-nums;
-    line-height: 1.5;
   }
 
-  .outage .verdict-confidence {
-    margin: 12px 0 0;
-    max-width: 42em;
-    color: var(--ink-2);
-    font-family: var(--font-mono);
-    font-size: 12px;
-    font-variant-numeric: tabular-nums;
-    line-height: 1.55;
+  .outage .answer-sources {
+    display: grid;
+    justify-items: start;
+    gap: 6px;
+    margin-top: 14px;
+    color: var(--muted);
+    font-size: 15px;
+    line-height: 1.4;
   }
 
+  .outage .answer-sources a {
+    color: var(--accent);
+    font-weight: 600;
+    text-decoration: underline;
+    text-decoration-color: transparent;
+    text-decoration-thickness: 0.08em;
+    text-underline-offset: 0.2em;
+    transition: text-decoration-color 0.2s ease;
+  }
+
+  .outage .answer-sources a:hover { text-decoration-color: currentColor; }
+
+  .outage .answer-sources > a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    font-size: 17px;
+  }
+
+  .outage .answer-sources .fyi-status {
+    justify-self: stretch;
+    min-width: 0;
+    margin-top: 6px;
+    padding: 13px 16px;
+    border-radius: 14px;
+    background: var(--soft);
+    overflow-wrap: anywhere;
+  }
+
+  .outage .answer-sources .fyi-status span::before { content: ' '; }
+
+  .outage .verdict-confidence,
   .outage .verdict-meta {
-    margin: 12px 0 0;
-    color: var(--ink-2);
-    font-family: var(--font-mono);
-    font-size: 12px;
-    line-height: 1.5;
+    margin-top: 14px;
+    color: var(--muted);
+    font-size: 15px;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.4;
   }
+
+  .outage .verdict-meta { margin-top: 6px; }
 
   .outage .verdict-actions {
     display: flex;
     flex-wrap: wrap;
-    align-items: center;
-    gap: 8px 20px;
-    margin: 12px 0 0;
+    gap: 8px;
+    margin-top: 18px;
   }
 
-  .outage .verdict-actions[hidden],
-  .outage .verdict-actions [hidden] { display: none; }
-
-
-  .outage .answer-sources {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 6px 16px;
-    max-width: 42em;
-    margin-top: 12px;
-    color: var(--ink-2);
-    font-size: 13px;
-    line-height: 1.5;
-  }
-
-  .outage .answer-sources[hidden],
-  .outage .answer-sources .fyi-status[hidden],
-  .outage .city-prompt[hidden] { display: none; }
-
-  .outage .answer-sources a { color: var(--accent); font-weight: 500; }
-  .outage .answer-sources p { margin: 0; }
-  .outage .answer-sources .fyi-status {
-    flex-basis: 100%;
-    min-width: 0;
-    margin-top: 2px;
-    padding-top: 8px;
-    border-top: 1px solid var(--line);
-  }
-  .outage .answer-sources .fyi-status span { overflow-wrap: anywhere; }
-  .outage .answer-sources .fyi-status span::before { content: ' '; }
-
-  .outage .city-prompt {
-    max-width: 42em;
-    margin-top: 16px;
-    padding-top: 16px;
-    border-top: 1px solid var(--line);
-  }
-
-  .outage .city-prompt p {
-    margin: 0;
-    color: var(--ink-2);
-    font-size: 14px;
-    line-height: 1.5;
-  }
+  .outage .city-prompt { margin-top: 20px; }
+  .outage .city-prompt p { font-weight: 600; letter-spacing: -0.015em; }
 
   .outage .city-choices {
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
-    margin-top: 10px;
+    margin-top: 12px;
   }
 
   .outage .city-choices button {
     min-width: 44px;
     min-height: 44px;
-    padding: 0 12px;
-    color: var(--ink);
-    background: transparent;
-    border: 1px solid var(--line-control);
-    border-radius: var(--radius-sm);
-    font: 500 14px/1.2 var(--font-sans);
-    cursor: pointer;
+    padding: 0 18px;
+    border: 0;
+    border-radius: var(--r-pill);
+    background: var(--soft);
+    color: var(--fg);
+    font-size: 16px;
+    font-weight: 600;
+    letter-spacing: -0.015em;
+    transition: background-color 0.2s ease;
   }
 
-  .outage .city-choices button:hover { border-color: var(--accent); color: var(--accent); }
-  .outage .city-choices button:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+  .outage .city-choices button:hover { background: var(--soft-hover); }
 
-  .outage .evidence {
-    max-width: 42em;
-    margin-top: 20px;
-    padding-top: 16px;
-    border-top: 1px solid var(--line);
-  }
+  /* The published windows the answer was read from, as tone-separated tiles in the card. */
+  .outage .evidence { margin-top: 22px; }
 
   .outage .evidence-title {
-    margin: 0 0 8px;
-    color: var(--ink-2);
-    font-size: 12px;
+    margin-bottom: 8px;
+    color: var(--muted);
+    font-size: 15px;
     font-weight: 600;
     line-height: 1.3;
   }
 
-  .outage .evidence ol {
-    display: grid;
-    gap: 0;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
+  .outage .evidence ol { display: grid; gap: 6px; }
 
   .outage .evidence li {
-    padding: 12px 0;
-    border-top: 1px solid var(--line);
+    padding: 13px 16px;
+    border-radius: 14px;
+    background: var(--soft);
   }
 
-  .outage .evidence li:first-child { border-top: 0; }
-  .outage .evidence p { margin: 0; min-width: 0; overflow-wrap: anywhere; }
-  .outage .evidence-match { color: var(--ink); font-family: var(--font-mono); font-size: 12px; font-variant-numeric: tabular-nums; line-height: 1.55; }
-  .outage .evidence-scope { margin-top: 8px; }
+  .outage .evidence p { min-width: 0; overflow-wrap: anywhere; }
+
+  .outage .evidence-match {
+    font-size: 16px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.4;
+    letter-spacing: -0.015em;
+  }
+
+  .outage .evidence-official { color: var(--muted); font-size: 15px; line-height: 1.45; }
+
+  /* The small text disclosures: other areas in a matched window, more dates, later days. */
   .outage .evidence-scope summary,
   .outage .more-dates summary,
   .outage .archive-more summary {
     display: inline-flex;
-    list-style: none;
     align-items: center;
     min-height: 44px;
-    padding: 0;
+    list-style: none;
     color: var(--accent);
-    background: transparent;
-    border: 0;
-    font: 500 13px/1.4 var(--font-sans);
-    letter-spacing: 0;
-    text-transform: none;
+    font-size: 16px;
+    font-weight: 600;
+    letter-spacing: -0.015em;
     cursor: pointer;
   }
 
   .outage .evidence-scope summary::-webkit-details-marker,
   .outage .more-dates summary::-webkit-details-marker,
   .outage .archive-more summary::-webkit-details-marker { display: none; }
-  .outage .evidence-scope summary:focus-visible,
-  .outage .more-dates summary:focus-visible,
-  .outage .archive-more summary:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
-  .outage .evidence-official { margin-top: 4px !important; color: var(--ink-2); font-size: 14px; line-height: 1.55; }
+
+  .outage .evidence-scope summary:hover,
+  .outage .more-dates summary:hover,
+  .outage .archive-more summary:hover {
+    text-decoration: underline;
+    text-decoration-thickness: 0.08em;
+    text-underline-offset: 0.2em;
+  }
+
+  .outage .evidence-scope summary { font-size: 15px; }
+
+  /* Without JavaScript the card cannot answer, so say where the schedule is. */
+  .outage .nojs {
+    display: grid;
+    gap: 8px;
+    padding: clamp(18px, 2vw, 24px) clamp(22px, 2.6vw, 34px);
+    border-radius: var(--r-card);
+    background: var(--white);
+    font-size: 17px;
+  }
+
+  .outage .nojs a,
+  .outage .fyi-map-source a,
+  .outage .built a,
+  .outage .sources a {
+    color: var(--accent);
+    font-weight: 600;
+    text-decoration: underline;
+    text-decoration-color: transparent;
+    text-decoration-thickness: 0.08em;
+    text-underline-offset: 0.2em;
+    transition: text-decoration-color 0.2s ease;
+  }
+
+  .outage .nojs a:hover,
+  .outage .fyi-map-source a:hover,
+  .outage .built a:hover,
+  .outage .sources a:hover { text-decoration-color: currentColor; }
+
+  @media (min-width: 901px) {
+    .outage .task-zone {
+      grid-template-columns: minmax(0, 6fr) minmax(0, 5fr);
+      gap: 0 clamp(32px, 5vw, 72px);
+    }
+
+    /* The card fills the column: as tall as the question beside it, or taller. */
+    .outage .verdict { flex: 1; }
+  }
+
+  /* ── Disclosure toggles (FYI panel, schedule) ────────────────────────── */
+
+  .outage .fyi-toggle,
+  .outage .browse-toggle {
+    display: flex;
+    align-items: center;
+    gap: 6px 20px;
+    min-height: 64px;
+    list-style: none;
+    cursor: pointer;
+  }
+
+  .outage .fyi-toggle::-webkit-details-marker,
+  .outage .browse-toggle::-webkit-details-marker { display: none; }
+  .outage .fyi-toggle:focus-visible,
+  .outage .browse-toggle:focus-visible { outline-offset: -3px; }
+
+  .outage .fyi-toggle > span:first-child,
+  .outage .browse-toggle > span:first-child {
+    font-size: clamp(21px, 2vw, 24px);
+    font-weight: 600;
+    line-height: 1.1;
+    letter-spacing: -0.03em;
+  }
+
+  .outage .fyi-preview,
+  .outage .browse-preview {
+    flex: 1;
+    min-width: 0;
+    color: var(--muted);
+    font-size: 15px;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.3;
+    text-align: right;
+  }
+
+  .outage .disc-ico {
+    flex: none;
+    width: 36px;
+    height: 36px;
+    padding: 10px;
+    border-radius: 50%;
+    background: var(--soft);
+  }
+
+  .outage details[open] > summary .disc-ico { transform: rotate(180deg); }
 
   /* ── Supplemental FYI map ─────────────────────────────────────────────── */
 
-  .outage .fyi-map-panel {
-    margin-top: clamp(40px, 6vw, 64px);
-    padding-top: 24px;
-    border-top: 1px solid var(--line-2);
-  }
+  .outage .fyi-map-panel { padding-bottom: clamp(40px, 6vw, 80px); }
 
-  .outage .fyi-map-panel[hidden],
-  .outage .fyi-map-activated[hidden],
-  .outage .fyi-map-reset[hidden],
-  .outage .fyi-attribution[hidden] { display: none; }
+  .outage .fyi-disclosure {
+    border-radius: var(--r-card);
+    background: var(--white);
+  }
 
   .outage .fyi-toggle {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    min-height: 56px;
-    gap: 16px;
-    color: var(--ink);
-    cursor: pointer;
-    font: 600 16px/1.3 var(--font-sans);
-    list-style: none;
+    padding: clamp(14px, 1.6vw, 20px) clamp(22px, 2.6vw, 34px);
+    border-radius: var(--r-card);
   }
 
-  .outage .fyi-toggle::-webkit-details-marker { display: none; }
-  .outage .fyi-toggle:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; }
+  .outage .fyi-panel-body { padding: 0 clamp(22px, 2.6vw, 34px) clamp(22px, 2.6vw, 34px); }
 
-  .outage .fyi-preview {
-    max-width: 32em;
-    color: var(--ink-2);
-    font: 11px/1.4 var(--font-mono);
-    font-variant-numeric: tabular-nums;
-    text-align: right;
-  }
+  .outage .fyi-trust { max-width: 46em; color: var(--muted); font-size: 17px; }
 
-  .outage .fyi-panel-body {
-    padding: 8px 0 28px;
-    border-top: 1px solid var(--line);
-  }
+  .outage .fyi-map-layout { margin-top: 22px; }
+  .outage .fyi-map-copy { min-width: 0; }
 
-  .outage .fyi-trust,
-  .outage .fyi-map-source,
-  .outage .fyi-nojs {
-    max-width: 52em;
-    margin: 16px 0 0;
-    color: var(--ink-2);
-    font-size: 14px;
-    line-height: 1.55;
-  }
-
-  .outage .fyi-map-source { font-size: 13px; }
-  .outage .fyi-map-source a,
-  .outage .fyi-nojs a { color: var(--accent); font-weight: 500; }
-
-  .outage .fyi-map-layout { margin-top: 20px; }
-  .outage .fyi-window-label {
-    margin: 0;
-    color: var(--ink-2);
-    font: 600 12px/1.35 var(--font-sans);
-  }
-
-  .outage .fyi-window-list {
-    max-height: 320px;
-    margin: 12px 0 0;
-    padding: 0 8px 0 0;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    border-top: 1px solid var(--line);
-    scrollbar-gutter: stable;
-    list-style: none;
-  }
-
-  .outage .fyi-window-list li { border-bottom: 1px solid var(--line); }
-
-  .outage .fyi-window-button {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: baseline;
-    width: 100%;
-    min-height: 52px;
-    gap: 12px;
-    padding: 8px 0;
-    color: var(--ink);
-    background: transparent;
-    border: 0;
-    font: 500 14px/1.35 var(--font-sans);
-    text-align: left;
-    cursor: pointer;
-  }
-
-  .outage .fyi-window-button:hover { color: var(--accent); }
-  .outage .fyi-window-button[aria-pressed='true'] { color: var(--accent); }
-  .outage .fyi-window-button:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; }
-  .outage .fyi-window-time { min-width: 0; }
-  .outage .fyi-window-meta {
-    color: var(--ink-2);
-    font: 11px/1.35 var(--font-mono);
-    font-variant-numeric: tabular-nums;
-    text-align: right;
-  }
+  .outage .fyi-window-label { font-weight: 600; letter-spacing: -0.015em; }
 
   .outage .fyi-map-controls {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 8px 20px;
-    margin-top: 16px;
+    gap: 8px;
+    margin-top: 14px;
   }
 
   .outage .fyi-map-load { min-width: 118px; }
-  .outage .fyi-map-controls .txtbtn { min-height: 44px; }
-  .outage .fyi-map-status {
-    margin: 12px 0 0;
-    color: var(--ink-2);
-    font: 12px/1.55 var(--font-mono);
+
+  .outage .fyi-window-list {
+    display: grid;
+    gap: 6px;
+    max-height: 320px;
+    margin-top: 14px;
+    padding: 3px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
   }
 
-  .outage .fyi-map-activated {
-    min-width: 0;
-    margin-top: 20px;
+  .outage .fyi-window-button {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: baseline;
+    gap: 4px 16px;
+    width: 100%;
+    min-height: 52px;
+    padding: 12px 16px;
+    border: 0;
+    border-radius: 14px;
+    background: var(--soft);
+    color: var(--fg);
+    font-size: 17px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.3;
+    letter-spacing: -0.015em;
+    text-align: left;
+    transition: background-color 0.2s ease, color 0.2s ease;
   }
 
+  .outage .fyi-window-button:hover { background: var(--soft-hover); }
+  /* Selected is ink on a white card: not colour alone. */
+  .outage .fyi-window-button[aria-pressed='true'] { background: var(--ink); color: var(--white); }
+  .outage .fyi-window-time { min-width: 0; }
+
+  .outage .fyi-window-meta {
+    color: var(--muted);
+    font-size: 15px;
+    font-weight: 400;
+    letter-spacing: -0.005em;
+    text-align: right;
+  }
+
+  .outage .fyi-window-button[aria-pressed='true'] .fyi-window-meta { color: var(--slate-on-black); }
+
+  .outage .fyi-map-status,
+  .outage .fyi-map-source {
+    margin-top: 12px;
+    max-width: 46em;
+    color: var(--muted);
+    font-size: 15px;
+    line-height: 1.4;
+  }
+
+  .outage .fyi-map-activated { min-width: 0; margin-top: 20px; }
+
+  /* Leaflet stacks its panes up to z-index 1000; isolate keeps them under the fixed nav. */
   .outage [data-fyi-map-canvas] {
-    min-height: 300px;
     height: 300px;
+    min-height: 300px;
     overflow: hidden;
-    background: var(--surface);
-    border: 1px solid var(--line-control);
+    border-radius: var(--r-tile);
+    background: var(--paper);
+    isolation: isolate;
   }
+
+  .outage .leaflet-container { font: inherit; font-size: 12px; line-height: 1.4; }
+  .outage .leaflet-container a { color: var(--blue); }
+  .outage .leaflet-bar { overflow: hidden; border: 0; border-radius: 14px; box-shadow: none; }
+  .outage .leaflet-bar a { border: 0; background: var(--white); color: var(--ink); }
+  .outage .leaflet-bar a:hover { background: var(--paper); }
 
   .outage .fyi-map-legend {
     display: grid;
     gap: 6px 16px;
-    margin: 12px 0 0;
-    padding: 0;
-    color: var(--ink-2);
-    font-size: 12px;
-    line-height: 1.45;
-    list-style: none;
+    margin-top: 14px;
+    color: var(--muted);
+    font-size: 15px;
+    line-height: 1.35;
   }
 
-  .outage .fyi-map-legend li {
-    display: flex;
-    align-items: flex-start;
-    gap: 8px;
-  }
+  .outage .fyi-map-legend li { display: flex; align-items: flex-start; gap: 10px; }
 
   .outage .fyi-legend-swatch {
     flex: none;
     width: 12px;
     height: 12px;
-    margin-top: 3px;
-    border: 1px solid color-mix(in srgb, var(--ink) 35%, transparent);
+    margin-top: 4px;
     border-radius: 50%;
   }
 
-  .outage .fyi-legend-neutral { background: var(--fyi-map-neutral); }
+  .outage .fyi-legend-neutral { background: var(--fyi-map-neutral); opacity: 0.4; }
   .outage .fyi-legend-confirmed { background: var(--fyi-map-confirmed); }
   .outage .fyi-legend-marker { background: var(--fyi-map-marker); }
   .outage .fyi-legend-scheduled { background: var(--fyi-map-scheduled); }
   .outage .fyi-legend-planned { background: var(--fyi-map-planned); }
-  .outage .fyi-legend-finished { background: var(--fyi-map-finished); }
-  .outage .fyi-legend-note { padding-left: 20px; }
+  .outage .fyi-legend-finished { background: var(--fyi-map-finished); opacity: 0.6; }
+  .outage .fyi-legend-note { padding-left: 22px; }
 
-  .outage .fyi-attribution {
-    margin: 12px 0 0;
-    color: var(--ink-3);
-    font: 11px/1.45 var(--font-mono);
+  .outage .fyi-attribution { margin-top: 12px; color: var(--muted); font-size: 15px; line-height: 1.4; }
+  .outage .fyi-attribution a { color: inherit; text-decoration: underline; text-underline-offset: 0.2em; }
+
+  @media (max-width: 759px) {
+    .outage .fyi-map-layout:has(.fyi-map-activated:not([hidden])) {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .outage .fyi-map-activated { order: -1; margin: 0 0 20px; }
   }
 
-  .outage .fyi-attribution a { color: inherit; }
+  @media (min-width: 760px) {
+    .outage .fyi-map-layout:has(.fyi-map-activated:not([hidden])) {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(360px, 480px);
+      align-items: start;
+      gap: 32px;
+    }
 
-  /* ── Browse ──────────────────────────────────────────────────────────── */
-
-  .outage .browse {
-    margin-top: clamp(48px, 7vw, 72px);
-    padding-top: 24px;
-    border-top: 1px solid var(--line-2);
+    .outage .fyi-map-activated { margin-top: 0; }
+    .outage [data-fyi-map-canvas] { height: 390px; }
+    .outage .fyi-window-list { max-height: 390px; }
   }
 
-  .outage .browse-head h2 {
-    margin: 0;
-    font-family: var(--font-display);
-    font-size: var(--text-title);
-    font-weight: 700;
-    line-height: 1.1;
-    letter-spacing: -0.01em;
-  }
+  /* ── Schedule (dark) ─────────────────────────────────────────────────── */
 
-  .outage .browse-head p {
-    max-width: 42em;
-    margin: 8px 0 0;
-    color: var(--ink-2);
-    font-size: 14px;
-    line-height: 1.5;
-  }
+  .outage .browse { padding-block: clamp(72px, 9vw, 130px); }
 
-  .outage .browse-disclosure {
-    margin-top: 18px;
-    border-top: 1px solid var(--line);
-    border-bottom: 1px solid var(--line);
-  }
+  .outage .browse-head { margin-bottom: clamp(24px, 3vw, 36px); }
+  .outage .browse-head p { max-width: 34em; margin-top: 16px; color: var(--muted); }
 
   .outage .browse-toggle {
-    display: flex;
-    list-style: none;
-    align-items: center;
-    justify-content: space-between;
-    width: 100%;
-    gap: 16px;
-    min-height: 56px;
-    color: var(--ink);
-    font-family: var(--font-sans);
-    font-size: 16px;
-    font-weight: 600;
-    line-height: 1.3;
-    letter-spacing: 0;
-    text-transform: none;
-    cursor: pointer;
-  }
-  .outage .browse-toggle > span:first-child { font-size: 16px; font-weight: 600; }
-  .outage .browse-preview {
-    max-width: 32em;
-    color: var(--ink-2);
-    font-family: var(--font-mono);
-    font-size: 11px;
-    font-variant-numeric: tabular-nums;
-    line-height: 1.4;
-    text-align: right;
+    padding: clamp(14px, 1.6vw, 20px) clamp(18px, 2vw, 26px);
+    border-radius: var(--r-tile);
+    background: var(--card);
+    transition: background-color 0.2s ease;
   }
 
-  .outage .browse-toggle:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; }
-  .outage .browse-panel { padding: 20px 0 28px; }
+  .outage .browse-toggle:hover { background: #1D1D20; }
+  .outage .browse-panel { padding-top: clamp(24px, 3vw, 40px); }
 
   .outage .toolbar {
     display: flex;
     flex-wrap: wrap;
     align-items: flex-end;
-    gap: 12px 24px;
-    margin: 0;
+    gap: 12px 8px;
   }
-
-  /* `display: flex` outranks the UA's [hidden] rule. */
-  .outage .toolbar[hidden] { display: none; }
 
   .outage .types {
     display: flex;
     flex-wrap: wrap;
-    align-items: center;
-    gap: 6px 16px;
+    gap: 8px;
     min-width: 0;
     margin: 0;
     padding: 0;
@@ -980,75 +1001,124 @@ const optionLabel = ({ value, lgus }: Suggestion) =>
 
   .outage .types legend,
   .outage .cities-lab {
-    margin: 0 12px 0 0;
-    color: var(--ink-2);
-    font-size: 12px;
+    float: left;
+    width: 100%;
+    margin-bottom: 2px;
+    padding: 0;
+    color: var(--muted);
+    font-size: 15px;
     font-weight: 600;
     line-height: 1.3;
   }
 
-  .outage .check {
+  .outage .cities-lab { float: none; margin-bottom: 10px; }
+
+  /* A checkbox drawn as a pill. The input stays in the tab order under it; checked is a
+     light fill with ink text plus a tick, so the state never rests on colour alone. */
+  .outage .check { position: relative; display: inline-flex; cursor: pointer; }
+
+  .outage .check input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+    cursor: pointer;
+  }
+
+  .outage .check span {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 44px;
+    padding: 0 16px 0 14px;
+    border-radius: var(--r-pill);
+    background: var(--soft);
+    font-size: 16px;
+    font-weight: 500;
+    line-height: 1;
+    letter-spacing: -0.015em;
+    transition: background-color 0.2s ease, color 0.2s ease;
+  }
+
+  /* The tick box: a ring while unchecked, a drawn tick once checked. */
+  .outage .check span::before {
+    content: '';
+    flex: none;
+    width: 16px;
+    height: 16px;
+    border: 1.5px solid currentColor;
+    border-radius: 5px;
+    opacity: 0.6;
+  }
+
+  .outage .check:hover span { background: var(--soft-hover); }
+  .outage .check input:checked + span { background: #F5F5F7; color: var(--ink); }
+
+  .outage .check input:checked + span::before {
+    border-color: var(--ink);
+    background:
+      var(--ink)
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.6 8.3 6.7 11.3 12.4 5' fill='none' stroke='%23F5F5F7' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+      center / 100% no-repeat;
+    opacity: 1;
+  }
+
+  .outage .check input:focus-visible + span { outline: 3px solid var(--accent); outline-offset: 3px; }
+
+  .outage .note {
+    max-width: 44em;
+    margin-top: 16px;
+    color: var(--wait);
+    font-size: 15px;
+    line-height: 1.4;
+  }
+
+  .outage .cities { margin-top: 28px; }
+  .outage .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+
+  .outage .chip {
     display: inline-flex;
     align-items: center;
     gap: 8px;
-    min-height: 40px;
-    font-size: 14px;
-    font-weight: 500;
-    line-height: 1.4;
-    cursor: pointer;
-  }
-
-  .outage .check input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
-  .outage .history-toggle { color: var(--ink-2); }
-
-  .outage .note {
-    margin: 12px 0 0;
-    max-width: 42em;
-    color: var(--wait);
-    font-size: 13px;
-    line-height: 1.5;
-  }
-
-  .outage .cities { margin-top: 24px; }
-
-  .outage .chips {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px 16px;
-    margin-top: 8px;
-  }
-
-  .outage .chip {
-    position: relative;
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
     min-height: 44px;
-    padding: 0;
-    color: var(--ink);
-    background: none;
+    padding: 0 16px;
     border: 0;
-    font-family: var(--font-sans);
+    border-radius: var(--r-pill);
+    background: var(--soft);
+    color: var(--fg);
+    font-size: 16px;
+    font-weight: 500;
+    line-height: 1;
+    letter-spacing: -0.015em;
     text-align: left;
-    cursor: pointer;
+    transition: background-color 0.2s ease, color 0.2s ease;
   }
 
-  .outage .chip-name { font-size: 13px; font-weight: 500; line-height: 1.4; }
-  .outage .chip-n { color: var(--ink-2); font-family: var(--font-mono); font-size: 11px; font-weight: 500; font-variant-numeric: tabular-nums; }
+  .outage .chip:hover { background: var(--soft-hover); }
+  .outage .chip-n { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .outage .chip-n:empty,
   .outage .chip-tick { display: none; }
-  .outage .chip[data-quiet] .chip-name { color: var(--ink-3); }
-  .outage .chip[aria-pressed='true'] .chip-name { text-decoration: underline; text-underline-offset: 3px; }
+  .outage .chip[data-quiet] .chip-name { color: var(--muted); }
+  /* Pressed is a light fill with ink text. */
+  .outage .chip[aria-pressed='true'] { background: #F5F5F7; color: var(--ink); }
+  .outage .chip[aria-pressed='true'] .chip-name { color: var(--ink); }
+  .outage .chip[aria-pressed='true'] .chip-n { color: var(--slate); }
 
   .outage .list-head {
-    margin: 28px 0 0;
-    font-size: 16px;
+    margin-top: clamp(32px, 4vw, 48px);
+    font-size: 19px;
     font-weight: 600;
-    line-height: 1.35;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.3;
+    letter-spacing: -0.02em;
   }
 
   /* ── Published date controls ─────────────────────────────────────────── */
 
-  .outage .fortnight { margin-top: 12px; }
+  .outage .fortnight { margin-top: 14px; }
+
   .outage .date-set {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -1057,92 +1127,95 @@ const optionLabel = ({ value, lgus }: Suggestion) =>
 
   .outage .fn-day {
     display: grid;
-    grid-template-columns: auto 1fr auto;
-    align-items: center;
-    gap: 5px;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: baseline;
+    gap: 8px;
     min-width: 44px;
-    min-height: 52px;
-    padding: 6px 8px;
-    color: var(--ink);
-    background: transparent;
-    border: 1px solid var(--line-control);
-    border-radius: var(--radius-sm);
-    font-family: var(--font-sans);
+    min-height: 56px;
+    padding: 10px 16px;
+    border: 0;
+    border-radius: 14px;
+    background: var(--card);
+    color: var(--fg);
     text-align: left;
-    cursor: pointer;
+    transition: background-color 0.2s ease, color 0.2s ease;
   }
 
-  .outage .fn-weekday { color: var(--ink-2); font-family: var(--font-mono); font-size: 10px; font-weight: 500; letter-spacing: 0.04em; text-transform: uppercase; }
-  .outage .fn-date { min-width: 0; font-size: 13px; font-weight: 600; line-height: 1.2; white-space: nowrap; }
-  .outage .fn-count { color: var(--ink-2); font-family: var(--font-mono); font-size: 11px; font-weight: 500; font-variant-numeric: tabular-nums; }
-  .outage .fn-day[data-past] { color: var(--ink-2); }
+  .outage .fn-day:hover { background: #1D1D20; }
+  .outage .fn-weekday { color: var(--muted); font-size: 15px; font-weight: 500; }
+  .outage .fn-date { min-width: 0; font-size: 17px; font-weight: 600; letter-spacing: -0.02em; white-space: nowrap; }
+  .outage .fn-count { color: var(--muted); font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .outage .fn-day[data-past] .fn-date { color: var(--muted); }
+  /* Today is named by its weekday in the accent; a day with power out now by its count. */
+  .outage .fn-day[data-today] .fn-weekday { color: var(--accent); font-weight: 600; }
   .outage .fn-day[data-live] .fn-count { color: var(--out); }
-  .outage .fn-day[data-today],
-  .outage .fn-day[aria-pressed='true'] { border-color: var(--accent); }
-  .outage .fn-day:hover { border-color: var(--accent); color: var(--accent); }
-  .outage .fn-day:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
 
-  .outage .more-dates { margin-top: 12px; }
-  .outage .more-dates .date-set { margin-top: 4px; }
+  .outage .fn-day[aria-pressed='true'] {
+    --muted: var(--slate);
+    --accent: var(--blue);
+    --out: #B3261E;
+    background: #F5F5F7;
+    color: var(--ink);
+  }
 
-  .outage .archive-more { margin-top: 32px; }
-  .outage .archive-more .day { margin-top: 24px; }
-  .outage .day:focus-visible { outline: 3px solid var(--accent); outline-offset: 6px; }
+  .outage .fn-day[aria-pressed='true'] .fn-date { color: var(--ink); }
+
+  .outage .more-dates { margin-top: 6px; }
+  .outage .more-dates .date-set { margin-top: 6px; }
+
+  .outage .archive-more { margin-top: clamp(24px, 3vw, 36px); }
 
   /* ── Day sections and the hour rail ──────────────────────────────────── */
 
-  /* Days separate more than rows do, and clear the sticky site header when the fortnight
-     rule scrolls to one. */
   .outage .day {
-    margin: 48px 0 0;
-    scroll-margin-top: 80px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: clamp(32px, 4vw, 52px);
+    scroll-margin-top: 12px;
   }
+
+  .outage .archive-more .day:first-of-type { margin-top: 20px; }
+  .outage .day:focus-visible { outline-offset: 8px; border-radius: 4px; }
 
   .outage .day-head {
     display: flex;
+    flex-wrap: wrap;
     align-items: baseline;
     justify-content: space-between;
-    gap: 16px;
-    padding: 12px 0 8px;
-    border-bottom: 1px solid var(--line-2);
+    gap: 4px 16px;
+    margin-bottom: 6px;
   }
 
+  /* Day headings carry the .h3 role. */
   .outage .day-name {
     display: inline-flex;
+    flex-wrap: wrap;
     align-items: baseline;
-    gap: 8px;
+    gap: 0 12px;
     min-width: 0;
-    margin: 0;
-    font-size: 17px;
-    font-weight: 400;
-    line-height: 1.2;
+    font-size: clamp(24px, 2.4vw, 32px);
+    line-height: 1.1;
+    letter-spacing: -0.03em;
   }
 
-  .outage .day-rel { font-weight: 600; letter-spacing: -0.01em; }
+  .outage .day-date { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 
-  /* A tab-like underline under the word, not a chip. */
-  .outage .day-rel[data-today] { padding-bottom: 2px; border-bottom: 2px solid var(--ink); }
-
-  .outage .day-date,
   .outage .day-count {
-    color: var(--ink-2);
-    font-family: var(--font-mono);
-    font-size: 12px;
-    font-weight: 500;
+    color: var(--muted);
+    font-size: 15px;
     font-variant-numeric: tabular-nums;
-    line-height: 1.2;
+    line-height: 1.3;
     white-space: nowrap;
   }
 
-  .outage .day-date { letter-spacing: 0.04em; text-transform: uppercase; }
-
   /* The rail is the page's one device at day scale: every window that starts that day,
-     drawn to scale across 24 hours. 22px of plot plus a 14px label row, exactly 36px at
-     one row or at seventy-five. */
+     drawn to scale across 24 hours. 22px of plot plus a label row, exactly 38px at one
+     row or at seventy-five. */
   .outage .rail {
     position: relative;
-    height: 36px;
-    margin: 8px 0 4px;
+    height: 38px;
+    margin-bottom: 6px;
   }
 
   .outage .rail::after {
@@ -1152,7 +1225,7 @@ const optionLabel = ({ value, lgus }: Suggestion) =>
     right: 0;
     left: 0;
     height: 1px;
-    background: var(--line-2);
+    background: var(--soft-hover);
   }
 
   .outage .rail-tick {
@@ -1160,19 +1233,17 @@ const optionLabel = ({ value, lgus }: Suggestion) =>
     top: 16px;
     width: 1px;
     height: 5px;
-    background: var(--line-2);
+    background: var(--soft-hover);
   }
 
   .outage .rail-hour {
     position: absolute;
-    top: 25px;
-    color: var(--ink-3);
-    font-family: var(--font-mono);
-    font-size: 10px;
+    top: 26px;
+    color: var(--muted);
+    font-size: 12px;
     font-weight: 500;
     font-variant-numeric: tabular-nums;
     line-height: 1;
-    letter-spacing: 0.06em;
     white-space: nowrap;
     transform: translateX(-50%);
   }
@@ -1180,171 +1251,128 @@ const optionLabel = ({ value, lgus }: Suggestion) =>
   .outage .rail-hour[data-edge='start'] { transform: none; }
   .outage .rail-hour[data-edge='end'] { transform: translateX(-100%); }
 
-  /* Density is alpha stacking, not lane assignment: two windows overlapping darken, one
+  /* Density is alpha stacking, not lane assignment: two windows overlapping lighten, one
      stacked band of seventy-five goes solid, and the rail never changes height. */
   .outage .rail-block {
     position: absolute;
-    top: 13px;
+    top: 12px;
     height: 8px;
-    min-width: 2px;
-    background: var(--strip-next);
+    min-width: 3px;
+    border-radius: 2px;
+    background: rgba(245, 245, 247, 0.5);
   }
 
-  .outage .rail-block[data-state='done'] { background: var(--strip-done); }
+  .outage .rail-block[data-state='done'] { background: rgba(245, 245, 247, 0.16); }
   .outage .rail-block[data-state='live'] { background: var(--out); }
 
-  /* Hatched blocks carry the same 0.16 wash the ink fills use: stripes alone align in
-     phase, so stacked hatches would never darken. */
+  /* Hatched blocks carry a wash under the stripes: stripes alone align in phase, so
+     stacked hatches would never build up. */
   .outage .rail-block[data-possible] {
-    background-color: color-mix(in srgb, var(--wait) 16%, transparent);
+    background-color: color-mix(in srgb, var(--wait) 20%, transparent);
     background-image: var(--hatch);
   }
 
   .outage .rail-block[data-possible][data-state='done'] { opacity: 0.35; }
 
-  /* Ink, not hue: the same cursor as the row bars and the now line. */
+  /* The same cursor as the row bars and the now line. */
   .outage .rail-now {
     position: absolute;
-    top: -4px;
+    top: 0;
     bottom: 13px;
-    width: 1px;
-    background: var(--ink);
+    width: 2px;
+    margin-left: -1px;
+    border-radius: 1px;
+    background: var(--fg);
   }
 
   /* ── Rows ────────────────────────────────────────────────────────────── */
 
+  /* A row is a Graphite card: time, then area and streets, then the state badge. */
   .outage .row {
     position: relative;
     display: grid;
     grid-template-areas:
       'time body state'
       'bar  body state';
-    grid-template-columns: 148px minmax(0, 1fr) 128px;
+    grid-template-columns: minmax(170px, 23%) minmax(0, 1fr) minmax(112px, auto);
     grid-template-rows: auto 1fr;
-    column-gap: 24px;
-    padding: 20px 0;
-    border-bottom: 1px solid var(--line);
+    column-gap: 28px;
+    padding: clamp(18px, 2vw, 26px);
+    border-radius: var(--r-tile);
+    background: var(--card);
   }
 
   /* Three hundred-odd rows: letting the off-screen ones skip layout and paint is what
-     keeps a keystroke cheap. Live rows opt out, because paint containment would clip the
-     gutter rule below; there are 0 to 5 of them in 300. */
+     keeps a keystroke cheap. */
   .outage .row:not([data-state='live']) {
     content-visibility: auto;
-    contain-intrinsic-size: auto 190px;
+    contain-intrinsic-size: auto 150px;
   }
 
-  /* Scannable while flinging the scroll in a way a 13px word is not, and only where power
-     is actually out: a possible window inside its slot gets a hatch, never a red rule. */
-  .outage .row[data-state='live']:not([data-possible])::before {
-    content: '';
-    position: absolute;
-    top: -1px;
-    bottom: -1px;
-    left: -12px;
-    width: 3px;
-    background: var(--out);
-  }
-
-  .outage .row-time { grid-area: time; }
+  .outage .row-time { grid-area: time; min-width: 0; }
 
   .outage .row-range {
-    margin: 0;
-    font-family: var(--font-mono);
-    font-size: 15px;
-    font-weight: 500;
+    font-weight: 600;
     font-variant-numeric: tabular-nums;
     line-height: 1.3;
-    letter-spacing: -0.01em;
+    letter-spacing: -0.02em;
   }
 
-  /* Two lines on desktop, and never a break inside one clock. */
-  .outage .row-clock { display: block; white-space: nowrap; }
+  /* Never a break inside one clock. */
+  .outage .row-clock { display: inline-block; white-space: nowrap; }
 
   .outage .row[data-state='cancelled'] .row-range { text-decoration: line-through; }
 
   .outage .row-span,
   .outage .row-next {
-    margin: 2px 0 0;
-    color: var(--ink-2);
-    font-family: var(--font-mono);
-    font-size: 12px;
+    margin-top: 2px;
+    color: var(--muted);
+    font-size: 15px;
     font-variant-numeric: tabular-nums;
     line-height: 1.3;
   }
 
-  .outage .row-next { font-family: var(--font-sans); }
-
-  /* The row's own 24-hour axis, which is what retired the 6px state dot. The clocks above
-     it are the accessible version. */
+  /* The row's own 24-hour axis: a soft track with the window drawn to scale on it. The
+     clocks above it are the accessible version. */
   .outage .row-bar {
     position: relative;
     grid-area: bar;
     align-self: start;
-    height: 10px;
-    margin-top: 8px;
-  }
-
-  .outage .row-bar::before {
-    content: '';
-    position: absolute;
-    top: 5px;
-    right: 0;
-    left: 0;
-    height: 1px;
-    background: var(--line);
-  }
-
-  /* Quarter-day ticks under the row bar, and every line in it is a time. The day rail
-     draws its own through .rail-tick spans. */
-  .outage .ticks::after {
-    content: '';
-    position: absolute;
-    right: 0;
-    bottom: 0;
-    left: 0;
-    height: 4px;
-    background-image:
-      linear-gradient(var(--line-2), var(--line-2)),
-      linear-gradient(var(--line-2), var(--line-2)),
-      linear-gradient(var(--line-2), var(--line-2)),
-      linear-gradient(var(--line-2), var(--line-2)),
-      linear-gradient(var(--line-2), var(--line-2));
-    background-repeat: no-repeat;
-    background-size: 1px 100%;
-    background-position: 0% 100%, 25% 100%, 50% 100%, 75% 100%, 100% 100%;
+    max-width: 240px;
+    height: 6px;
+    margin-top: 14px;
+    border-radius: var(--r-pill);
+    background: var(--soft);
   }
 
   .outage .row-seg {
     position: absolute;
-    top: 3px;
-    height: 4px;
-    min-width: 2px;
-    background: var(--bar-next);
+    top: 0;
+    height: 6px;
+    min-width: 4px;
+    border-radius: var(--r-pill);
+    background: rgba(245, 245, 247, 0.7);
   }
 
-  .outage .row[data-state='done'] .row-seg { background: var(--bar-done); }
+  .outage .row[data-state='done'] .row-seg { background: rgba(245, 245, 247, 0.28); }
   .outage .row[data-state='live'] .row-seg { background: var(--out); }
 
+  /* Cancelled: the window as an empty outline. */
   .outage .row[data-state='cancelled'] .row-seg {
     background: transparent;
-    box-shadow: inset 0 0 0 1px var(--ink-3);
-  }
-
-  .outage .row[data-state='cancelled'] .row-seg::after {
-    content: '';
-    position: absolute;
-    top: 1px;
-    right: 0;
-    left: 0;
-    height: 1px;
-    background: var(--ink-3);
+    outline: 1px solid var(--muted);
+    outline-offset: -1px;
   }
 
   /* Possible outranks every confirmed fill: a mapped window NGCP never called is not an
      outage, whatever the clock says. */
-  .outage .row[data-possible] .row-seg { background: var(--hatch); }
-  .outage .row[data-possible][data-state='done'] .row-seg { opacity: 0.35; }
+  .outage .row[data-possible] .row-seg {
+    background-color: color-mix(in srgb, var(--wait) 20%, transparent);
+    background-image: var(--hatch);
+  }
+
+  .outage .row[data-possible][data-state='done'] .row-seg { opacity: 0.45; }
+
   /* A cancelled possible slot is neither a live hatch nor a future window. */
   .outage .row[data-state='cancelled'][data-possible] .row-seg {
     background: transparent;
@@ -1353,19 +1381,20 @@ const optionLabel = ({ value, lgus }: Suggestion) =>
 
   .outage .row-now {
     position: absolute;
-    top: 0;
-    width: 1px;
-    height: 10px;
-    background: var(--ink);
+    top: -4px;
+    width: 2px;
+    height: 14px;
+    margin-left: -1px;
+    border-radius: 1px;
+    background: var(--fg);
   }
 
   .outage .row-body { grid-area: body; min-width: 0; }
 
   .outage .row-area {
-    margin: 0;
-    font-size: 17px;
-    line-height: 1.4;
-    letter-spacing: -0.011em;
+    font-weight: 600;
+    line-height: 1.35;
+    letter-spacing: -0.02em;
     text-wrap: pretty;
   }
 
@@ -1376,10 +1405,10 @@ const optionLabel = ({ value, lgus }: Suggestion) =>
     -webkit-line-clamp: 1;
     line-clamp: 1;
     overflow: hidden;
-    margin: 4px 0 0;
-    color: var(--ink-2);
-    font-size: 14px;
-    line-height: 1.5;
+    margin-top: 4px;
+    color: var(--muted);
+    font-size: 17px;
+    line-height: 1.4;
   }
 
   .outage .row-streets.open {
@@ -1390,284 +1419,233 @@ const optionLabel = ({ value, lgus }: Suggestion) =>
   }
 
   .outage .row-tags {
-    margin: 4px 0 0;
-    color: var(--ink-3);
-    font-size: 13px;
-    line-height: 1.5;
+    margin-top: 6px;
+    color: var(--muted);
+    font-size: 15px;
+    line-height: 1.4;
     overflow-wrap: anywhere;
   }
 
-  /* Ink with a hairline underline, not a link: a day of 75 clamped rows must not read as
-     75 blue links. */
+  /* Text with a quiet underline, not a link colour: a day of 75 clamped rows must not
+     read as 75 blue links. Each one is still a 44px target. */
   .outage .row-more {
+    display: flex;
+    align-items: center;
+    width: fit-content;
+    min-height: 44px;
     padding: 0;
-    color: var(--ink);
-    background: none;
     border: 0;
-    font-family: var(--font-sans);
-    font-size: 13px;
+    background: none;
+    color: var(--fg);
+    font-size: 15px;
     font-weight: 500;
-    line-height: 1.4;
+    line-height: 1.3;
+    letter-spacing: -0.005em;
+    text-align: left;
     text-decoration: underline;
-    text-decoration-color: var(--line-2);
-    text-underline-offset: 2px;
-    cursor: pointer;
+    text-decoration-color: var(--soft-hover);
+    text-decoration-thickness: 0.08em;
+    text-underline-offset: 0.25em;
+    transition: text-decoration-color 0.2s ease;
   }
 
-  .outage .row-area .row-more { margin-left: 6px; }
-  .outage .row-streets-more { display: inline-block; margin-top: 8px; }
+  .outage .row-more:hover { text-decoration-color: currentColor; }
 
-  .outage details { margin: 8px 0 0; }
+  .outage .row details { margin-top: 2px; }
 
-  .outage summary {
+  .outage .row summary {
     display: inline-flex;
     align-items: center;
     gap: 8px;
     width: fit-content;
-    color: var(--ink-3);
-    font-size: 12px;
-    font-weight: 500;
+    min-height: 44px;
+    list-style: none;
+    color: var(--muted);
+    font-size: 15px;
+    font-weight: 600;
     line-height: 1.2;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
     cursor: pointer;
+    transition: color 0.2s ease;
   }
 
-  .outage summary::-webkit-details-marker { display: none; }
-  .outage summary:hover,
-  .outage details[open] summary { color: var(--ink); }
-  .outage summary svg { width: 10px; height: 10px; transition: transform 160ms var(--ease); }
-  .outage details[open] summary svg { transform: rotate(90deg); }
+  .outage .row summary::-webkit-details-marker { display: none; }
+  .outage .row summary:hover,
+  .outage .row details[open] summary { color: var(--fg); }
+  .outage .row summary svg { width: 10px; height: 10px; }
+  .outage .row details[open] summary svg { transform: rotate(90deg); }
 
   .outage .why-body {
-    margin-top: 12px;
+    display: grid;
+    gap: 8px;
     max-width: 44em;
-    padding-left: 12px;
-    border-left: 1px solid var(--line);
+    margin-top: 4px;
+    padding: 14px 16px;
+    border-radius: 14px;
+    background: var(--soft);
   }
 
-  .outage .why-body p { margin: 0 0 8px; color: var(--ink-2); font-size: 14px; line-height: 1.55; }
-  .outage .why-body p:last-child { margin-bottom: 0; }
-  .outage .why-body a { color: var(--accent); font-size: 13px; }
+  .outage .why-body p { color: var(--muted); font-size: 16px; line-height: 1.45; }
 
-  .outage .row-state { grid-area: state; padding-top: 1px; text-align: right; }
+  .outage .why-body a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    margin-block: -10px;
+    color: var(--accent);
+    font-weight: 600;
+    text-decoration: underline;
+    text-decoration-thickness: 0.08em;
+    text-underline-offset: 0.2em;
+  }
 
+  .outage .row-state {
+    display: flex;
+    grid-area: state;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 6px;
+    text-align: right;
+  }
+
+  /* The state word is the badge. Out now is the light fill with ink text. */
   .outage .row-word {
-    display: block;
-    font-size: 13px;
-    font-weight: 500;
-    line-height: 1.4;
+    padding: 6px 12px;
+    border-radius: var(--r-pill);
+    background: var(--soft);
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.3;
+    white-space: nowrap;
   }
 
-  .outage .row[data-state='live'] .row-word { color: var(--out); font-weight: 600; }
-  .outage .row[data-state='live'][data-possible] .row-word { color: var(--wait); }
-  .outage .row[data-state='upcoming'] .row-word { color: var(--ink-2); }
-  .outage .row[data-state='upcoming'][data-when='today'] .row-word { color: var(--ink); }
+  .outage .row[data-state='live'] .row-word { background: #F5F5F7; color: var(--ink); }
+  .outage .row[data-state='live'][data-possible] .row-word { background: var(--soft); color: var(--wait); }
+  .outage .row[data-state='upcoming'] .row-word { color: var(--muted); }
+  .outage .row[data-state='upcoming'][data-when='today'] .row-word { color: var(--fg); }
+  .outage .row[data-state='upcoming'][data-possible] .row-word { color: var(--wait); }
 
   .outage .row[data-state='done'] .row-word,
   .outage .row[data-state='cancelled'] .row-word,
-  .outage .row[data-state='unknown'] .row-word { color: var(--ink-3); font-weight: 400; }
+  .outage .row[data-state='unknown'] .row-word { color: var(--muted); font-weight: 500; }
 
   .outage .row-sub {
-    display: block;
-    margin-top: 2px;
-    color: var(--ink-2);
-    font-family: var(--font-mono);
-    font-size: 12px;
+    padding-right: 4px;
+    color: var(--muted);
+    font-size: 15px;
     font-variant-numeric: tabular-nums;
     line-height: 1.3;
   }
 
+  .outage .row[data-state='live']:not([data-possible]) .row-sub { color: var(--out); }
+
   .outage .row[data-state='done'] .row-area,
   .outage .row[data-state='cancelled'] .row-area,
   .outage .row[data-state='done'] .row-range,
-  .outage .row[data-state='cancelled'] .row-range { color: var(--ink-2); }
+  .outage .row[data-state='cancelled'] .row-range { color: var(--muted); }
 
   /* ── The now line ────────────────────────────────────────────────────── */
 
-  /* One 1px rule at page scale, the same cursor as the row bars and the day rail.
-     Everything above it has started; everything below is still ahead. */
+  /* One rule at page scale, the same cursor as the row bars and the day rail. Everything
+     above it has started; everything below is still ahead. */
   .outage .now-line {
-    position: relative;
-    height: 0;
-    margin-top: -1px;
-    border-top: 1px solid var(--ink);
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin-block: 6px;
   }
 
-  /* Nothing has started yet today, so the line sits straight under the rail. Its label
-     and the rail's own "12 MN" would otherwise read as one cramped stack. */
-  .outage .rail + .now-line { margin-top: 10px; }
+  .outage .now-line::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: var(--soft-hover);
+  }
 
   .outage .now-line span {
-    position: absolute;
-    top: -7px;
-    right: 0;
-    padding-left: 8px;
-    color: var(--ink);
-    background: var(--bg);
-    font: 600 11px/1 var(--font-mono);
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
+    font-size: 15px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.3;
   }
 
-  /* ── Loading, empty, footer ──────────────────────────────────────────── */
+  /* ── Loading and empty ───────────────────────────────────────────────── */
 
-  /* Placeholders on the real row grid, with solid rules where the bars go. A sweeping
-     gradient would be decoration pretending to be progress. */
-  .outage .skel .sk { display: block; height: 10px; background: var(--line); }
-  .outage .skel .sk-t { width: 84%; height: 12px; }
-  .outage .skel .sk-a { width: 62%; height: 12px; }
-  .outage .skel .sk-b { width: 38%; margin-top: 8px; }
-
-  .outage .skel .sk-bar {
-    position: absolute;
-    top: 3px;
-    left: 12%;
-    width: 34%;
-    height: 4px;
-    background: var(--line);
-  }
+  /* Placeholders on the real row grid, as flat soft blocks. A sweeping gradient would be
+     decoration pretending to be progress. */
+  .outage .skel .sk { display: block; height: 12px; border-radius: 6px; background: var(--soft); }
+  .outage .skel .sk-t { width: 84%; height: 14px; }
+  .outage .skel .sk-a { width: 62%; height: 14px; }
+  .outage .skel .sk-b { width: 38%; margin-top: 10px; }
+  .outage .skel .sk-bar { display: none; }
 
   .outage .empty {
-    margin: 48px 0 0;
-    max-width: 34em;
-    color: var(--ink-2);
-    font-size: 17px;
-    line-height: 1.5;
-  }
-
-  .outage .empty p { margin: 0; }
-  .outage .empty .txtbtn { margin-top: 8px; }
-  .outage .empty .txtbtn[hidden] { display: none; }
-
-
-  .outage .outage-foot {
-    margin: 96px 0 0;
-    padding-top: 24px;
-    border-top: 1px solid var(--line-2);
-  }
-
-  .outage .stamp {
-    margin: 0;
-    max-width: 44em;
-    color: var(--ink-2);
-    font-family: var(--font-mono);
-    font-size: 12px;
-    font-variant-numeric: tabular-nums;
-    line-height: 1.55;
-  }
-
-  .outage .sources {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px 24px;
-    margin: 12px 0 24px;
-    font-size: 13px;
-  }
-
-  .outage .sources a { color: var(--accent); text-decoration-color: currentcolor; }
-
-  .outage .fine {
-    margin: 0 0 12px;
-    max-width: 44em;
-    color: var(--ink-2);
-    font-size: 13px;
-    line-height: 1.6;
-  }
-
-  .outage .outage-foot > p:last-child { margin-bottom: 0; }
-
-  /* Who made this. One line, the fine-print register, on its own rule so it reads as a
-     signature and not as another disclaimer. */
-  .outage .built {
-    margin: 24px 0 0;
-    padding-top: 16px;
-    max-width: 44em;
-    border-top: 1px solid var(--line);
-    color: var(--ink-2);
-    font-size: 13px;
-    line-height: 1.6;
-  }
-
-  .outage .built a {
-    color: var(--accent);
+    max-width: 30em;
+    margin-top: clamp(32px, 4vw, 48px);
+    font-size: clamp(21px, 2.1vw, 28px);
     font-weight: 500;
-    text-decoration-color: currentcolor;
+    line-height: 1.3;
+    letter-spacing: -0.022em;
   }
 
-  /* ── First task zone ─────────────────────────────────────────────────── */
+  .outage .empty .txtbtn { margin-top: 18px; }
 
-  @media (min-width: 900px) {
-    .outage .ask { display: block; }
+  /* ── The source (light) ──────────────────────────────────────────────── */
 
-    .outage .task-zone {
-      display: grid;
-      grid-template-columns: minmax(20rem, 0.8fr) minmax(0, 1.2fr);
-      column-gap: clamp(24px, 3vw, 36px);
-      row-gap: 24px;
-      align-items: start;
-    }
+  .outage .outage-foot { padding-block: clamp(72px, 9vw, 130px) clamp(40px, 6vw, 80px); }
 
-    .outage .verdict { margin: 0; }
-    .outage .task-zone > .evidence {
-      grid-column: 1 / -1;
-      margin-top: 0;
-    }
-    .outage .task-zone > .evidence ol {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 16px 32px;
-    }
-    .outage .task-zone > .evidence li { padding: 0; border-top: 0; }
-    .outage .browse { max-width: 60rem; }
-  }
-  .outage .task-zone,
-  .outage .browse,
-  .outage .locator,
-  .outage .verdict,
-  .outage .evidence { min-width: 0; }
-
-  @media (max-width: 759px) {
-    .outage .fyi-map-layout:has(.fyi-map-activated:not([hidden])) {
-      display: flex;
-      flex-direction: column;
-    }
-
-    .outage .fyi-map-activated {
-      order: -1;
-      margin: 0 0 20px;
-    }
+  .outage .source-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    gap: 24px clamp(32px, 6vw, 96px);
   }
 
-  @media (min-width: 760px) {
-    .outage .fyi-map-layout:has(.fyi-map-activated:not([hidden])) {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) minmax(360px, 440px);
-      align-items: start;
-      gap: 32px;
-    }
+  .outage .source-grid > .h2 { align-self: start; }
+  .outage .source-body { min-width: 0; }
+  .outage .source-body > * + * { margin-top: 1em; }
 
-    .outage .fyi-map-activated { margin-top: 0; }
-    .outage [data-fyi-map-canvas] { height: 390px; }
-    .outage .fyi-window-list { max-height: 390px; }
+  /* What was checked and when, written by the page once the feed has loaded. */
+  .outage .stamp {
+    padding: 16px 20px;
+    border-radius: var(--r-tile);
+    background: var(--card);
+    color: var(--muted);
+    font-size: 15px;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
   }
 
+  .outage .stamp:empty { display: none; }
 
-  @media (max-width: 559px) {
-    .outage .types { gap: 4px 14px; }
-    .outage .date-set { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .outage .browse-toggle { align-items: flex-start; flex-direction: column; gap: 2px; padding: 8px 0; }
-    .outage .browse-preview { max-width: none; text-align: left; }
-    .outage .fyi-toggle { align-items: flex-start; flex-direction: column; gap: 2px; padding: 8px 0; }
-    .outage .fyi-preview { max-width: none; text-align: left; }
+  .outage .sources { display: grid; justify-items: start; gap: 2px; }
+  .outage .sources a { display: inline-flex; align-items: center; min-height: 44px; }
+
+  .outage .built { color: var(--muted); font-size: 15px; line-height: 1.4; }
+
+  @media (max-width: 900px) {
+    .outage .source-grid { grid-template-columns: minmax(0, 1fr); }
   }
-
 
   /* ── Phone ───────────────────────────────────────────────────────────── */
 
-  @media (max-width: 680px) {
-    .outage h1 { max-width: none; }
-    /* One step shorter, still well past the 44px a thumb needs. */
+  @media (max-width: 760px) {
+    /* The field and the answer stay on the first screen; the same facts are in the
+       confidence line and the source block. */
+    .outage .trust-line { display: none; }
     .outage .field { height: 52px; }
+    .outage input[type='text'] { font-size: 17px; }
+    .outage .ask-row .btn { min-height: 52px; padding: 0 18px; }
+    .outage .verdict { padding: 20px; }
+
+    .outage .fyi-toggle,
+    .outage .browse-toggle { flex-wrap: wrap; padding-block: 14px; }
+    .outage .fyi-toggle > span:first-child,
+    .outage .browse-toggle > span:first-child { flex: 1; }
+    .outage .fyi-preview,
+    .outage .browse-preview { flex: none; order: 3; width: 100%; text-align: left; }
+
+    .outage .date-set { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .outage .fn-day { padding-inline: 12px; }
 
     .outage .row {
       grid-template-areas:
@@ -1676,35 +1654,21 @@ const optionLabel = ({ value, lgus }: Suggestion) =>
         'body body';
       grid-template-columns: minmax(0, 1fr) auto;
       grid-template-rows: auto auto auto;
-      row-gap: 8px;
       column-gap: 16px;
-      padding: 16px 0;
+      padding: 18px;
     }
 
-    /* One line of clocks here, and at 15px per hour the bar becomes the row's main mark. */
-    .outage .row-time { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
-    .outage .row-clock { display: inline; }
-    .outage .row-span,
-    .outage .row-next { margin-top: 0; }
-    .outage .row-bar { margin-top: 0; }
-    .outage .row-state { padding-top: 0; }
-    .outage .row-area { font-size: 16px; }
+    .outage .row-bar { max-width: none; margin-top: 12px; }
+    .outage .row-body { margin-top: 14px; }
     /* Keep only the anchors of the 24-hour scale when it is this narrow. */
     .outage .rail-hour[data-edge='mid'] { display: none; }
   }
 
-  /* Coarse pointers get real targets without changing the visual register. */
-  @media (pointer: coarse) {
-    .outage .check,
-    .outage .txtbtn,
-    .outage .chip,
-    .outage .row-more,
-    .outage .fn-day,
-    .outage summary,
-    .outage .why-body a { min-height: 44px; }
-
-    .outage .chip { align-items: center; }
-    .outage .why-body a { display: inline-flex; align-items: center; }
+  @media (max-width: 480px) {
+    /* Too narrow for the field and Check side by side: Check goes under, full width. */
+    .outage .ask-row { flex-wrap: wrap; }
+    .outage .field { flex-basis: 100%; }
+    .outage .ask-row .btn { width: 100%; }
   }
 
   /* ── Motion ──────────────────────────────────────────────────────────── */
@@ -1713,16 +1677,24 @@ const optionLabel = ({ value, lgus }: Suggestion) =>
      tick, never per keystroke, never on the now marks, never on a row showing or hiding. */
   @media (prefers-reduced-motion: no-preference) {
     .outage .verdict[data-fresh] .verdict-body > * {
-      animation: verdict-in 180ms cubic-bezier(0.2, 0, 0, 1) both;
+      animation: verdict-in 0.5s var(--ease) both;
     }
 
-    .outage .verdict[data-fresh] .verdict-detail,
-    .outage .verdict[data-fresh] .verdict-confidence { animation-delay: 40ms; }
+    .outage .btn { transition: background-color 0.2s ease, color 0.2s ease, scale 0.3s var(--ease); }
+    .outage .txtbtn,
+    .outage .chip,
+    .outage .city-choices button { transition: background-color 0.2s ease, color 0.2s ease, scale 0.3s var(--ease); }
+    .outage .txtbtn:active,
+    .outage .chip:active,
+    .outage .city-choices button:active { scale: 0.96; }
+
+    .outage .disc-ico,
+    .outage .row summary svg { transition: transform 0.3s var(--ease); }
   }
 
   @keyframes verdict-in {
-    from { opacity: 0; transform: translateY(4px); }
-    to { opacity: 1; transform: none; }
+    from { opacity: 0; }
+    to { opacity: 1; }
   }
 </style>
 
@@ -2369,7 +2341,7 @@ const optionLabel = ({ value, lgus }: Suggestion) =>
               ? 'per-feeder records have an unknown current state'
               : 'per-feeder records have no confirmed current state';
     }
-    return `FYI operator record: ${state}.${count}${timing ? ` ${timing}` : ''}`;
+    return `FYI utility record: ${state}.${count}${timing ? ` ${timing}` : ''}`;
   }
 
   const fyiPartialReadText = () =>
@@ -2386,7 +2358,7 @@ const optionLabel = ({ value, lgus }: Suggestion) =>
   }
 
   function fyiStatusText(now: number) {
-    const context = 'FYI publishes supplemental load-shedding plans and operator records; it is separate from the published calendar.';
+    const context = 'FYI publishes supplemental load-shedding plans and utility records; it is separate from the published calendar.';
     const partial = fyiPartialReadText();
     if (!fyi.available) return `${context}${partial} FYI is unavailable; the published Visayan Electric schedule is unchanged.`;
     const current = fyiRelevantWindow(now);
@@ -2398,7 +2370,7 @@ const optionLabel = ({ value, lgus }: Suggestion) =>
         : `${context} No supplemental FYI plan is published for ${date}.${freshness}`;
     }
     const { plan, window } = current;
-    const planned = `FYI plan: ${dayFull.format(new Date(`${plan.date}T12:00:00+08:00`))}, ${clock.format(new Date(window.start))} to ${clock.format(new Date(window.end))}, Cebu time — planned, not confirmed.`;
+    const planned = `FYI plan: ${dayFull.format(new Date(`${plan.date}T12:00:00+08:00`))}, ${clock.format(new Date(window.start))} to ${clock.format(new Date(window.end))}, Cebu time. Planned, not confirmed.`;
     const actual = window.actual
       ? ` ${fyiOperatorSummary(window.actual)} This is a supplemental operational record, not confirmation for this address.`
       : '';
@@ -2585,10 +2557,10 @@ const optionLabel = ({ value, lgus }: Suggestion) =>
     }
 
     const sourceAge = fyi.freshness === 'fresh'
-      ? ' · FYI source update recent'
+      ? ', FYI source update recent'
       : fyi.freshness === 'stale'
-        ? ' · FYI source data stale'
-        : ' · FYI update time unknown';
+        ? ', FYI source data stale'
+        : ', FYI update time unknown';
     const preview = `${windows.length} readable ${windows.length === 1 ? 'window' : 'windows'} for today and tomorrow${sourceAge}`;
     if (fyiPreview.textContent !== preview) fyiPreview.textContent = preview;
     const signature = `${fyiMapWindowKey}|${fyi.freshness}|${summary.planStamp}`;
@@ -2607,7 +2579,7 @@ const optionLabel = ({ value, lgus }: Suggestion) =>
       button.setAttribute('aria-label', `${date}, ${times}, Cebu time. ${feeders}.`);
       const time = document.createElement('span');
       time.className = 'fyi-window-time';
-      time.textContent = `${date} · ${times}`;
+      time.textContent = `${date}, ${times}`;
       const meta = document.createElement('span');
       meta.className = 'fyi-window-meta';
       meta.textContent = feeders;
@@ -2758,7 +2730,7 @@ const optionLabel = ({ value, lgus }: Suggestion) =>
     const text = chrome === 'loading'
       ? 'Checking the published schedule in Cebu time.'
       : chrome === 'failed' || sourceReadability === 'unreadable'
-        ? 'Schedule unreadable — this is not an all-clear. Cebu time.'
+        ? 'Schedule unreadable. This is not an all-clear. Cebu time.'
         : refreshFailed
           ? 'Could not refresh. The last successful published schedule remains visible and may be outdated. Cebu time.'
           : calendarAvailable()
@@ -2922,7 +2894,7 @@ const optionLabel = ({ value, lgus }: Suggestion) =>
         const officialScope = proof.otherAreas
           ? `<details class="evidence-scope"><summary>Show ${proof.otherAreas} other affected ${proof.otherAreas === 1 ? 'area' : 'areas'}</summary><p class="evidence-official">Official area: ${esc(entry.area)}</p></details>`
           : '';
-        return `<li><p class="evidence-match">Matched: ${esc(proof.matched)} · ${esc(proof.lgu)} · ${esc(date)} · ${esc(timing)} · ${esc(stateWord(entry, state, dayKey(entry.start) === today))}</p>${officialScope}</li>`;
+        return `<li><p class="evidence-match">Matched: ${esc(proof.matched)}, ${esc(proof.lgu)}, ${esc(date)}, ${esc(timing)}, ${esc(stateWord(entry, state, dayKey(entry.start) === today))}</p>${officialScope}</li>`;
       }).join('')}</ol>`;
       evidence.innerHTML = html;
       evidenceDataSig = dataSig;
@@ -3254,7 +3226,7 @@ const optionLabel = ({ value, lgus }: Suggestion) =>
       entry.possible ? 'Possible rotational brownout' : type === 'emergency' ? 'Emergency interruption' : type === 'rotational' ? 'Rotational brownout' : '',
       sourceChange,
       sourceStatus,
-    ].filter(Boolean).join(' · ');
+    ].filter(Boolean).join(', ');
     const hasEvidence = Boolean(entry.purpose || map || source || posted);
     const nowPct = isToday ? pct((dayOffset(new Date(now).toISOString(), key) / 1440) * 100) : '';
 
@@ -3379,7 +3351,7 @@ const optionLabel = ({ value, lgus }: Suggestion) =>
       const key = button.dataset.key!;
       const count = totals.get(key) || 0;
       const numeral = button.querySelector<HTMLElement>('.fn-count')!;
-      const text = count ? `${count}` : '—';
+      const text = `${count}`;
       if (numeral.textContent !== text) numeral.textContent = text;
       const selected = key === selectedDay;
       if (button.getAttribute('aria-pressed') !== String(selected)) button.setAttribute('aria-pressed', String(selected));
@@ -3400,7 +3372,7 @@ const optionLabel = ({ value, lgus }: Suggestion) =>
     return `<button type="button" class="fn-day" data-key="${esc(key)}"${flag}>` +
       `<span class="fn-weekday" aria-hidden="true">${esc(dayShort.format(noon).slice(0, 3))}</span>` +
       `<span class="fn-date" aria-hidden="true">${esc(dateShort.format(noon))}</span>` +
-      '<span class="fn-count" aria-hidden="true">—</span></button>';
+      '<span class="fn-count" aria-hidden="true">0</span></button>';
   }
 
   function renderFortnight(now: number, today: string) {
@@ -3526,8 +3498,8 @@ const optionLabel = ({ value, lgus }: Suggestion) =>
     const text = chrome === 'loading'
       ? 'Loading the published schedule…'
       : chrome === 'failed' || sourceReadability === 'unreadable'
-        ? 'Published schedule unavailable — check the official calendar.'
-        : `Today: ${todayRows ? `${todayRows} ${todayRows === 1 ? 'published interruption' : 'published interruptions'}` : 'no published interruptions'} · ${current ? `${current} current or upcoming` : 'none current or upcoming'}`;
+        ? 'Published schedule unavailable. Check the official calendar.'
+        : `Today: ${todayRows ? `${todayRows} ${todayRows === 1 ? 'published interruption' : 'published interruptions'}` : 'no published interruptions'}, ${current ? `${current} current or upcoming` : 'none current or upcoming'}`;
     if (browsePreview.textContent !== text) browsePreview.textContent = text;
   }
 

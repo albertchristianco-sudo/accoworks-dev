@@ -1,0 +1,33 @@
+---
+// Get in touch: email plus the public socials, then the name at full width. No form.
+// Home section (h2) or /contact/ page (h1).
+interface Props {
+  level?: 1 | 2;
+}
+
+const { level = 2 } = Astro.props;
+const Title = level === 1 ? 'h1' : 'h2';
+
+const socials = [
+  { label: 'Instagram @axtian.cf', href: 'https://www.instagram.com/axtian.cf/' },
+  { label: 'Facebook', href: 'https://www.facebook.com/lordac/' },
+  { label: 'LinkedIn', href: 'https://www.linkedin.com/in/albertchristianco/' },
+  { label: 'GitHub', href: 'https://github.com/albertchristianco-sudo' },
+];
+---
+
+<section class:list={['contact', 's-light', { 'contact-page': level === 1 }]} id="contact" aria-labelledby="contact-title">
+  <div class="wrap">
+    <Title id="contact-title" class:list={[level === 1 ? 'h1' : 'h2', 'reveal']}>Get in touch</Title>
+    <p class="lead contact-line reveal" style="--d:1">Email is the fastest way to reach me.</p>
+    <p class="reveal" style="--d:2"><a class="link contact-email" href="mailto:ac@accoworks.dev">ac@accoworks.dev</a></p>
+    <ul class="socials reveal" style="--d:3">
+      {socials.map((social) => (
+        <li><a class="link" href={social.href} rel="me">{social.label}</a></li>
+      ))}
+    </ul>
+    <div class="closing" data-scrub="view">
+      <p class="closing-name" aria-hidden="true">Albert Christian Co</p>
+    </div>
+  </div>
+</section>

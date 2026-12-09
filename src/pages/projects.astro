@@ -1,11 +1,11 @@
 ---
-import EditionLayout from '../layouts/EditionLayout.astro';
-import ProjectsFeature from '../components/edition/ProjectsFeature.astro';
+import SiteLayout from '../layouts/SiteLayout.astro';
+import ProjectsFeature from '../components/site/ProjectsFeature.astro';
 ---
 
-<EditionLayout
+<SiteLayout
   title="Projects | accoworks.dev"
   description="Things Ac builds: a power interruption tracker for Cebu, a D&D character builder, this site, and the systems behind the gym and the trade business."
 >
-  <ProjectsFeature level={1} />
-</EditionLayout>
+  <ProjectsFeature level={1} layout="grid" />
+</SiteLayout>

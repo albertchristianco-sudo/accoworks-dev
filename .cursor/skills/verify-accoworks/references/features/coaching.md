@@ -39,4 +39,4 @@ Preconditions:
 - Without the stub, the local POST returns a 404 from preview. The page then shows the generic "Something went wrong..." message, which is not the server's validation.
 - Field labels are the stable handles. "Why me" carries an "Optional" span, so it matches by substring, not exactly.
 - In `coaching-submitted-error-desktop.png` the button can look grey and washed out. The pointer is still over it after the click, so the `.btn--solid:hover` color transition (0.25s, not gated by reduced motion) is caught partway through. It is not the `:disabled` style. Trust the `submit-stubbed` step, which checks `isEnabled()`.
-- The "Received" box is excluded from the `.sidebox` reveal animation (`.coach__done { animation: none; }` in `src/styles/edition.css`), so it shows immediately.
+- The "Received" box is excluded from the `.sidebox` reveal animation (`.coach__done { animation: none; }` in `src/styles/site.css`), so it shows immediately.

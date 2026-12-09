@@ -1,7 +1,7 @@
 ---
-import EditionLayout from '../../layouts/EditionLayout.astro';
+import SiteLayout from '../../layouts/SiteLayout.astro';
 import LikeButton from '../../components/LikeButton.astro';
-import NoteList from '../../components/edition/NoteList.astro';
+import NoteList from '../../components/site/NoteList.astro';
 import { render } from 'astro:content';
 import { getNotes, isoDay, noteSlug, shortDate } from '../../lib/notes';
 
@@ -18,40 +18,42 @@ const { Content } = await render(note);
 const slug = noteSlug(note);
 ---
 
-<EditionLayout title={`${note.data.title} | Field Notes`} description={note.data.summary} ogType="article">
+<SiteLayout title={`${note.data.title} | Field Notes`} description={note.data.summary} ogType="article">
   <div class="progress" slot="before" aria-hidden="true"></div>
-  <article class="article">
-    <header class="article__head">
-      <p class="article__meta">
-        <span class="toc__label">{note.data.label}</span> <time datetime={isoDay(note.data.date)}>{shortDate(note.data.date)}</time>
-      </p>
-      <h1>{note.data.title}</h1>
-      <p class="article__dek">{note.data.summary}</p>
-      <p class="byline">
-        <picture>
-          <source type="image/avif" srcset="/avatar-160.avif 160w, /avatar-440.avif 440w" sizes="56px" />
-          <source type="image/webp" srcset="/avatar-160.webp 160w, /avatar-440.webp 440w" sizes="56px" />
-          <img src="/avatar-160.webp" width="160" height="160" alt="Ac" decoding="async" />
-        </picture>
-        <span class="byline__who">Ac <span>Albert Christian Co</span></span>
-      </p>
-    </header>
-    <div class="article__body">
-      <Content />
+  <article class="article s-light">
+    <div class="article-col">
+      <header class="article-head">
+        <p class="article-meta meta">
+          <span>{note.data.label}</span> <time datetime={isoDay(note.data.date)}>{shortDate(note.data.date)}</time>
+        </p>
+        <h1>{note.data.title}</h1>
+        <p class="article-dek lead">{note.data.summary}</p>
+        <p class="byline">
+          <picture>
+            <source type="image/avif" srcset="/avatar-160.avif 160w, /avatar-440.avif 440w" sizes="48px" />
+            <source type="image/webp" srcset="/avatar-160.webp 160w, /avatar-440.webp 440w" sizes="48px" />
+            <img src="/avatar-160.webp" width="160" height="160" alt="Ac" decoding="async" />
+          </picture>
+          <span class="byline-who">Ac <span>Albert Christian Co</span></span>
+        </p>
+      </header>
+      <div class="article-body">
+        <Content />
+      </div>
+      <div class="article-react">
+        <LikeButton slug={slug} />
+      </div>
+      <p class="article-end">Filed under {note.data.label}. <a class="link" href="/field-notes/">Back to all Field Notes</a></p>
     </div>
-    <div class="article__react">
-      <LikeButton slug={slug} />
-    </div>
-    <p class="article__end">Filed under {note.data.label}. <a href="/field-notes/">Back to all Field Notes</a></p>
   </article>
 
   {more.length > 0 && (
-    <section class="more" aria-labelledby="more-title">
-      <div class="more__inner">
-        <h2 id="more-title">More Field Notes</h2>
+    <section class="more s-light" aria-labelledby="more-title">
+      <div class="wrap">
+        <h2 id="more-title" class="h2">More Field Notes</h2>
         <NoteList notes={more} />
-        <p class="more__all"><a href="/field-notes/">All Field Notes</a></p>
+        <p class="more-all"><a class="btn" href="/field-notes/">All Field Notes</a></p>
       </div>
     </section>
   )}
-</EditionLayout>
+</SiteLayout>

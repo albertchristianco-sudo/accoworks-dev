@@ -1,0 +1,39 @@
+---
+// Floating nav. "Writing" is the Field Notes section. The phone menu is a details
+// element, so it opens with JavaScript off; site-motion.js adds the closing behaviour.
+const path = Astro.url.pathname;
+const items = [
+  { href: '/field-notes/', label: 'Writing' },
+  { href: '/projects/', label: 'Projects' },
+  { href: '/about/', label: 'About' },
+  { href: '/contact/', label: 'Contact' },
+];
+// "page" only on the section index itself; a post under /field-notes/ is in the
+// section but is not that page, so it gets "true".
+const current = (href: string) => {
+  if (path === href || path === href.slice(0, -1)) return 'page';
+  if (path.startsWith(href)) return 'true';
+  return undefined;
+};
+const onPower = path === '/power/' || path === '/power';
+---
+
+<header class="nav">
+  <div class="nav-bar">
+    <a class="nav-mark" href="/" aria-label="Ac, home">Ac</a>
+    <nav class="nav-links" aria-label="Main">
+      {items.map((item) => (
+        <a href={item.href} aria-current={current(item.href)}>{item.label}</a>
+      ))}
+    </nav>
+    <a class:list={['btn', 'nav-action', { 'btn-accent': !onPower }]} href="/power/" aria-current={onPower ? 'page' : undefined}>Power</a>
+    <details class="nav-menu">
+      <summary>Menu</summary>
+      <nav class="nav-sheet" aria-label="Menu">
+        {items.map((item) => (
+          <a href={item.href} aria-current={current(item.href)}>{item.label}</a>
+        ))}
+      </nav>
+    </details>
+  </div>
+</header>

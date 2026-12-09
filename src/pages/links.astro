@@ -1,5 +1,5 @@
 ---
-import BaseLayout from '../layouts/BaseLayout.astro';
+import SiteLayout from '../layouts/SiteLayout.astro';
 
 type Link = {
   label: string;
@@ -12,7 +12,7 @@ type Link = {
 
 const groups: { label: string; links: Link[] }[] = [
   {
-    label: 'connect',
+    label: 'Connect',
     links: [
       { label: 'Instagram', sub: '@axtian.cf', href: 'https://www.instagram.com/axtian.cf/', icon: 'instagram', external: true },
       { label: 'Facebook', sub: '/lordac', href: 'https://www.facebook.com/lordac/', icon: 'facebook', external: true },
@@ -20,15 +20,15 @@ const groups: { label: string; links: Link[] }[] = [
     ],
   },
   {
-    label: 'the work',
+    label: 'The work',
     links: [
-      { label: 'accoworks.dev', sub: 'founder · builder · coach', href: '/', icon: 'globe' },
+      { label: 'accoworks.dev', sub: 'Founder, builder, coach', href: '/', icon: 'globe' },
       { label: 'Field Notes', sub: 'training, building, operating', href: '/field-notes/', icon: 'globe' },
       { label: 'GitHub', sub: '@albertchristianco-sudo', href: 'https://github.com/albertchristianco-sudo', icon: 'github', external: true, me: true },
     ],
   },
   {
-    label: 'crossfit subtero',
+    label: 'CrossFit Subtero',
     links: [
       { label: 'CrossFit Subtero HQ', sub: '@crossfitsubtero', href: 'https://www.instagram.com/crossfitsubtero/', icon: 'instagram', external: true },
       { label: 'Subtero Underground', sub: '@crossfitsubtero.ug', href: 'https://www.instagram.com/crossfitsubtero.ug/', icon: 'instagram', external: true },
@@ -36,14 +36,14 @@ const groups: { label: string; links: Link[] }[] = [
     ],
   },
   {
-    label: 'crossfit philippines',
+    label: 'CrossFit Philippines',
     links: [
       { label: 'CrossFit Philippines', sub: '@crossfitphilippines', href: 'https://www.instagram.com/crossfitphilippines/', icon: 'instagram', external: true },
       { label: 'Affiliation inquiries', sub: 'albert.christianco@crossfit.com', href: 'mailto:albert.christianco@crossfit.com', icon: 'mail' },
     ],
   },
   {
-    label: 'flame & finish',
+    label: 'Flame & Finish',
     links: [
       { label: 'Flame & Finish', sub: 'flameandfinish.com', href: 'https://flameandfinish.com', icon: 'globe', external: true },
       { label: 'Flame & Finish', sub: '@flameandfinish', href: 'https://www.instagram.com/flameandfinish/', icon: 'instagram', external: true },
@@ -51,7 +51,7 @@ const groups: { label: string; links: Link[] }[] = [
     ],
   },
   {
-    label: 'work with me',
+    label: 'Work with me',
     links: [
       { label: 'Coaching', sub: 'start, compete, or rebuild', href: 'mailto:ac@accoworks.dev?subject=Coaching%20Inquiry', icon: 'mail' },
     ],
@@ -67,44 +67,49 @@ const icons: Record<string, string> = {
   mail: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg>`,
 };
 
-const go = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>`;
 ---
 
-<BaseLayout
-  minimalNav
-  title="Ac — Links | accoworks.dev"
+<SiteLayout
+  title="Links | accoworks.dev"
   description="Every link in one place: CrossFit Subtero, CrossFit Philippines, Flame & Finish, Field Notes, socials, and coaching. From Ac in Cebu City, Philippines."
 >
-  <section class="bio" aria-label="All links">
-    <header class="bio-head">
-      <img class="bio-avatar" src="/avatar.jpg" alt="Ac coaching at a CrossFit event" width="112" height="112" loading="eager" />
-      <h1 class="bio-name">Ac</h1>
-      <p class="bio-realname">Albert Christian Co</p>
-      <p class="bio-tagline">Founder. Builder. <span class="accent">Coach.</span></p>
-      <p class="bio-location">Cebu City, Philippines</p>
-    </header>
+  <section class="links s-light" aria-label="All links">
+    <div class="links-col">
+      <header class="links-head">
+        <picture>
+          <source type="image/avif" srcset="/avatar-160.avif 160w, /avatar-440.avif 440w" sizes="96px" />
+          <source type="image/webp" srcset="/avatar-160.webp 160w, /avatar-440.webp 440w" sizes="96px" />
+          <img class="links-avatar" src="/avatar-160.webp" alt="Ac coaching at a CrossFit event" width="160" height="160" loading="eager" decoding="async" />
+        </picture>
+        <h1>Ac</h1>
+        <p class="links-name">Albert Christian Co</p>
+        <p class="meta">Founder. Builder. Coach.</p>
+        <p class="meta">Cebu City, Philippines</p>
+      </header>
 
-    {groups.map((group) => (
-      <section class="link-group">
-        <h2 class="group-label"><span class="hash">//</span> {group.label}</h2>
-        <div class="link-list">
-          {group.links.map((link) => (
-            <a
-              class="link-row"
-              href={link.href}
-              target={link.external ? '_blank' : undefined}
-              rel={link.external ? (link.me ? 'me noopener' : 'noopener') : undefined}
-            >
-              <span class="link-row__icon" set:html={icons[link.icon]} />
-              <span class="link-row__body">
-                <span class="link-row__label">{link.label}</span>
-                <span class="link-row__sub">{link.sub}</span>
-              </span>
-              <span class="link-row__go" set:html={go} />
-            </a>
-          ))}
-        </div>
-      </section>
-    ))}
+      {groups.map((group) => (
+        <section class="links-group">
+          <h2 class="group-label">{group.label}</h2>
+          <ul class="links-list">
+            {group.links.map((link) => (
+              <li>
+                <a
+                  class="links-row"
+                  href={link.href}
+                  target={link.external ? '_blank' : undefined}
+                  rel={link.external ? (link.me ? 'me noopener' : 'noopener') : undefined}
+                >
+                  <span class="links-icon" set:html={icons[link.icon]} />
+                  <span class="links-body">
+                    <span class="links-label">{link.label}</span>
+                    <span class="links-sub meta">{link.sub}</span>
+                  </span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+    </div>
   </section>
-</BaseLayout>
+</SiteLayout>

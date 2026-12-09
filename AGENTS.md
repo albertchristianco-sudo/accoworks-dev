@@ -56,42 +56,60 @@ Since 2026-11-23 (Albert's order):
   used today and no page may ship React**. `npm run check:no-react` is an npm
   script to run after `npm run build`; it scans `dist/` and fails if any page
   loads the React runtime. It is not yet wired into CI or `deploy.yml`: that
-  is a pending workflow change (see the Sunday edition PR), so run it
+  is a pending workflow change, so run it
   yourself before merging. If you add an island, add that page to
   `ALLOWED_PAGES` in `scripts/check-no-react.mjs` on purpose.
-- **Cover layout check**: `npm run check:cover` (after `npm run build`) runs
-  `scripts/check-cover-layout.mjs`. It serves `dist/` on a free local port,
-  opens home in headless Chrome at 360x640, 390x844, 760x900, 761x900, 768,
-  1024, 1080x900, 1366 and 1440, with and without motion, and fails unless the
-  cover has 12 grid tracks, the `.masthead` box and its "Ac" glyphs are each
-  wider than 100px, the name line is 4 lines or fewer, the cover nav is one
-  row, and the race roundel overlaps neither the masthead nor the lead cover
-  line. When the build has no upcoming race there is no roundel: the script
-  then prints "roundel not rendered: no upcoming race; overlap checks skipped"
-  and still passes, so read the output after race day. It needs Chrome
-  (`CHROME_PATH`, default `/usr/bin/google-chrome`) and the `playwright-core`
-  dev dependency, so it is not part of `npm test` or CI: run it yourself
-  before merging any change to the cover, the grid tokens or the
-  breakpoints. It stops its server itself.
+- **Home layout check**: `npm run check:cover` (after `npm run build`) runs
+  `scripts/check-cover-layout.mjs`. The name is kept from the magazine cover
+  it used to check; it now checks the hero that replaced it. It serves `dist/`
+  on a free local port and opens home in headless Chrome at 360x640, 360x740,
+  390x844, 760x900, 761x900, 768x1024, 1024x768, 1080x900, 1280x800, 1366x768
+  and 1440x900, with and without motion. It fails if the page scrolls
+  sideways, the nav bar leaves the viewport or wraps (four links above 760px,
+  the Menu button at 760px and below), or the headline wraps past 3 lines.
+  With reduced motion it also needs the headline, name line and links fully
+  shown above the photo card and the hero one screen tall; with motion it
+  needs the photo full-bleed, the name line on the photo below the nav, and
+  pin travel on the hero. When the build has no upcoming race there is no
+  race line: the script then warns "race line not rendered: no upcoming race;
+  its width check skipped" and still passes, so read the output after race
+  day. It needs Chrome (`CHROME_PATH`, else `/usr/bin/google-chrome`, else the
+  macOS app) and the `playwright-core` dev dependency, so it is not part of
+  `npm test` or CI: run it yourself before merging any change to the hero,
+  the nav, the tokens or the breakpoints. It stops its server itself.
+- **Page check**: `npm run check:pages` (after `npm run build`) runs
+  `scripts/check-pages.mjs`. It serves `dist/` and opens every page at
+  1280x800, 390x844 and 360x740 with reduced motion, and fails on sideways
+  scroll, a console error, a failed request, an image that did not load or an
+  image drawn wider than its file. It also types an area into `/power/` and
+  opens the schedule. `/api/*` is answered in the browser from the sample data
+  in `scripts/fixtures/api-stubs.mjs`. Screenshots go to `review-shots/`
+  (git-ignored). Needs Chrome like `check:cover`, so it is not in `npm test`.
 - **MDX field notes** in `src/content/field-notes/`. Schema in
   `src/content.config.ts` (labels: Training | Building | Operating).
   `/field-notes/<slug>/` is the canonical post URL; `/writing/...` redirects
   there via `public/_redirects`.
-- **Two layouts, two stylesheets (do not mix them):**
-  - `src/layouts/EditionLayout.astro` + `src/styles/edition.css`: the
-    "Sunday edition" design for home, `/field-notes/`, posts, `/projects/`,
-    `/about/`, `/contact/` and the unlisted (noindex) `/coaching/`. Components live in `src/components/edition/`.
-  - `src/layouts/BaseLayout.astro` + `src/styles/global.css`: legacy layout,
-    still used by `/links/`, `/power/`, `/power/update/`.
-- **Fonts**: Gloock (display) and Schibsted Grotesk (text), self-hosted from
-  `public/fonts/`. No Google Fonts or CDNs.
-- **Next race roundel** on the home cover reads `src/data/races.json`. The
-  race is picked at **build time** (earliest race on or after the build date,
-  Asia/Manila), so the deployed page does not update itself: after race day
-  the site needs a rebuild (any push to `main`) to drop or advance the
-  roundel. Until then a tiny inline script removes it once the Manila date is
-  past its `data-until`; with JS off it stays visible. No scheduled deploy
-  exists yet (pending workflow change). Edit the data, not the markup.
+- **One layout, one stylesheet:** `src/layouts/SiteLayout.astro` +
+  `src/styles/site.css` carry every page: home, `/field-notes/`, posts,
+  `/projects/`, `/about/`, `/contact/`, `/links/`, the unlisted (noindex)
+  `/coaching/`, `/power/` and the private `/power/update/`. Components live in
+  `src/components/site/`. The Power pages keep their page styles in their own
+  `<style is:global>` blocks, on the site tokens. `DESIGN.md` describes the
+  system. The Character Forge (`public/ravenloft-forge/index.html`) is a
+  standalone file with the same tokens copied in; its two script blocks are
+  covered by `tests/character-forge.test.mjs` and must not change in a restyle.
+- **Fonts**: Inter variable (optical size axis), self-hosted from
+  `public/fonts/` (the Forge has its own copy beside it). No Google Fonts or
+  CDNs. `schibsted-grotesk-latin-wght.woff2` stays only because the unlisted
+  `/rotary-talk/` deck loads it.
+- **Next race line** on home (under the Power strip) reads
+  `src/data/races.json`. The race is picked at **build time** (earliest race
+  on or after the build date, Asia/Manila), so the deployed page does not
+  update itself: after race day the site needs a rebuild (any push to `main`)
+  to drop or advance the line. Until then a tiny inline script removes it once
+  the Manila date is past its `data-until`; with JS off it stays visible. No
+  scheduled deploy exists yet (pending workflow change). Edit the data, not
+  the markup.
 - **Like button**: `src/components/LikeButton.astro` + Cloudflare Pages
   Function `functions/api/reactions.js`, backed by Workers KV
   (binding `REACTIONS`, see `wrangler.toml`).
@@ -122,11 +140,15 @@ instances of the bug class at once. This project has a known failure mode
 ## Conventions
 
 - Build: `npm run build`. Type/template check: `npx astro check`. After a
-  build: `npm run check:no-react` and `npm run check:cover`. Tests: `npm test`.
-- Keep one signature motion moment per page (home = the cover turning like a
-  page on scroll). Motion is CSS scroll-driven first, with a tiny fallback
-  script; everything sits inside `prefers-reduced-motion: no-preference` and
-  the site reads fully with JS off. No scroll hijacking or preloaders.
+  build: `npm run check:no-react`, `npm run check:cover` and
+  `npm run check:pages`. Tests: `npm test`.
+- Motion follows the approved apple-motion concept: on home the hero, the
+  statement and the projects row are pinned and scrubbed, and inner pages only
+  get the condensing nav and section entrances. It is CSS scroll-driven first,
+  with a vanilla fallback script (`src/scripts/site-motion.js`). The base
+  stylesheet is the static page; motion classes on `<html>` are only set when
+  the visitor has no reduced-motion preference, and the site reads fully with
+  JS off. No GSAP, no Lenis, no scroll hijacking or preloaders.
 - 21st.dev / Aceternity components are React + Tailwind; this project is
   plain CSS. Adapt them to plain CSS + small islands, do not add Tailwind.
 - Removed on purpose (do not reintroduce): `GooeyTextMorph`, `TypewriterText`.

@@ -34,7 +34,7 @@ test('reads every time slot and area pair out of a pasted advisory', () => {
     end: '12:00PM',
     area: 'Calamba, Capitol Site, Guadalupe, Labangon, Sambag 1, Sambag 2, Cebu City',
     possible: false,
-    note: 'Rotational brownout (ongoing) — NGCP supply shortfall.',
+    note: 'Rotational brownout (ongoing): NGCP supply shortfall.',
     source: 'https://facebook.com/post/1',
     map: 'https://tinyurl.com/4t5zrpan',
   });

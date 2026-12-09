@@ -1,0 +1,28 @@
+---
+// Field Notes as a grid of tiles: the archive, and "More Field Notes" under a post.
+import { isoDay, noteHref, shortDate, type Note } from '../../lib/notes';
+
+interface Props {
+  notes: Note[];
+  // Adds data-label to each item so the archive filter can target it.
+  labelled?: boolean;
+  // Heading level of each tile title: 2 on the archive (right under the h1), 3 under a section h2.
+  level?: 2 | 3;
+  class?: string;
+}
+
+const { notes, labelled = false, level = 3, class: className } = Astro.props;
+const Title = level === 2 ? 'h2' : 'h3';
+---
+
+<ol class:list={['note-list', className]}>
+  {notes.map((note) => (
+    <li class="tile note-item" data-label={labelled ? note.data.label : undefined}>
+      <a href={noteHref(note)}>
+        <Title>{note.data.title}</Title>
+        <p class="tile-sum">{note.data.summary}</p>
+        <p class="tile-meta meta"><time datetime={isoDay(note.data.date)}>{shortDate(note.data.date)}</time><span>{note.data.label}</span></p>
+      </a>
+    </li>
+  ))}
+</ol>

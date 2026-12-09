@@ -1,0 +1,23 @@
+---
+// The lede, lit word by word while the section is pinned. Each word takes a 7% slice of
+// the pin, in reading order; the step between words is worked out from the word count so
+// the last word finishes at 93% whatever the sentence length.
+interface Props {
+  text: string;
+}
+
+const words = Astro.props.text.trim().split(/\s+/);
+const step = words.length > 1 ? 86 / (words.length - 1) : 0;
+---
+
+<section class="statement s-dark" data-scrub="pin" data-nav="dark" aria-label="What I do">
+  <div class="statement-pin">
+    <div class="wrap">
+      <p class="statement-text" style={`--step:${step.toFixed(3)}%;--stepn:${(step / 100).toFixed(5)}`}>
+        {words.map((word, index) => (
+          <><span class="w" style={`--i:${index}`}>{word}</span>{index < words.length - 1 ? ' ' : ''}</>
+        ))}
+      </p>
+    </div>
+  </div>
+</section>

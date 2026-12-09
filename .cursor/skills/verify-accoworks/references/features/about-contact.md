@@ -1,11 +1,11 @@
 # About, contact and projects
 
-Three single-section edition pages reuse the home sections at heading level 1. `/about/` holds the profile: bio, credentials, "Off the clock" and a link to remote coaching. `/contact/` holds the colophon: an email link plus Instagram, Facebook, LinkedIn and GitHub. `/projects/` holds the projects feature: the power tracker lead, then six entries from `src/data/projects.ts` (Character Forge, this site, Cortex Orchestrator, Life Dashboard, Flame & Finish systems, gym programming automation).
+Three single-section pages reuse the home sections at heading level 1. `/about/` holds the profile: bio, credentials, "Off the clock" and a link to remote coaching. `/contact/` holds the contact section: an email link plus Instagram, Facebook, LinkedIn and GitHub. `/projects/` holds the projects feature: the power tracker lead, then six entries from `src/data/projects.ts` (Character Forge, this site, Cortex Orchestrator, Life Dashboard, Flame & Finish systems, gym programming automation).
 
 ## Sub-features
 
 - `about-profile` renders an h1 profile with photo, credentials and the "Read about remote coaching" link to `/coaching/`.
-- `contact-colophon` renders an h1 colophon with `mailto:ac@accoworks.dev` and the social links (`rel="me"`).
+- `contact-colophon` renders an h1 contact section with `mailto:ac@accoworks.dev` and the social links (`rel="me"`).
 - `projects-feature` renders an h1 projects list. Only public projects carry a link (3 today: `/power/`, Character Forge, the GitHub repo); private work is listed without one.
 
 ## How to get to it (user POV)
