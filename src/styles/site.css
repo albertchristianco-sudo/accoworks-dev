@@ -620,6 +620,10 @@ html.nav-dark .nav-sheet { background: rgba(30, 30, 33, 0.86); }
   align-items: center;
 }
 .hero-glow-stage {
+  --head-x: 0.66;
+  --head-y: 0.128;
+  --head-rx: 0.132;
+  --head-ry: 0.102;
   position: relative;
   z-index: 1;
   justify-self: center;
@@ -627,9 +631,8 @@ html.nav-dark .nav-sheet { background: rgba(30, 30, 33, 0.86); }
   aspect-ratio: 5 / 6;
   overflow: hidden;
   pointer-events: none;
-  mix-blend-mode: lighten;
-  -webkit-mask-image: radial-gradient(ellipse 50% 50% at 55% 42%, #000 55%, rgba(0, 0, 0, 0.72) 76%, transparent 98%);
-  mask-image: radial-gradient(ellipse 50% 50% at 55% 42%, #000 55%, rgba(0, 0, 0, 0.72) 76%, transparent 98%);
+  -webkit-mask-image: radial-gradient(ellipse 50% 50% at 54% 40%, #000 60%, rgba(0, 0, 0, 0.78) 78%, transparent 98%);
+  mask-image: radial-gradient(ellipse 50% 50% at 54% 40%, #000 60%, rgba(0, 0, 0, 0.78) 78%, transparent 98%);
 }
 .hero-glow-stage::after {
   content: "";
@@ -637,8 +640,9 @@ html.nav-dark .nav-sheet { background: rgba(30, 30, 33, 0.86); }
   inset: 0;
   z-index: 0;
   pointer-events: none;
-  background: radial-gradient(ellipse 30% 24% at 66% 12.8%, rgba(57, 255, 136, 0.18) 0%, rgba(255, 210, 63, 0.08) 48%, transparent 76%);
+  background: radial-gradient(ellipse 30% 24% at calc(var(--head-x) * 100%) calc(var(--head-y) * 100%), rgba(57, 255, 136, 0.18) 0%, rgba(255, 210, 63, 0.08) 48%, transparent 76%);
 }
+.hero-glow-back,
 .hero-glow-silhouette,
 .hero-glow-silhouette img,
 .hero-glow-canvas {
@@ -648,15 +652,18 @@ html.nav-dark .nav-sheet { background: rgba(30, 30, 33, 0.86); }
   width: 100%;
   height: 100%;
 }
-.hero-glow-silhouette {
+.hero-glow-back {
   z-index: 1;
+}
+.hero-glow-silhouette {
+  z-index: 2;
 }
 .hero-glow-silhouette img {
   object-fit: cover;
   object-position: 50% 50%;
 }
 .hero-glow-canvas {
-  z-index: 2;
+  z-index: 3;
 }
 .hero-glow-stats {
   position: relative;
@@ -692,6 +699,7 @@ html.nav-dark .nav-sheet { background: rgba(30, 30, 33, 0.86); }
   font-weight: 500;
   letter-spacing: 0.01em;
   color: #8A96AB;
+  white-space: nowrap;
 }
 @media (max-width: 999px) {
   .hero.hero-glow {
@@ -759,6 +767,15 @@ html.nav-dark .nav-sheet { background: rgba(30, 30, 33, 0.86); }
   }
   .hero-glow-stage {
     width: min(220px, 58vw);
+  }
+}
+@media (max-width: 440px) {
+  .hero-glow-stats {
+    gap: 8px;
+  }
+  .hero-stat-label {
+    font-size: clamp(10.5px, 2.9vw, 12px);
+    letter-spacing: -0.01em;
   }
 }
 @media (max-width: 400px) and (max-height: 680px) {

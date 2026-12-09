@@ -23,6 +23,7 @@
     </div>
 
     <div class="hero-glow-stage" aria-hidden="true">
+      <canvas class="hero-glow-back" data-glyph-back width="640" height="768"></canvas>
       <picture class="hero-glow-silhouette">
         <source type="image/webp" srcset="/glow-ac-640.webp" />
         <img
@@ -48,7 +49,7 @@
       </li>
       <li class="hero-stat">
         <span class="hero-stat-val">5+</span>
-        <span class="hero-stat-label">Business start-ups</span>
+        <span class="hero-stat-label">Business start‑ups</span>
       </li>
     </ul>
   </div>
@@ -56,196 +57,137 @@
 
 <script>
 (() => {
-  const canvas = document.querySelector<HTMLCanvasElement>('[data-glyph-field]');
-  const ctx = canvas?.getContext('2d');
-  if (!canvas || !ctx) return;
+const D=document,W=window,q=<T extends Element>(s:string)=>D.querySelector<T>(s);
+const stg=q<HTMLElement>('.hero-glow-stage'),cv=q<HTMLCanvasElement>('[data-glyph-field]'),bCv=q<HTMLCanvasElement>('[data-glyph-back]');
+const ctx=cv?.getContext('2d'),bCtx=bCv?.getContext('2d');
+if(!cv||!ctx)return;
 
-  const CHARS = '0123456789ABCDEFXYZ+=';
-  const FCX = 0.66, FCY = 0.128, FRX = 0.132, FRY = 0.102;
-  const G0 = [57, 255, 136], Y1 = [255, 210, 63], O2 = [255, 122, 26];
-  const CS = 24, AS = 8, AMIN = 0.08, ASPAN = 1 - AMIN;
-  const PALETTE: string[] = new Array(CS * AS);
-  for (let ci = 0; ci < CS; ci++) {
-    const cp = ci / (CS - 1), lo = cp < 0.5, k = lo ? cp * 2 : (cp - 0.5) * 2;
-    const a0 = lo ? G0 : Y1, a1 = lo ? Y1 : O2;
-    const r = Math.round(a0[0] + (a1[0] - a0[0]) * k);
-    const g = Math.round(a0[1] + (a1[1] - a0[1]) * k);
-    const b = Math.round(a0[2] + (a1[2] - a0[2]) * k);
-    for (let ai = 0; ai < AS; ai++) {
-      PALETTE[ci * AS + ai] = `rgba(${r},${g},${b},${(AMIN + (ai / (AS - 1)) * ASPAN).toFixed(3)})`;
+const {sin,cos,round,hypot,floor,ceil,max,min,PI}=Math,rAF=requestAnimationFrame;
+const CH='0123456789ABCDEFXYZ+=',MO='ui-monospace,"SFMono-Regular",Menlo,Monaco,Consolas,monospace';
+let FCX=0.66,FCY=0.128,FRX=0.132,FRY=0.102;
+const G0=[57,255,136],Y1=[255,210,63],O2=[255,122,26],CS=24,AS=8,AM=.08,AP=1-AM;
+const PALETTE:string[]=Array(CS*AS),BACK_PALETTE:string[]=Array(CS*AS);
+for(let c=0;c<CS;c++){
+  const p=c/(CS-1),lo=p<.5,k=lo?p*2:p*2-1,a0=lo?G0:Y1,a1=lo?Y1:O2;
+  const rgb=`${round(a0[0]+(a1[0]-a0[0])*k)},${round(a0[1]+(a1[1]-a0[1])*k)},${round(a0[2]+(a1[2]-a0[2])*k)}`;
+  for(let a=0;a<AS;a++){
+    const f=a/(AS-1);
+    PALETTE[c*AS+a]=`rgba(${rgb},${(AM+f*AP).toFixed(3)})`;
+    BACK_PALETTE[c*AS+a]=`rgba(${rgb},${(.08+f*.36).toFixed(3)})`;
+  }
+}
+const hd=new Int32Array(CS*AS).fill(-1),us=new Int32Array(CS*AS);
+const rMQ=matchMedia('(prefers-reduced-motion: reduce)'),cMQ=matchMedia('(pointer: coarse)');
+const cl=(v:number)=>v<0?0:v>1?1:v,h01=(v:number,m:number)=>(((v%m)+m)%m)/m;
+
+type N=number;type C=[N,N,N,N,N,N,N];type B=[N,N,N,N,N,N];
+let w=0,h=0,dpr=1,cell=8,fPx=8,bPx=10.5,stepMs=1000/24;
+let cs:C[]=[],bk:B[]=[],raf=0,last=0,nextAt=0,vis=true,red=rMQ.matches,sim=2.4;
+let ni=new Int32Array(0),gi=new Uint8Array(0),dx=new Float32Array(0),dy=new Float32Array(0),dMQ:MediaQueryList|null=null;
+
+function cfg(){
+  const r=cv!.getBoundingClientRect();
+  if(r.width<10||r.height<10)return;
+  if(stg){
+    const s=getComputedStyle(stg),pv=(k:string,fb:N)=>parseFloat(s.getPropertyValue(k))||fb;
+    FCX=pv('--head-x',0.66);FCY=pv('--head-y',0.128);FRX=pv('--head-rx',0.132);FRY=pv('--head-ry',0.102);
+  }
+  const mobile=innerWidth<768||cMQ.matches;
+  dpr=min(devicePixelRatio||1,mobile?1.5:2);
+  cell=mobile?9.5:8;fPx=mobile?8.8:8;bPx=mobile?9.5:10.5;
+  stepMs=mobile?1000/16:1000/24;w=r.width;h=r.height;
+  const bw=max(1,round(w*dpr)),bh=max(1,round(h*dpr));
+  for(const el of[cv,bCv])if(el&&(el.width!==bw||el.height!==bh)){el.width=bw;el.height=bh;}
+
+  cs=[];
+  const x0=max(0,floor(w*(FCX-FRX)/cell)-1),x1=ceil(w*(FCX+FRX)/cell)+1;
+  const y0=max(0,floor(h*(FCY-FRY)/cell)-1),y1=ceil(h*(FCY+FRY)/cell)+1;
+  for(let row=y0;row<=y1;row++){
+    const y=(row+.5)*cell,uy=(y/h-FCY)/FRY;
+    for(let col=x0;col<=x1;col++){
+      const x=(col+.5)*cell,ux=(x/w-FCX)/FRX,d=hypot(ux,uy);
+      if(d>=1)continue;
+      const t=d<=.54?0:min(1,(d-.54)/.46);
+      cs.push([x,y,ux,uy,d,1-t*t*(3-2*t),h01(col*73+row*137,97)]);
     }
   }
-  const heads = new Int32Array(PALETTE.length).fill(-1);
-  const used = new Int32Array(PALETTE.length);
-
-  interface Cell { x: number; y: number; ux: number; uy: number; d: number; f: number; s: number; }
-  const reducedMQ = matchMedia('(prefers-reduced-motion: reduce)');
-  const coarseMQ = matchMedia('(pointer: coarse)');
-  const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
-
-  let w = 0, h = 0, dpr = 1, cell = 8, fontPx = 8, stepMs = 1000 / 24;
-  let cells: Cell[] = [], raf = 0, last = 0, nextAt = 0, inView = true, reduced = reducedMQ.matches, sim = 2.4;
-  let nextI = new Int32Array(0), gIdx = new Uint8Array(0), dx = new Float32Array(0), dy = new Float32Array(0);
-  let dprMQ: MediaQueryList | null = null;
-
-  function configure() {
-    const r = canvas!.getBoundingClientRect();
-    if (r.width < 10 || r.height < 10) return;
-    const mobile = innerWidth < 768 || coarseMQ.matches;
-    dpr = Math.min(devicePixelRatio || 1, mobile ? 1.5 : 2);
-    cell = mobile ? 9.5 : 8;
-    fontPx = mobile ? 8.8 : 8;
-    stepMs = mobile ? 1000 / 16 : 1000 / 24;
-    w = r.width;
-    h = r.height;
-    const bw = Math.max(1, Math.round(w * dpr)), bh = Math.max(1, Math.round(h * dpr));
-    if (canvas!.width !== bw || canvas!.height !== bh) { canvas!.width = bw; canvas!.height = bh; }
-    const next: Cell[] = [];
-    const x0 = Math.max(0, Math.floor((w * (FCX - FRX)) / cell) - 1);
-    const x1 = Math.ceil((w * (FCX + FRX)) / cell) + 1;
-    const y0 = Math.max(0, Math.floor((h * (FCY - FRY)) / cell) - 1);
-    const y1 = Math.ceil((h * (FCY + FRY)) / cell) + 1;
-    for (let row = y0; row <= y1; row++) {
-      const y = (row + 0.5) * cell, uy = (y / h - FCY) / FRY;
-      for (let col = x0; col <= x1; col++) {
-        const x = (col + 0.5) * cell, ux = (x / w - FCX) / FRX, d = Math.hypot(ux, uy);
-        if (d >= 1) continue;
-        const t = d <= 0.54 ? 0 : Math.min(1, (d - 0.54) / 0.46);
-        const f = 1 - t * t * (3 - 2 * t);
-        const s = ((((col * 73 + row * 137) % 97) + 97) % 97) / 97;
-        next.push({ x, y, ux, uy, d, f, s });
-      }
-    }
-    cells = next;
-    if (nextI.length < cells.length) {
-      nextI = new Int32Array(cells.length);
-      gIdx = new Uint8Array(cells.length);
-      dx = new Float32Array(cells.length);
-      dy = new Float32Array(cells.length);
+  bk=[];
+  if(bCtx){
+    const bs=mobile?44:23,cols=floor(w/bs),rows=floor(h/bs);
+    for(let row=1;row<rows;row++)for(let col=1;col<cols;col++){
+      const h1=h01(col*53+row*97,101),h2=h01(col*89+row*41,103);
+      if(h1<(mobile?.52:.24))continue;
+      const x=(col+.15+h1*.7)*bs,y=(row+.15+h2*.7)*bs,nx=x/w,ny=y/h;
+      const ds=hypot((nx-.54)/.42,(ny-.38)/.42);
+      if(ds>=1)continue;
+      const da=hypot((nx-.58)/.36,(ny-.28)/.34),f=cl((1-ds*ds)*(da<1?1-da*.35:.55));
+      if(f>=.1)bk.push([x,y,h1,h2,cl(.18+(1-ny)*.45+(h1-.5)*.45),f]);
     }
   }
+  const cap=max(cs.length,bk.length);
+  if(ni.length<cap){ni=new Int32Array(cap);gi=new Uint8Array(cap);dx=new Float32Array(cap);dy=new Float32Array(cap);}
+}
 
-  function draw(t: number) {
-    if (!w || !h) return;
-    ctx!.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx!.clearRect(0, 0, w, h);
+const prep=(c:CanvasRenderingContext2D,f:string)=>{c.setTransform(dpr,0,0,dpr,0,0);c.clearRect(0,0,w,h);c.font=f;c.textAlign='center';c.textBaseline='middle';};
 
-    const gp = 0.84 + 0.16 * Math.sin(t * 0.85);
-    const gx = w * (FCX + 0.01 * Math.sin(t * 0.6)), gy = h * (FCY + 0.008 * Math.cos(t * 0.5));
-    const gr = Math.max(w * FRX, h * FRY) * 1.25;
-    const grad = ctx!.createRadialGradient(gx, gy, gr * 0.08, gx, gy, gr);
-    grad.addColorStop(0, `rgba(57,255,136,${(0.28 * gp).toFixed(3)})`);
-    grad.addColorStop(0.48, `rgba(255,210,63,${(0.14 * gp).toFixed(3)})`);
-    grad.addColorStop(0.8, `rgba(255,122,26,${(0.06 * gp).toFixed(3)})`);
-    grad.addColorStop(1, 'rgba(5,10,21,0)');
-    ctx!.fillStyle = grad;
-    ctx!.beginPath();
-    ctx!.arc(gx, gy, gr, 0, Math.PI * 2);
-    ctx!.fill();
-
-    ctx!.font = `600 ${fontPx}px ui-monospace,"SFMono-Regular",Menlo,Monaco,Consolas,monospace`;
-    ctx!.textAlign = 'center';
-    ctx!.textBaseline = 'middle';
-
-    const len = CHARS.length, shift = cell * 0.14, cMax = CS - 1, aMax = AS - 1;
-    let uLen = 0;
-    for (let i = 0; i < cells.length; i++) {
-      const c = cells[i];
-      const wx = c.ux + 0.22 * Math.sin(c.uy * 3.1 - t * 0.92) + 0.11 * Math.cos((c.ux + c.uy) * 3.7 + t * 0.62);
-      const wy = c.uy + 0.2 * Math.cos(c.ux * 2.9 + t * 0.84) + 0.11 * Math.sin((c.ux - c.uy) * 3.5 - t * 0.7);
-      const wave = 0.44 * Math.sin(wx * 4.3 + wy * 2.1 - t * 1.38) + 0.32 * Math.cos(wy * 4.8 - wx * 2.5 + t * 1.08) + 0.24 * Math.sin(wx * 3 + wy * 3.6 + t * 0.78);
-      const n = (wave + 1) * 0.5;
-      const pulse = 0.84 + 0.16 * Math.sin(t * 0.92 - c.d * 2.3);
-      const a = clamp01(c.f * (0.36 + 0.64 * (n * 0.84 + 0.16)) * pulse);
-      if (a < 0.03) continue;
-      const cp = clamp01(0.5 + 0.46 * Math.sin(wx * 2.2 - wy * 1.9 + t * 0.54) + 0.22 * (n - 0.5));
-      const b = Math.round(cp * cMax) * AS + Math.round(clamp01((a - AMIN) / ASPAN) * aMax);
-      const idx = Math.floor((c.s * len + n * 5 + t * 0.52) % len);
-      gIdx[i] = idx < 0 ? idx + len : idx;
-      dx[i] = c.x + Math.sin(wy * 4.1 + t * 1.4) * shift;
-      dy[i] = c.y + Math.cos(wx * 4.1 - t * 1.2) * shift;
-      if (heads[b] === -1) used[uLen++] = b;
-      nextI[i] = heads[b];
-      heads[b] = i;
+function draw(t:N){
+  if(!w||!h)return;
+  const L=CH.length,cM=CS-1,aM=AS-1;
+  if(bCtx&&bk.length){
+    prep(bCtx,`500 ${bPx}px ${MO}`);
+    let u=0;
+    for(let i=0;i<bk.length;i++){
+      const [bx,by,h1,h2,p0,f]=bk[i],age=(h2+t*(.055+h1*.045))%1;
+      const a=cl(f*sin(age*PI)*(.72+.28*sin(t*.65+h2*12.56)));
+      if(a<.04)continue;
+      const b=round(cl(p0+.14*sin(t*.28+h1*6.28))*cM)*AS+round(a*aM),ix=floor((h1*L+t*.18+h2*7)%L);
+      gi[i]=ix<0?ix+L:ix;dx[i]=bx+sin(t*.36+h2*6.28)*5;dy[i]=by-(age-.5)*(.04+h2*.05)*h;
+      if(hd[b]===-1)us[u++]=b;ni[i]=hd[b];hd[b]=i;
     }
-    for (let k = 0; k < uLen; k++) {
-      const b = used[k];
-      ctx!.fillStyle = PALETTE[b];
-      for (let i = heads[b]; i !== -1; i = nextI[i]) ctx!.fillText(CHARS[gIdx[i]], dx[i], dy[i]);
-      heads[b] = -1;
-    }
+    for(let k=0;k<u;k++){const b=us[k];bCtx.fillStyle=BACK_PALETTE[b];for(let i=hd[b];i!==-1;i=ni[i])bCtx.fillText(CH[gi[i]],dx[i],dy[i]);hd[b]=-1;}
   }
 
-  function stop() {
-    if (raf) { cancelAnimationFrame(raf); raf = 0; }
-  }
+  prep(ctx!,`600 ${fPx}px ${MO}`);
+  const gp=.84+.16*sin(t*.85),gx=w*(FCX+.01*sin(t*.6)),gy=h*(FCY+.008*cos(t*.5)),gr=max(w*FRX,h*FRY)*1.25;
+  const gd=ctx!.createRadialGradient(gx,gy,gr*.08,gx,gy,gr);
+  gd.addColorStop(0,`rgba(57,255,136,${(.28*gp).toFixed(3)})`);gd.addColorStop(.48,`rgba(255,210,63,${(.14*gp).toFixed(3)})`);
+  gd.addColorStop(.8,`rgba(255,122,26,${(.06*gp).toFixed(3)})`);gd.addColorStop(1,'rgba(5,10,21,0)');
+  ctx!.fillStyle=gd;ctx!.beginPath();ctx!.arc(gx,gy,gr,0,PI*2);ctx!.fill();
 
-  function unwatchDpr() {
-    dprMQ?.removeEventListener?.('change', onDpr);
-    dprMQ = null;
+  const sh=cell*.14;let u=0;
+  for(let i=0;i<cs.length;i++){
+    const [cx,cy,ux,uy,d,f,s]=cs[i];
+    const wx=ux+.22*sin(uy*3.1-t*.92)+.11*cos((ux+uy)*3.7+t*.62),wy=uy+.2*cos(ux*2.9+t*.84)+.11*sin((ux-uy)*3.5-t*.7);
+    const n=(.44*sin(wx*4.3+wy*2.1-t*1.38)+.32*cos(wy*4.8-wx*2.5+t*1.08)+.24*sin(wx*3+wy*3.6+t*.78)+1)*.5;
+    const a=cl(f*(.36+.64*(n*.84+.16))*(.84+.16*sin(t*.92-d*2.3)));
+    if(a<.03)continue;
+    const b=round(cl(.5+.46*sin(wx*2.2-wy*1.9+t*.54)+.22*(n-.5))*cM)*AS+round(cl((a-AM)/AP)*aM),ix=floor((s*L+n*5+t*.52)%L);
+    gi[i]=ix<0?ix+L:ix;dx[i]=cx+sin(wy*4.1+t*1.4)*sh;dy[i]=cy+cos(wx*4.1-t*1.2)*sh;
+    if(hd[b]===-1)us[u++]=b;ni[i]=hd[b];hd[b]=i;
   }
+  for(let k=0;k<u;k++){const b=us[k];ctx!.fillStyle=PALETTE[b];for(let i=hd[b];i!==-1;i=ni[i])ctx!.fillText(CH[gi[i]],dx[i],dy[i]);hd[b]=-1;}
+}
 
-  function onDpr() {
-    configure();
-    draw(sim);
-    watchDpr();
-  }
-
-  function watchDpr() {
-    unwatchDpr();
-    if (typeof matchMedia !== 'function') return;
-    const curDpr = devicePixelRatio || 1;
-    dprMQ = matchMedia(`(resolution: ${curDpr}dppx)`);
-    dprMQ.addEventListener?.('change', onDpr);
-  }
-
-  function tick(now: number) {
-    raf = 0;
-    if (reduced || !inView || document.hidden) return;
-    if (!nextAt || now >= nextAt - 1) {
-      sim += last ? Math.min(0.1, (now - last) / 1000) : 0;
-      last = now;
-      nextAt = nextAt && now - nextAt < stepMs ? nextAt + stepMs : now + stepMs;
-      draw(sim);
-    }
-    raf = requestAnimationFrame(tick);
-  }
-
-  function sync() {
-    if (reduced || !inView || document.hidden) { stop(); return; }
-    if (!raf) { last = 0; nextAt = 0; raf = requestAnimationFrame(tick); }
-  }
-
-  function boot() {
-    configure();
-    draw(sim);
-    watchDpr();
-    if ('IntersectionObserver' in window) {
-      new IntersectionObserver((es) => { inView = es.some((e) => e.isIntersecting); sync(); }, { threshold: 0.01 }).observe(canvas!);
-    }
-    document.addEventListener('visibilitychange', sync);
-    if ('ResizeObserver' in window) {
-      let timer = 0;
-      new ResizeObserver(() => {
-        clearTimeout(timer);
-        timer = window.setTimeout(() => { configure(); draw(sim); }, 120);
-      }).observe(canvas!);
-    }
-    reducedMQ.addEventListener?.('change', (ev) => {
-      reduced = ev.matches;
-      if (reduced) { stop(); draw(sim); } else sync();
-    });
-    addEventListener('pagehide', () => { stop(); unwatchDpr(); });
-    addEventListener('pageshow', (ev) => { if (ev.persisted) { watchDpr(); configure(); draw(sim); sync(); } });
-    sync();
-  }
-
-  const defer = () => {
-    if ('requestIdleCallback' in window) {
-      (window as Window & { requestIdleCallback: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback(boot, { timeout: 300 });
-    } else requestAnimationFrame(() => setTimeout(boot, 0));
-  };
-  if (document.readyState === 'complete') defer();
-  else addEventListener('load', defer, { once: true });
+function stop(){if(raf){cancelAnimationFrame(raf);raf=0;}}
+const go=()=>{cfg();draw(sim);},uDpr=()=>{dMQ?.removeEventListener?.('change',oDpr);dMQ=null;},oDpr=()=>{go();wDpr();};
+const wDpr=()=>{uDpr();if(typeof matchMedia==='function'){dMQ=matchMedia(`(resolution: ${devicePixelRatio||1}dppx)`);dMQ.addEventListener?.('change',oDpr);}};
+function tick(now:N){
+  raf=0;if(red||!vis||D.hidden)return;
+  if(!nextAt||now>=nextAt-1){sim+=last?min(.1,(now-last)/1e3):0;last=now;nextAt=nextAt&&now-nextAt<stepMs?nextAt+stepMs:now+stepMs;draw(sim);}
+  raf=rAF(tick);
+}
+function sync(){if(red||!vis||D.hidden){stop();return;}if(!raf){last=0;nextAt=0;raf=rAF(tick);}}
+function boot(){
+  go();wDpr();
+  if('IntersectionObserver'in W)new IntersectionObserver(es=>{vis=es.some(e=>e.isIntersecting);sync();},{threshold:.01}).observe(cv!);
+  D.addEventListener('visibilitychange',sync);
+  if('ResizeObserver'in W){let tm=0;new ResizeObserver(()=>{clearTimeout(tm);tm=W.setTimeout(go,120);}).observe(cv!);}
+  rMQ.addEventListener?.('change',e=>{red=e.matches;if(red){stop();draw(sim);}else sync();});
+  addEventListener('pagehide',()=>{stop();uDpr();});
+  addEventListener('pageshow',e=>{if(e.persisted){wDpr();go();sync();}});
+  sync();
+}
+const defer=()=>{const ric=(W as{requestIdleCallback?:(cb:()=>void,o?:{timeout:N})=>N}).requestIdleCallback;ric?ric(boot,{timeout:300}):rAF(()=>setTimeout(boot,0));};
+if(D.readyState==='complete')defer();else addEventListener('load',defer,{once:true});
 })();
 </script>

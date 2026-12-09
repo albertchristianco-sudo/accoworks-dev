@@ -74,8 +74,18 @@ test('HeroGlow renders 3 confirmed stats with no placeholder markup or copy', ()
   assert.deepEqual(pairs, [
     ['10+', 'Years coaching'],
     ['25+', 'Code repositories'],
-    ['5+', 'Business start-ups'],
+    ['5+', 'Business start\u2011ups'],
   ]);
+});
+
+test('HeroGlow stat labels prevent hyphen breaks and stay single-line at 360px', () => {
+  const hero = read('src/components/site/HeroGlow.astro');
+  const css = read('src/styles/site.css');
+  const markup = hero.slice(0, hero.indexOf('<script'));
+  assert.ok(markup.includes('Business start\u2011ups'), 'must use non-breaking hyphen (U+2011) in Business start-ups');
+  const labelRule = css.match(/\.hero-stat-label\s*\{([^}]*)\}/);
+  assert.ok(labelRule, '.hero-stat-label rule must exist');
+  assert.match(labelRule[1], /white-space:\s*nowrap;/, '.hero-stat-label must set white-space: nowrap');
 });
 
 test('HeroGlow uses small blurred silhouette assets with fixed aspect ratio and no high fetchpriority', () => {
@@ -296,12 +306,79 @@ test('home passes dark themeColor and no-JS navDark through SiteLayout without c
   assert.match(home, /<SiteLayout[\s\S]*?\bnavDark\b/);
 });
 
+test('HeroGlow uses transparent RGBA WebP silhouette without lighten blend mode', () => {
+  const css = read('src/styles/site.css');
+  const stageRule = css.match(/\.hero-glow-stage\s*\{([^}]*)\}/);
+  assert.ok(stageRule, '.hero-glow-stage rule must exist');
+  assert.doesNotMatch(stageRule[1], /mix-blend-mode:\s*lighten/, '.hero-glow-stage must not use mix-blend-mode: lighten');
+
+  // Verify WebP carries an alpha channel (VP8X alpha flag bit 4, or VP8L lossless with alpha)
+  const buf = readFileSync(new URL('public/glow-ac-640.webp', root));
+  assert.equal(buf.toString('ascii', 0, 4), 'RIFF');
+  assert.equal(buf.toString('ascii', 8, 12), 'WEBP');
+  const chunk = buf.toString('ascii', 12, 16);
+  const hasAlpha = (chunk === 'VP8X' && (buf[20] & 0x10) !== 0) || (chunk === 'VP8L' && (buf[24] & 0x10) !== 0);
+  assert.ok(hasAlpha, `public/glow-ac-640.webp must have an alpha channel (got ${chunk})`);
+});
+
+test('HeroGlow renders a subtler animated glyph layer behind the silhouette', () => {
+  const hero = read('src/components/site/HeroGlow.astro');
+  const css = read('src/styles/site.css');
+  const markup = hero.slice(0, hero.indexOf('<script'));
+  const script = hero.match(/<script>([\s\S]*?)<\/script>/)[1];
+
+  assert.match(markup, /<canvas class="hero-glow-back"[^>]*data-glyph-back[^>]*width="640"[^>]*height="768"/);
+  assert.ok(
+    markup.indexOf('hero-glow-back') < markup.indexOf('hero-glow-silhouette'),
+    'behind canvas must sit before silhouette in DOM order',
+  );
+  assert.ok(
+    markup.indexOf('hero-glow-silhouette') < markup.indexOf('hero-glow-canvas'),
+    'silhouette must sit before foreground head canvas in DOM order',
+  );
+
+  const zOf = (sel) => {
+    const m = css.match(new RegExp(`${sel.replace('.', '\\.')}\\s*\\{[^}]*z-index:\\s*(\\d+)`));
+    return m ? Number(m[1]) : -1;
+  };
+  const zBack = zOf('.hero-glow-back');
+  const zSil = zOf('.hero-glow-silhouette');
+  const zFront = zOf('.hero-glow-canvas');
+  assert.ok(zBack >= 0 && zBack < zSil && zSil < zFront, `layer order must be back (${zBack}) < silhouette (${zSil}) < front (${zFront})`);
+
+  assert.match(script, /\[data-glyph-back\]/);
+  assert.match(script, /BACK_PALETTE/);
+  const drawBody = script.slice(script.indexOf('function draw('), script.indexOf('function stop('));
+  assert.match(drawBody, /bCtx!?\.fillStyle\s*=\s*BACK_PALETTE\[/);
+  assert.doesNotMatch(drawBody, /bCtx!?\.fillStyle\s*=\s*`rgba\(/, 'behind layer must not allocate per-glyph rgba() strings');
+});
+
+test('HeroGlow centralises head geometry via CSS custom properties on .hero-glow-stage', () => {
+  const hero = read('src/components/site/HeroGlow.astro');
+  const css = read('src/styles/site.css');
+  const cover = read('scripts/check-cover-layout.mjs');
+  const script = hero.match(/<script>([\s\S]*?)<\/script>/)[1];
+
+  const stageRule = css.match(/\.hero-glow-stage\s*\{([^}]*)\}/);
+  assert.ok(stageRule, '.hero-glow-stage rule must exist');
+  for (const prop of ['--head-x', '--head-y', '--head-rx', '--head-ry']) {
+    assert.match(stageRule[1], new RegExp(`${prop}:\\s*[\\d.]+`), `.hero-glow-stage must define ${prop}`);
+  }
+  const afterRule = css.match(/\.hero-glow-stage::after\s*\{([^}]*)\}/);
+  assert.ok(afterRule, '.hero-glow-stage::after rule must exist');
+  assert.match(afterRule[1], /var\(--head-x\)/);
+  assert.match(afterRule[1], /var\(--head-y\)/);
+  assert.match(script, /getComputedStyle[\s\S]*--head-x/);
+  assert.match(cover, /--head-x/);
+});
+
 test('browser check scripts enforce first-screen CTA visibility and non-pinned hero scene offsets', () => {
   const cover = read('scripts/check-cover-layout.mjs');
   const pages = read('scripts/check-pages.mjs');
   assert.match(cover, /hero-cta/);
   assert.match(cover, /m\.cta\.bottom\s*>\s*ih/);
   assert.match(cover, /m\.links\.bottom\s*>\s*ih/);
+  assert.match(cover, /hero-stat-label/, 'check:cover must measure stat labels for single-line fit');
   assert.doesNotMatch(pages, /02-hero-mid[\s\S]*?1\.7/);
   assert.doesNotMatch(pages, /03-hero-done[\s\S]*?1\.7/);
 });

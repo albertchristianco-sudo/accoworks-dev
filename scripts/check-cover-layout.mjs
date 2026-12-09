@@ -80,9 +80,11 @@ function measureHero() {
   const ctaEl = hero?.querySelector('.hero-cta');
   const copyEl = hero?.querySelector('.hero-glow-copy');
   const stageEl = hero?.querySelector('.hero-glow-stage');
+  const backCanvasEl = hero?.querySelector('.hero-glow-back');
   const imgEl = hero?.querySelector('.hero-glow-silhouette img');
   const canvasEl = hero?.querySelector('.hero-glow-canvas');
   const statsEl = hero?.querySelector('.hero-glow-stats');
+  const statLabelEls = [...(hero?.querySelectorAll('.hero-stat-label') ?? [])];
   const bar = document.querySelector('.nav-bar');
   const navLinks = [...document.querySelectorAll('.nav-links a')].filter(shown);
   const summary = document.querySelector('.nav-menu summary');
@@ -92,13 +94,30 @@ function measureHero() {
   const h1Rects = textRects(h1);
   const race = document.querySelector('.flash');
   const stageBox = box(stageEl);
-  // Face ellipse bounding box in viewport coordinates (matches HeroGlow head geometry: cx=0.66, cy=0.128, rx=0.132, ry=0.102).
+  const stageStyle = stageEl ? getComputedStyle(stageEl) : null;
+  const readVar = (name, fb) => {
+    const v = stageStyle ? parseFloat(stageStyle.getPropertyValue(name)) : NaN;
+    return Number.isFinite(v) ? v : fb;
+  };
+  const headX = readVar('--head-x', 0.66);
+  const headY = readVar('--head-y', 0.128);
+  const headRx = readVar('--head-rx', 0.132);
+  const headRy = readVar('--head-ry', 0.102);
+  // Face ellipse bounding box in viewport coordinates (read from .hero-glow-stage CSS custom properties).
   const faceBox = stageBox ? {
-    left: stageBox.left + stageBox.width * (0.66 - 0.132),
-    right: stageBox.left + stageBox.width * (0.66 + 0.132),
-    top: stageBox.top + stageBox.height * (0.128 - 0.102),
-    bottom: stageBox.top + stageBox.height * (0.128 + 0.102),
+    left: stageBox.left + stageBox.width * (headX - headRx),
+    right: stageBox.left + stageBox.width * (headX + headRx),
+    top: stageBox.top + stageBox.height * (headY - headRy),
+    bottom: stageBox.top + stageBox.height * (headY + headRy),
   } : null;
+  const statLabels = statLabelEls.map((el) => {
+    const rects = textRects(el);
+    return {
+      text: el.textContent?.trim() ?? '',
+      lines: new Set(rects.map((r) => Math.round(r.top))).size,
+      box: box(el),
+    };
+  });
 
   return {
     innerWidth: window.innerWidth,
@@ -120,10 +139,12 @@ function measureHero() {
     cta: box(ctaEl),
     copy: box(copyEl),
     stage: stageBox,
+    backCanvas: box(backCanvasEl),
     img: box(imgEl),
     canvas: box(canvasEl),
     face: faceBox,
     stats: shown(statsEl) ? box(statsEl) : null,
+    statLabels,
     opacities: {
       badge: opacity(badge),
       h1: opacity(h1),
@@ -182,12 +203,15 @@ function heroProblems(m, reducedMotion) {
     problems.push('hero copy parts are missing');
   }
 
-  if (!m.stage || !m.img || !m.canvas) {
-    problems.push('silhouette stage, image or glyph canvas is missing');
+  if (!m.stage || !m.img || !m.canvas || !m.backCanvas) {
+    problems.push('silhouette stage, image, behind canvas or glyph canvas is missing');
   } else {
     for (const edge of ['left', 'top', 'right', 'bottom']) {
       if (Math.abs(m.img[edge] - m.canvas[edge]) > 2) {
         problems.push(`canvas does not align with silhouette (${edge}: img ${m.img[edge].toFixed(1)}, canvas ${m.canvas[edge].toFixed(1)})`);
+      }
+      if (Math.abs(m.img[edge] - m.backCanvas[edge]) > 2) {
+        problems.push(`behind canvas does not align with silhouette (${edge}: img ${m.img[edge].toFixed(1)}, back ${m.backCanvas[edge].toFixed(1)})`);
       }
     }
     if (rectsOverlap(m.copy, m.face)) {
@@ -197,6 +221,18 @@ function heroProblems(m, reducedMotion) {
 
   if (m.stats && (m.stats.left < -0.5 || m.stats.right > iw + 0.5)) {
     problems.push('hero stats leave the viewport sideways');
+  }
+  for (let i = 0; i < (m.statLabels?.length ?? 0); i++) {
+    const sl = m.statLabels[i];
+    if (sl.lines > 1) problems.push(`stat label "${sl.text}" wraps to ${sl.lines} lines, expected 1`);
+    if (sl.box && (sl.box.left < -0.5 || sl.box.right > iw + 0.5)) {
+      problems.push(`stat label "${sl.text}" leaves the viewport sideways`);
+    }
+    for (let j = i + 1; j < m.statLabels.length; j++) {
+      if (rectsOverlap(sl.box, m.statLabels[j].box)) {
+        problems.push(`stat label "${sl.text}" overlaps "${m.statLabels[j].text}"`);
+      }
+    }
   }
 
   // No scroll-pin travel: desktop viewports stay one screen tall (<= 1.25x ih on stacked phones).
