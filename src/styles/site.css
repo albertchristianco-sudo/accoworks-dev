@@ -628,8 +628,8 @@ html.nav-dark .nav-sheet { background: rgba(30, 30, 33, 0.86); }
   aspect-ratio: 5 / 6;
   overflow: hidden;
   pointer-events: none;
-  -webkit-mask-image: radial-gradient(ellipse 76% 78% at 50% 48%, #000 46%, transparent 96%);
-  mask-image: radial-gradient(ellipse 76% 78% at 50% 48%, #000 46%, transparent 96%);
+  -webkit-mask-image: radial-gradient(ellipse 48% 47% at 50% 47%, #000 36%, rgba(0, 0, 0, 0.68) 64%, transparent 98%);
+  mask-image: radial-gradient(ellipse 48% 47% at 50% 47%, #000 36%, rgba(0, 0, 0, 0.68) 64%, transparent 98%);
 }
 .hero-glow-stage::after {
   content: "";
@@ -666,7 +666,6 @@ html.nav-dark .nav-sheet { background: rgba(30, 30, 33, 0.86); }
   flex-direction: column;
   gap: 26px;
   text-align: right;
-  opacity: 0.72;
 }
 .hero-stat {
   display: flex;
@@ -674,7 +673,7 @@ html.nav-dark .nav-sheet { background: rgba(30, 30, 33, 0.86); }
   align-items: flex-end;
   gap: 4px;
   padding-bottom: 14px;
-  border-bottom: 1px dashed rgba(155, 165, 184, 0.28);
+  border-bottom: 1px dashed rgba(155, 165, 184, 0.34);
 }
 .hero-stat:last-child {
   padding-bottom: 0;
@@ -686,13 +685,13 @@ html.nav-dark .nav-sheet { background: rgba(30, 30, 33, 0.86); }
   line-height: 0.96;
   letter-spacing: -0.04em;
   font-variant-numeric: tabular-nums;
-  color: #DCE4F2;
+  color: #9BA5B8;
 }
 .hero-stat-label {
   font-size: 13px;
   font-weight: 500;
   letter-spacing: 0.01em;
-  color: #9BA5B8;
+  color: #8A96AB;
 }
 @media (max-width: 999px) {
   .hero.hero-glow {

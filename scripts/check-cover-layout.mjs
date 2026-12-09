@@ -191,7 +191,7 @@ function heroProblems(m, reducedMotion) {
   }
 
   // No scroll-pin travel: desktop viewports stay one screen tall (<= 1.25x ih on stacked phones).
-  const maxHeight = iw >= 1000 ? ih + 4 : ih * 1.45;
+  const maxHeight = iw >= 1000 ? ih + 4 : ih * 1.25;
   if (m.heroHeight < ih - 2) problems.push(`hero is shorter than one screen (${m.heroHeight.toFixed(0)}px on ${ih}px)`);
   if (m.heroHeight > maxHeight) problems.push(`hero carries unexpected pin travel (${m.heroHeight.toFixed(0)}px on ${ih}px)`);
 

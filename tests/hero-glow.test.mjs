@@ -148,3 +148,72 @@ test('HeroGlow dark palette meets WCAG AA contrast and has no React or pin trave
     assert.ok(ratio >= min, `${label} contrast ${ratio.toFixed(2)}:1 < ${min}:1`);
   }
 });
+
+function hexToRgb(hex) {
+  return hex.replace('#', '').match(/[a-f\d]{2}/gi).map((v) => Number.parseInt(v, 16));
+}
+
+function rgbToHex(rgb) {
+  return `#${rgb.map((v) => Math.round(v).toString(16).padStart(2, '0')).join('')}`;
+}
+
+function compositeOver(fgRgb, alpha, bgRgb) {
+  return fgRgb.map((v, i) => v * alpha + bgRgb[i] * (1 - alpha));
+}
+
+test('HeroGlow placeholder stat labels meet WCAG AA against the lightest hero background stop without container opacity', () => {
+  const css = read('src/styles/site.css');
+
+  // Remove container opacity that previously dragged stat labels below AA
+  const statsRule = css.match(/\.hero-glow-stats\s*\{([^}]*)\}/);
+  assert.ok(statsRule, '.hero-glow-stats rule must exist');
+  assert.doesNotMatch(statsRule[1], /\bopacity\s*:/, '.hero-glow-stats must not dim its text via container opacity');
+
+  // Placeholder treatment keeps dashed dividers
+  assert.match(css, /\.hero-stat\s*\{[^}]*border-bottom:[^;]*dashed/);
+
+  // Compute the lightest composited background stop from .hero.hero-glow over --glow-bg
+  const bgMatch = css.match(/--glow-bg:\s*(#[a-f\d]{6})/i);
+  const heroRule = css.match(/\.hero\.hero-glow\s*\{([^}]*)\}/);
+  assert.ok(bgMatch && heroRule, 'hero ground token and .hero.hero-glow rule must exist');
+  const baseRgb = hexToRgb(bgMatch[1]);
+  const stopMatches = [...heroRule[1].matchAll(/rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*([\d.]+)\s*\)/g)];
+  assert.ok(stopMatches.length > 0, '.hero.hero-glow must define radial gradient stops');
+
+  const candidates = [bgMatch[1], ...stopMatches.map((m) => rgbToHex(compositeOver([+m[1], +m[2], +m[3]], +m[4], baseRgb)))];
+  const lightestBg = candidates.reduce((best, cur) => (luminance(cur) > luminance(best) ? cur : best));
+
+  const labelColor = css.match(/\.hero-stat-label\s*\{[^}]*color:\s*(#[a-f\d]{6})/i)?.[1];
+  const valColor = css.match(/\.hero-stat-val\s*\{[^}]*color:\s*(#[a-f\d]{6})/i)?.[1];
+  assert.ok(labelColor && valColor, 'stat label and value colors must be explicit hex values');
+
+  const labelRatio = contrast(labelColor, lightestBg);
+  const valRatio = contrast(valColor, lightestBg);
+  assert.ok(labelRatio >= 4.5, `.hero-stat-label (${labelColor}) on lightest hero stop (${lightestBg}) is ${labelRatio.toFixed(2)}:1 < 4.5:1`);
+  assert.ok(valRatio >= 4.5, `.hero-stat-val (${valColor}) on lightest hero stop (${lightestBg}) is ${valRatio.toFixed(2)}:1 < 4.5:1`);
+});
+
+test('HeroGlow canvas re-arms DPR listener and batches glyph fillText with a precomputed palette', () => {
+  const hero = read('src/components/site/HeroGlow.astro');
+  const script = hero.match(/<script>([\s\S]*?)<\/script>/)[1];
+
+  // DPR change listener using resolution dppx media query, re-armed and safely removed
+  assert.match(script, /matchMedia\(`\(resolution:\s*\$\{[^}]+\}dppx\)`\)/);
+  assert.match(script, /removeEventListener\?\.\('change'/);
+
+  // Precomputed palette built once; draw() batches fillText without per-glyph rgba() string building
+  assert.match(script, /const PALETTE\b/);
+  const drawBody = script.slice(script.indexOf('function draw('), script.indexOf('function stop('));
+  assert.match(drawBody, /ctx!\.fillStyle\s*=\s*PALETTE\[/);
+  assert.doesNotMatch(drawBody, /ctx!\.fillStyle\s*=\s*`rgba\(/, 'draw() must not allocate per-glyph rgba() fillStyle strings');
+});
+
+test('HeroGlow feathers the silhouette stage to transparent inside its edges', () => {
+  const css = read('src/styles/site.css');
+  const stageRule = css.match(/\.hero-glow-stage\s*\{([^}]*)\}/);
+  assert.ok(stageRule, '.hero-glow-stage rule must exist');
+  const maskMatch = stageRule[1].match(/mask-image:\s*radial-gradient\(ellipse\s+(\d+)%\s+(\d+)%/);
+  assert.ok(maskMatch, '.hero-glow-stage must apply a radial-gradient mask-image');
+  assert.ok(Number(maskMatch[1]) <= 50, `horizontal mask radius ${maskMatch[1]}% must be <= 50% to dissolve before edges`);
+  assert.ok(Number(maskMatch[2]) <= 50, `vertical mask radius ${maskMatch[2]}% must be <= 50% to dissolve before edges`);
+});
