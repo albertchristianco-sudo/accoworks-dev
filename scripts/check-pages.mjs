@@ -10,13 +10,11 @@
 //      (image pixels per CSS pixel >= 1, object-fit: cover taken into account).
 // Full-page screenshots at 1280 and 390 go to review-shots/ (git-ignored), taken
 // with reduced motion so every section is in its resting, fully shown state. Home also
-// gets first-screen and mid-scroll shots with motion on, and Power gets one more run
-// that types an area and opens the schedule, so the answer and the list are checked too.
+// gets first-screen and mid-scroll shots with motion on.
 //
 // `astro preview` does not run the Cloudflare Pages Functions, so every /api/* call is
-// answered inside the browser from the stubs in scripts/fixtures/api-stubs.mjs, which
-// build a small schedule around the current time. Requests that leave 127.0.0.1 are
-// aborted and reported as a failure.
+// answered inside the browser from the stubs in scripts/fixtures/api-stubs.mjs. Requests
+// that leave 127.0.0.1 are aborted and reported as a failure.
 //
 // It needs a real Chrome, which CI does not have, so it is not part of npm test.
 // Usage: npm run build && node scripts/check-pages.mjs [outDir]
@@ -40,7 +38,6 @@ const VIEWPORTS = [
 ];
 const PAGES = [
   { name: 'home', path: '/' },
-  { name: 'power', path: '/power/' },
   { name: 'forge', path: '/ravenloft-forge/' },
   { name: 'about', path: '/about/' },
   { name: 'projects', path: '/projects/' },
@@ -49,7 +46,6 @@ const PAGES = [
   { name: 'contact', path: '/contact/' },
   { name: 'coaching', path: '/coaching/' },
   { name: 'links', path: '/links/' },
-  { name: 'power-update', path: '/power/update/' },
 ];
 
 const freePort = () => new Promise((done, fail) => {
@@ -193,30 +189,6 @@ async function main() {
       }
     }
 
-    // Power with an answer on screen and the schedule open: the same four checks on the
-    // states a visitor reaches by typing an area.
-    for (const viewport of VIEWPORTS) {
-      const { context, page, report } = await openPage(browser, base, viewport, '/power/', 'reduce');
-      await page.fill('[data-search]', 'Lahug');
-      await page.click('[data-check]');
-      await page.waitForFunction(() => document.querySelector('[data-verdict]')?.dataset.tone === 'out');
-      const answer = (await page.textContent('[data-verdict-head]')).trim();
-      await page.waitForTimeout(500); // the card's 0.2s colour fade
-      if (viewport.shots) await page.screenshot({ path: join(OUT, `power-answer-${viewport.width}.png`) });
-      await page.click('[data-browse] summary');
-      await page.waitForSelector('[data-feed] .row');
-      await settle(page);
-      const overflow = await page.evaluate(() => ({ scrollWidth: document.documentElement.scrollWidth, innerWidth: window.innerWidth }));
-      if (viewport.shots) await page.screenshot({ path: join(OUT, `power-schedule-${viewport.width}.png`), fullPage: true });
-      await context.close();
-      const problems = [...report.consoleErrors.map((text) => `console error: ${text}`), ...report.failed.map((text) => `failed request: ${text}`), ...report.blocked.map((text) => `left localhost: ${text}`)];
-      if (overflow.scrollWidth > overflow.innerWidth) problems.push(`scrolls sideways: ${overflow.scrollWidth}px on ${overflow.innerWidth}px`);
-      checks += 1;
-      failures += problems.length;
-      console.log(`${problems.length ? 'FAIL' : 'ok  '} /power/ answer and schedule ${viewport.width}x${viewport.height}: "${answer}"`);
-      for (const problem of problems) console.log(`       ${problem}`);
-    }
-
     // Home with motion on: the pinned scenes, for the reviewer. No assertions here;
     // scripts/check-cover-layout.mjs asserts the first screen.
     for (const viewport of VIEWPORTS.filter((v) => v.shots)) {
@@ -255,7 +227,7 @@ async function main() {
     console.error(`check:pages failed with ${failures} problem(s) in ${checks} runs.`);
     process.exit(1);
   }
-  console.log(`check:pages passed: ${PAGES.length} pages x ${VIEWPORTS.length} sizes, plus the Power answer and home with motion. Screenshots in ${OUT}`);
+  console.log(`check:pages passed: ${PAGES.length} pages x ${VIEWPORTS.length} sizes, plus home with motion. Screenshots in ${OUT}`);
 }
 
 main().catch((error) => {

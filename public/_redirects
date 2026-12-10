@@ -5,3 +5,9 @@
 /writing/ /field-notes/ 301
 /writing/:slug /field-notes/:slug/ 301
 /writing/:slug/ /field-notes/:slug/ 301
+
+# /power/ and /power/update/ were retired.
+/power/update / 301
+/power/update/ / 301
+/power / 301
+/power/ / 301

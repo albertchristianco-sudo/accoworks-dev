@@ -11,7 +11,7 @@
 //   2. the nav bar is inside the viewport, sits on one row (4 links above 760px, Menu at <=760px),
 //      and flips dark (html.nav-dark) over the dark hero,
 //   3. the headline wraps to 3 lines or fewer and stays inside the viewport,
-//   4. the badge, headline, name line, subhead and CTA links are fully opaque, in order,
+//   4. the headline, name line, subhead and CTA links are fully opaque, in order,
 //      clear of the nav bar, and the hero CTA links (including the primary pill) end at or
 //      above innerHeight on the first screen,
 //   5. the hero is a normal one-screen section (no scroll-pin travel with or without motion),
@@ -72,7 +72,6 @@ function measureHero() {
   const opacity = (el) => (el ? Number(getComputedStyle(el).opacity) : 0);
 
   const hero = document.querySelector('.hero-glow');
-  const badge = hero?.querySelector('.hero-badge');
   const h1 = hero?.querySelector('h1');
   const name = hero?.querySelector('.hero-name');
   const sub = hero?.querySelector('.hero-sub');
@@ -88,7 +87,7 @@ function measureHero() {
   const bar = document.querySelector('.nav-bar');
   const navLinks = [...document.querySelectorAll('.nav-links a')].filter(shown);
   const summary = document.querySelector('.nav-menu summary');
-  const items = [document.querySelector('.nav-mark'), ...navLinks, document.querySelector('.nav-action'), shown(summary) ? summary : null].filter(Boolean);
+  const items = [document.querySelector('.nav-mark'), ...navLinks, shown(summary) ? summary : null].filter(Boolean);
   // Items on one row share a vertical centre, whatever their heights.
   const centres = items.map((el) => { const r = el.getBoundingClientRect(); return Math.round((r.top + r.bottom) / 2); });
   const h1Rects = textRects(h1);
@@ -131,7 +130,6 @@ function measureHero() {
     navLinkCount: navLinks.length,
     navRowSpread: centres.length ? Math.max(...centres) - Math.min(...centres) : 0,
     h1Lines: new Set(h1Rects.map((r) => Math.round(r.top))).size,
-    badge: box(badge),
     h1: union(h1Rects),
     name: union(textRects(name)),
     sub: box(sub),
@@ -146,7 +144,6 @@ function measureHero() {
     stats: shown(statsEl) ? box(statsEl) : null,
     statLabels,
     opacities: {
-      badge: opacity(badge),
       h1: opacity(h1),
       name: opacity(name),
       sub: opacity(sub),
@@ -188,9 +185,9 @@ function heroProblems(m, reducedMotion) {
     if (value < 0.99) problems.push(`${part} is not fully shown (opacity ${value})`);
   }
 
-  if (m.badge && m.h1 && m.name && m.sub && m.links && m.cta) {
-    if (!(m.badge.top >= m.bar.bottom - 1)) problems.push('hero badge sits under the nav bar');
-    if (!(m.badge.bottom <= m.h1.top + 2 && m.h1.bottom <= m.name.top + 2 && m.name.bottom <= m.sub.top + 2 && m.sub.bottom <= m.links.top + 2)) {
+  if (m.h1 && m.name && m.sub && m.links && m.cta) {
+    if (!(m.h1.top >= m.bar.bottom - 1)) problems.push('hero headline sits under the nav bar');
+    if (!(m.h1.bottom <= m.name.top + 2 && m.name.bottom <= m.sub.top + 2 && m.sub.bottom <= m.links.top + 2)) {
       problems.push('hero copy elements are out of vertical order');
     }
     if (m.cta.bottom > ih) {

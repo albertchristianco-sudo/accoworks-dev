@@ -686,9 +686,9 @@ const DRIVES = {
       await page.waitForURL((u) => u.pathname === '/');
       return assert(await page.locator('.hero').isVisible(), page.url());
     });
-    await step('footer', 'Read the Footer nav', 'Writing, Projects, Power tool, GitHub with expected hrefs', async () => {
+    await step('footer', 'Read the Footer nav', 'Writing, Projects, GitHub with expected hrefs', async () => {
       const links = await page.getByRole('navigation', { name: 'Footer' }).getByRole('link').evaluateAll((as) => as.map((a) => [a.textContent.trim(), a.getAttribute('href')]));
-      const want = [['Writing', '/field-notes/'], ['Projects', '/projects/'], ['Power tool', '/power/'], ['GitHub', 'https://github.com/albertchristianco-sudo']];
+      const want = [['Writing', '/field-notes/'], ['Projects', '/projects/'], ['GitHub', 'https://github.com/albertchristianco-sudo']];
       return assert(JSON.stringify(links) === JSON.stringify(want), links);
     });
     await page.getByRole('navigation', { name: 'Footer' }).scrollIntoViewIfNeeded();
