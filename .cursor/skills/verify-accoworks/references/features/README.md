@@ -25,7 +25,7 @@ This directory is the maintained source for verifying what a visitor can do on a
 - For page appearance, add `control-app shot <route> --viewport desktop` and `--viewport mobile`.
 - For stubbed submissions, quote the `captured` payload as the side-effect proof.
 - Report the feature ID, viewport and any `--dry-run`/`--stub` flag with every artifact.
-- Some paths cannot be verified locally: Cloudflare `_redirects` (`/writing/*`), real email delivery, and real KV counts. Report those as not verified locally. Do not count them as passed through a stub.
+- Some paths cannot be verified locally: Cloudflare `_redirects` (`/writing/*` and the retired `/power/*`), real email delivery, and real KV counts. Report those as not verified locally. Do not count them as passed through a stub.
 
 ## Feature entry contract
 

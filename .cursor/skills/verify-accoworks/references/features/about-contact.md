@@ -1,12 +1,12 @@
 # About, contact and projects
 
-Three single-section pages reuse the home sections at heading level 1. `/about/` holds the profile: bio, credentials, "Off the clock" and a link to remote coaching. `/contact/` holds the contact section: an email link plus Instagram, Facebook, LinkedIn and GitHub. `/projects/` holds the projects feature: the power tracker lead, then six entries from `src/data/projects.ts` (Character Forge, this site, Cortex Orchestrator, Life Dashboard, Flame & Finish systems, gym programming automation).
+Three single-section pages reuse the home sections at heading level 1. `/about/` holds the profile: bio, credentials, "Off the clock" and a link to remote coaching. `/contact/` holds the contact section: an email link plus Instagram, Facebook, LinkedIn and GitHub. `/projects/` holds the projects feature as a grid of six entries from `src/data/projects.ts` (Character Forge, this site, Cortex Orchestrator, Life Dashboard, Flame & Finish systems, gym programming automation).
 
 ## Sub-features
 
 - `about-profile` renders an h1 profile with photo, credentials and the "Read about remote coaching" link to `/coaching/`.
 - `contact-colophon` renders an h1 contact section with `mailto:ac@accoworks.dev` and the social links (`rel="me"`).
-- `projects-feature` renders an h1 projects list. Only public projects carry a link (3 today: `/power/`, Character Forge, the GitHub repo); private work is listed without one.
+- `projects-feature` renders an h1 projects list. Only public projects carry a link (2 today: Character Forge and the GitHub repo); private work is listed without one.
 
 ## How to get to it (user POV)
 
@@ -21,7 +21,7 @@ Preconditions:
 
 - **About.** Run `control-app drive about-contact`. Step `about` opens `/about/`, reads the h1 and takes `about-desktop.png`. It then clicks "Read about remote coaching" and expects `/coaching/`.
 - **Contact.** Step `contact` opens `/contact/` and checks that the h1 exists and that the `ac@accoworks.dev` link's href is `mailto:ac@accoworks.dev`. It does not click the link. See `contact-desktop.png`.
-- **Projects.** Step `projects` opens `/projects/` and checks for an h1 and at least one link in `main` (its detail reports the count, 3 today). See `projects-desktop.png`.
+- **Projects.** Step `projects` opens `/projects/` and checks for an h1 and at least one link in `main` (its detail reports the count, 2 today, both external and checked by href only). See `projects-desktop.png`.
 - **Appearance.** Run `control-app shot /about/ --viewport mobile --full` (and the same for `/contact/` and `/projects/`).
 
 ## Gotchas

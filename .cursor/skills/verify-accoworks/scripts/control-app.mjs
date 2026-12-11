@@ -50,7 +50,7 @@ Commands
   shot <route> [--viewport desktop|mobile] [--out DIR] [--full] [--motion] [--name NAME]
       Screenshot one route (e.g. /, /coaching/, /field-notes/the-one-tool-coach/).
       desktop = 1440x900 @1x, mobile = 390x844 @2x touch. Viewport-only unless --full.
-      Reduced motion unless --motion (the home cover turns on scroll). Writes
+      Reduced motion unless --motion (home pins scenes on scroll and animates the hero glyphs). Writes
       <NAME>.png and <NAME>.json (title, h1, status, blocked requests, console errors).
   drive <feature> [--viewport desktop|mobile] [--out DIR] [--dry-run] [--stub ok|error]
       Runs the scripted user path for a mapped feature and prints each step with
