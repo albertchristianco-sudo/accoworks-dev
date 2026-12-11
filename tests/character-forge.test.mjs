@@ -182,17 +182,31 @@ test('rolled hit points survive a level up; only the new level is rolled', () =>
 
 const fixture = (slug) => FIXTURES.find((f) => f.slug === slug);
 
+// Every improvement feat needs the player's why-note for the DM.
+const WHY_NOTES = () => ({ asi: { why: 'Fits the story.', status: 'pending' }, asi2: { why: 'Fits the story.', status: 'pending' } });
+
 function takeFeat(slug, feat, opts, level = 4) {
   const st = setLevel(boot(fixture(slug).sheet), level);
   st.asiMode = 'feat';
   st.asiFeat = feat;
   st.asiFeatOpts = opts;
+  st.featNotes = WHY_NOTES();
   APP.setState(st);
   APP.normalize();
   return APP.getState();
 }
 
 const asiIssues = (st) => [...APP.stepIssues(st, 'asi')];
+
+test('every improvement feat, PHB or any book, needs a why-note for the DM', () => {
+  const st = takeFeat('eldrad', 'Resilient', { ability: 'con' });
+  st.featNotes = {};
+  assert.ok(asiIssues(st).some((t) => /say why Resilient fits your character/.test(t)));
+  st.asiFeat = 'Ember of the Fire Giant';
+  assert.ok(asiIssues(st).some((t) => /say why Ember of the Fire Giant fits your character/.test(t)));
+  st.featNotes = WHY_NOTES();
+  assert.deepEqual(asiIssues(st), []);
+});
 
 test('the level 4 improvement offers every 2024 General feat', () => {
   assert.deepEqual(Object.keys(D.GENERAL_FEATS), [
@@ -321,7 +335,7 @@ test('armor training feats chain: Moderately Armored at 4 qualifies Heavily Armo
   });
   assert.equal(APP.featPrereq(f, 'asi', 'Heavy Armor Master'), '', 'a Fighter already has Heavy armor training');
   const k = setLevel(boot(fixture('kaelen-nightshade').sheet), 4);
-  k.asiMode = 'feat'; k.asiFeat = 'Moderately Armored'; k.asiFeatOpts = { ability: 'dex' };
+  k.asiMode = 'feat'; k.asiFeat = 'Moderately Armored'; k.asiFeatOpts = { ability: 'dex' }; k.featNotes = WHY_NOTES();
   assert.deepEqual(asiIssues(k), []);
   const R = APP.compute(k);
   assert.equal(R.armorFlags.medium, true);

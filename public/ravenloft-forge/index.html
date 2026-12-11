@@ -3997,10 +3997,11 @@ var RF_APP = (function (D) {
         else if (sl.mode === 'plus2' && !sl.a) out.push(tag + 'choose which ability gets +2.');
         else if (sl.mode === 'plus1plus1' && (!sl.a || !sl.b || sl.a === sl.b)) out.push(tag + 'choose two different abilities for +1 each.');
         else if (sl.mode === 'feat' && !sl.feat) out.push(tag + 'choose a feat.');
-        else if (sl.mode === 'feat' && !isFeat(sl.feat)) {
-          /* Any book's feat is allowed; the DM decides, so the player says why. */
+        else if (sl.mode === 'feat') {
+          /* Any feat from any book is allowed; the DM approves each one, so
+             the player always says why it fits. */
           if (!featNote(st, sl.slot).why.trim()) out.push(tag + 'say why ' + sl.feat + ' fits your character, for the DM.');
-        } else if (sl.mode === 'feat') {
+          if (!isFeat(sl.feat)) return;
           var why = featPrereq(st, sl.slot, sl.feat);
           if (why) out.push(tag + sl.feat + ' ' + why + ' before this improvement, so you cannot take it. Choose another feat.');
           held.filter(function (g) { return g.slot === sl.slot; }).forEach(function (g) {
@@ -5055,9 +5056,12 @@ var RF_APP = (function (D) {
         '</div>';
     } else if (mode === 'feat') {
       var known = isFeat(feat), note = featNote(S, slot), fid = 'feat-' + slot;
+      var heldElsewhere = featList(S).some(function (f) { return f.slot !== slot && f.name === feat; });
+      var blocker = feat && known ? (heldElsewhere && !featRepeatable(feat) ? 'you already hold this feat' : featPrereq(S, slot, feat)) : '';
       h += '<div class="field"><label for="' + fid + '">Feat</label>' +
         '<input type="text" id="' + fid + '" list="feat-names" autocomplete="off" spellcheck="false" data-featname="' + slot + '" value="' + esc(feat) +
         '" placeholder="Search or type any feat, e.g. Ember of the Fire Giant"></div>';
+      if (blocker) h += '<div class="note warn" data-feat-blocker><span class="muted">' + esc(feat + ': ' + blocker + '.') + '</span></div>';
       h += '<p class="muted small">Pick from the list or type a feat from any book. 2024 Player\'s Handbook feats are calculated on your sheet; prerequisites are judged on your scores and training before this improvement. Anything else is recorded for your DM to approve.</p>';
       var g = heldGeneralFeats(S).filter(function (x) { return x.slot === slot; })[0];
       if (feat && known) h += '<p class="trait">' + esc(fillText(featText(feat), g ? featTokens(S, g, compute(S).mods, tk) : tk)) + '</p>';
@@ -5070,7 +5074,7 @@ var RF_APP = (function (D) {
           '<option value="pending"' + (note.status === 'pending' ? ' selected' : '') + '>Pending DM approval</option>' +
           '<option value="approved"' + (note.status === 'approved' ? ' selected' : '') + '>DM approved</option></select></div>' +
           '</div>';
-        h += '<div class="field"><label for="' + fid + '-why">Why it fits my character' + (known ? '' : ' (required)') + '</label>' +
+        h += '<div class="field"><label for="' + fid + '-why">Why it fits my character (required)</label>' +
           '<textarea id="' + fid + '-why" data-featnote="' + slot + '.why" placeholder="What in your story or play makes this feat right for them?">' + esc(note.why) + '</textarea></div>';
       }
     }
@@ -5534,7 +5538,8 @@ var RF_APP = (function (D) {
     return list[Math.min(S.step, list.length - 1)];
   }
 
-  function render() {
+  /* keepView: leave the scroll position alone (the caller restores focus). */
+  function render(keepView) {
     /* Outside a browser (the node tests) state changes still apply; there is
        just nothing to draw. */
     if (typeof document === 'undefined') return;
@@ -5560,8 +5565,26 @@ var RF_APP = (function (D) {
         (S.cls ? ' ' + S.cls : '') + (SUB(S) && S.subclass ? ' (' + S.subclass + ')' : '');
     }
     document.title = (S.name ? S.name + ' · ' : '') + 'Character Forge';
-    window.scrollTo({ top: 0, behavior: 'instant' in window ? 'auto' : 'auto' });
+    if (!keepView) window.scrollTo({ top: 0, behavior: 'instant' in window ? 'auto' : 'auto' });
     save();
+  }
+  /* Re-render in place: keep the scroll position and give focus back to the
+     element that had it (matched by id). Runs after the event settles, so a
+     Tab out of a field lands where the player was going; "fallbackId" takes
+     focus when that element had no id inside the redrawn step, or when focus
+     fell to the page body. */
+  function renderInPlace(fallbackId) {
+    setTimeout(function () {
+      var ae = document.activeElement, id = ae && ae.id, steps = $('#steps');
+      /* Focus inside the redrawn step, or nowhere (Tab past the last field),
+         goes to the fallback; focus the player moved elsewhere stays put. */
+      var inSteps = !ae || ae === document.body || !!(steps && steps.contains(ae));
+      var y = window.scrollY;
+      render(true);
+      window.scrollTo(0, y);
+      var el = (id && document.getElementById(id)) || (inSteps && fallbackId && document.getElementById(fallbackId)) || null;
+      if (el && el.focus) el.focus({ preventScroll: true });
+    }, 0);
   }
 
   function goto(i) {
@@ -5572,8 +5595,9 @@ var RF_APP = (function (D) {
 
   /* The feat typed or picked for an improvement slot. A name the builder
      knows is matched case-insensitively. Changing the feat drops its old
-     choices and resets the DM status to pending; a link the builder filled
-     in follows the new name, a link the player typed stays. */
+     choices, clears the why-note and resets the DM status to pending; a link
+     the builder filled in follows the new name, a link the player typed
+     stays. */
   function setImprovementFeat(slot, value) {
     if (!has(IMPROVEMENT_SLOTS, slot)) return;
     var name = canonicalFeatName(value), before = S[slot + 'Feat'] || '';
@@ -5583,6 +5607,7 @@ var RF_APP = (function (D) {
     clearPick(skilledKey(slot));
     var n = featNoteRef(S, slot);
     n.status = 'pending';
+    n.why = '';
     if (!n.link || n.link === featLink(before)) n.link = featLink(name);
     pruneSkillPicks(); pruneExpertise(); pruneSpellPicks(); pruneFeatPicks(); pruneGear();
   }
@@ -5726,6 +5751,7 @@ var RF_APP = (function (D) {
         S.cantrips = []; S.prepared = []; S.spellbook = []; S.savant = []; S.discoveries = []; S.phbSpells = '';
         S.expertise = {}; clearPick('class'); clearPick('classExtra'); clearPick('subSkills'); clearPick('subList'); clearPick('subChoiceSkill');
         S.asi2Mode = ''; S.asi2BumpA = ''; S.asi2BumpB = ''; S.asi2Feat = ''; S.asi2FeatOpts = {};
+        if (S.featNotes) delete S.featNotes.asi2;
         var cc = D.CLASSES[value];
         S.equipChoice = cc.equipment[0].label;
         S.armor = cc.equipment[0].armor; S.shield = cc.equipment[0].shield; S.extraWeapons = []; S.bought = []; S.masteries = [];
@@ -5970,25 +5996,23 @@ var RF_APP = (function (D) {
           S[p[0]][p[1]] = val;
           if (p[0] === 'bgAssign' && p[1] === 'two' && S.bgAssign.one === val) S.bgAssign.one = '';
         } else {
-          var before = S[key];
           S[key] = val;
           /* Both halves of a +1/+1 must hit different abilities, for the
              level 4 improvement and the Fighter's level 6 one alike. */
           var bm = /^(asi\d*)BumpA$/.exec(key);
           if (bm && val && S[bm[1] + 'BumpB'] === val) S[bm[1] + 'BumpB'] = '';
-          var fm = /^(asi\d*)Feat$/.exec(key);
-          if (fm && before !== val) { clearPick(skilledKey(fm[1])); S[key + 'Opts'] = {}; }
         }
         pruneSkillPicks(); pruneExpertise(); pruneSpellPicks(); pruneFeatPicks(); pruneGear();
         render(); return;
       }
       if (el.hasAttribute && el.hasAttribute('data-featname')) {
-        setImprovementFeat(el.getAttribute('data-featname'), el.value);
-        render(); return;
+        var fslot = el.getAttribute('data-featname');
+        setImprovementFeat(fslot, el.value);
+        renderInPlace('feat-' + fslot + '-link'); return;
       }
       if (el.hasAttribute && el.hasAttribute('data-featnote')) {
         setFeatNote(el.getAttribute('data-featnote'), el.value);
-        if (el.tagName === 'SELECT') render();
+        if (el.tagName === 'SELECT') renderInPlace();
         return;
       }
       if (el.hasAttribute && el.hasAttribute('data-mi')) {
