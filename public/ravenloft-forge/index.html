@@ -5573,18 +5573,48 @@ var RF_APP = (function (D) {
      Tab out of a field lands where the player was going; "fallbackId" takes
      focus when that element had no id inside the redrawn step, or when focus
      fell to the page body. */
+  /* Leaving a field with a click fires its change on mousedown. A redraw then
+     would replace the button under the pointer before mouseup, and the click
+     would be lost. So while a pointer is held the redraw waits for its
+     release, and runs after the click it completes. A native select opened by
+     that press keeps its menu: the redraw waits until it closes. */
+  var pointerHeld = false, heldRedraw = null;
+  function releaseRedraw() {
+    pointerHeld = false;
+    var run = heldRedraw;
+    if (!run) return;
+    heldRedraw = null;
+    var ae = document.activeElement, steps = $('#steps');
+    if (ae && ae.tagName === 'SELECT' && steps && steps.contains(ae)) {
+      ae.addEventListener('blur', function () { renderInPlace(run.fallbackId); }, { once: true });
+      return;
+    }
+    setTimeout(run, 0);
+  }
+  if (typeof document !== 'undefined') {
+    document.addEventListener('pointerdown', function () { pointerHeld = true; }, true);
+    document.addEventListener('pointerup', releaseRedraw, true);
+    document.addEventListener('pointercancel', releaseRedraw, true);
+  }
   function renderInPlace(fallbackId) {
-    setTimeout(function () {
+    function run() {
       var ae = document.activeElement, id = ae && ae.id, steps = $('#steps');
       /* Focus inside the redrawn step, or nowhere (Tab past the last field),
          goes to the fallback; focus the player moved elsewhere stays put. */
       var inSteps = !ae || ae === document.body || !!(steps && steps.contains(ae));
+      var sel = null;
+      try { if (ae && typeof ae.selectionStart === 'number') sel = [ae.selectionStart, ae.selectionEnd]; } catch (e) { sel = null; }
       var y = window.scrollY;
       render(true);
       window.scrollTo(0, y);
       var el = (id && document.getElementById(id)) || (inSteps && fallbackId && document.getElementById(fallbackId)) || null;
       if (el && el.focus) el.focus({ preventScroll: true });
-    }, 0);
+      /* The caret stays where the player put it in the field they are in. */
+      if (el && sel && el.id === id && el.setSelectionRange) { try { el.setSelectionRange(sel[0], sel[1]); } catch (e) { /* not a text field */ } }
+    }
+    run.fallbackId = fallbackId;
+    if (pointerHeld) { heldRedraw = run; return; }
+    setTimeout(run, 0);
   }
 
   function goto(i) {
@@ -5593,11 +5623,49 @@ var RF_APP = (function (D) {
     render();
   }
 
+  /* A feat name reduced to letters and digits, so case, spacing and
+     punctuation do not count as a different feat. */
+  function featKey(name) { return String(name || '').toLowerCase().replace(/[^a-z0-9]/g, ''); }
+  function editDistance(a, b) {
+    var prev = [], cur, i, j;
+    for (j = 0; j <= b.length; j++) prev[j] = j;
+    for (i = 1; i <= a.length; i++) {
+      cur = [i];
+      for (j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      prev = cur;
+    }
+    return prev[b.length];
+  }
+  function knownFeatName(name) {
+    var low = String(name || '').toLowerCase();
+    return featSuggestionNames().some(function (n) { return n.toLowerCase() === low; });
+  }
+  /* Whether a new name is the same feat as the old one: equal apart from
+     case, spacing and punctuation, or a typo of up to 2 letters in a name of
+     at least 5. Two different feats the builder knows never match. */
+  function sameFeatName(a, b) {
+    var ka = featKey(a), kb = featKey(b);
+    if (!ka || !kb) return false;
+    if (ka === kb) return true;
+    if (knownFeatName(a) && knownFeatName(b)) return false;
+    return Math.min(ka.length, kb.length) >= 5 && editDistance(ka, kb) <= 2;
+  }
+  /* Whether a link points at this feat: the builder's own link for it, or a
+     5e.tools style "#feat%20name_source" page anchor naming it. */
+  function linkNamesFeat(link, name) {
+    if (!link || !featKey(name)) return false;
+    if (link === featLink(name)) return true;
+    var hash = String(link).split('#')[1] || '', anchor;
+    try { anchor = decodeURIComponent(hash); } catch (e) { anchor = hash; }
+    return featKey(anchor.replace(/_[^_]*$/, '')) === featKey(name);
+  }
   /* The feat typed or picked for an improvement slot. A name the builder
      knows is matched case-insensitively. Changing the feat drops its old
-     choices, clears the why-note and resets the DM status to pending; a link
-     the builder filled in follows the new name, a link the player typed
-     stays. */
+     choices. The note follows one rule: the same feat (a case, spacing,
+     punctuation or small typo fix) keeps the why-note, the DM status and the
+     link; a different feat clears the why-note, resets the status to pending
+     and keeps the link only if it points at the new feat. A builder link
+     always follows the name. */
   function setImprovementFeat(slot, value) {
     if (!has(IMPROVEMENT_SLOTS, slot)) return;
     var name = canonicalFeatName(value), before = S[slot + 'Feat'] || '';
@@ -5606,9 +5674,13 @@ var RF_APP = (function (D) {
     S[slot + 'FeatOpts'] = {};
     clearPick(skilledKey(slot));
     var n = featNoteRef(S, slot);
-    n.status = 'pending';
-    n.why = '';
-    if (!n.link || n.link === featLink(before)) n.link = featLink(name);
+    if (sameFeatName(before, name)) {
+      if (!n.link || n.link === featLink(before)) n.link = featLink(name) || n.link;
+    } else {
+      n.status = 'pending';
+      n.why = '';
+      if (!linkNamesFeat(n.link, name)) n.link = featLink(name);
+    }
     pruneSkillPicks(); pruneExpertise(); pruneSpellPicks(); pruneFeatPicks(); pruneGear();
   }
   /* "slot.field" with field link, why or status. */
@@ -6008,6 +6080,13 @@ var RF_APP = (function (D) {
       if (el.hasAttribute && el.hasAttribute('data-featname')) {
         var fslot = el.getAttribute('data-featname');
         setImprovementFeat(fslot, el.value);
+        /* The note fields on screen show the new note at once, so keys typed
+           before the redraw land in what is saved. */
+        var fn = featNote(S, fslot);
+        ['link', 'why', 'status'].forEach(function (f) {
+          var box = document.getElementById('feat-' + fslot + '-' + f);
+          if (box && box.value !== fn[f]) box.value = fn[f];
+        });
         renderInPlace('feat-' + fslot + '-link'); return;
       }
       if (el.hasAttribute && el.hasAttribute('data-featnote')) {
@@ -6139,6 +6218,7 @@ var RF_APP = (function (D) {
     sheetHTML: sheetHTML, render: render, goto: goto, setGroup: setGroup,
     hydrate: hydrate, skilledKey: skilledKey, exportJSON: exportJSON, parseImport: parseImport, exportFileName: exportFileName,
     EXPORT_FORMAT: EXPORT_FORMAT, EXPORT_VERSION: EXPORT_VERSION,
+    setImprovementFeat: setImprovementFeat, setFeatNote: setFeatNote, sameFeatName: sameFeatName,
     setState: function (o) { S = o; }, getState: function () { return S; }, boot: boot
   };
   if (typeof document !== 'undefined' && document.getElementById('steps')) {

@@ -712,3 +712,133 @@ test('Import JSON refuses files it cannot read, with a reason', () => {
   assert.match(bad(JSON.stringify({ ...fixture('eldrad').sheet, cls: 'Artificer' })).error, /class \(Artificer\)/);
   assert.equal(bad('{"hello":1}').ok, false);
 });
+
+/* ---------- Follow-up: the feat note when the feat name changes ---------- */
+
+// Rule: a name that is the same feat apart from case, spacing, punctuation or
+// a small typo keeps the note, the DM status and the link. A different feat
+// clears the note, resets the status to pending and drops a link that does not
+// point at the new feat. Two different feats the builder knows are never
+// treated as a typo of each other.
+const GIANT_LINK = 'https://5e.tools/feats.html#ember%20of%20the%20fire%20giant_bmt';
+function noteFor(feat, note, level = 4) {
+  const st = setLevel(boot(fixture('baldwin-eisenstrom').sheet), level);
+  st.asiMode = 'feat';
+  APP.setState(st);
+  APP.setImprovementFeat('asi', feat);
+  Object.assign(APP.getState().featNotes.asi, note);
+  return APP.getState();
+}
+const asiNote = () => clone(APP.getState().featNotes.asi);
+
+test('fixing a typo in a feat name keeps the note, the status and the link', () => {
+  noteFor('Ember of the Fire Gaint', { why: 'Her mother was a fire giant.', status: 'approved', link: GIANT_LINK });
+  APP.setImprovementFeat('asi', 'Ember of the Fire Giant');
+  assert.equal(APP.getState().asiFeat, 'Ember of the Fire Giant');
+  assert.deepEqual(asiNote(), { why: 'Her mother was a fire giant.', status: 'approved', link: GIANT_LINK });
+  APP.setImprovementFeat('asi', 'ember of the fire-giant ');
+  assert.deepEqual(asiNote(), { why: 'Her mother was a fire giant.', status: 'approved', link: GIANT_LINK });
+});
+
+test('a typo fixed into a feat the builder knows keeps the note and gains its link', () => {
+  noteFor('Great Weapon Mastr', { why: 'Big swords.', status: 'approved' });
+  APP.setImprovementFeat('asi', 'great weapon master');
+  assert.equal(APP.getState().asiFeat, 'Great Weapon Master');
+  const n = asiNote();
+  assert.equal(n.why, 'Big swords.');
+  assert.equal(n.status, 'approved');
+  assert.match(n.link, /^https:\/\/5e\.tools\/feats\.html#great%20weapon%20master_xphb$/);
+});
+
+test('switching to a different feat clears the note, resets the status and drops a stale link', () => {
+  noteFor('Ember of the Fire Giant', { why: 'Her mother was a fire giant.', status: 'approved', link: GIANT_LINK });
+  APP.setImprovementFeat('asi', 'Moonblade Adept');
+  assert.deepEqual(asiNote(), { why: '', status: 'pending', link: '' });
+  // A feat the builder links to gets its own link in place of the stale one.
+  noteFor('Ember of the Fire Giant', { why: 'x', status: 'approved', link: GIANT_LINK });
+  APP.setImprovementFeat('asi', 'Fury of the Frost Giant');
+  assert.deepEqual(asiNote(), { why: '', status: 'pending', link: 'https://5e.tools/feats.html#fury%20of%20the%20frost%20giant_bgg' });
+});
+
+test('a typed link that already points at the new feat survives the switch', () => {
+  const frost = 'https://5e.tools/feats.html#moonblade%20adept_hb';
+  noteFor('Ember of the Fire Giant', { why: 'x', status: 'approved', link: frost });
+  APP.setImprovementFeat('asi', 'Moonblade Adept');
+  assert.deepEqual(asiNote(), { why: '', status: 'pending', link: frost });
+});
+
+test('between two feats the builder knows, the note resets and the link follows', () => {
+  noteFor('Alert', { why: 'Always watching.', status: 'approved' });
+  assert.match(asiNote().link, /#alert_xphb$/);
+  APP.setImprovementFeat('asi', 'Tough');
+  const n = asiNote();
+  assert.equal(n.why, '');
+  assert.equal(n.status, 'pending');
+  assert.match(n.link, /#tough_xphb$/);
+});
+
+test('no two known feats count as a typo of each other', () => {
+  const names = Object.keys(D.GENERAL_FEATS).concat(Object.keys(D.ORIGIN_FEATS), D.FEAT_SUGGESTIONS.map((f) => f[0]));
+  for (const a of names) for (const b of names) {
+    if (a !== b) assert.equal(APP.sameFeatName(a, b), false, `${a} / ${b}`);
+  }
+  assert.equal(APP.sameFeatName('Alert', 'alert.'), true);
+  assert.equal(APP.sameFeatName('Ember of the Fire Gaint', 'Ember of the Fire Giant'), true);
+  assert.equal(APP.sameFeatName('Ember of the Fire Giant', 'Fury of the Frost Giant'), false);
+  assert.equal(APP.sameFeatName('Ember of the Fire Giant', ''), false);
+});
+
+test('clearing the feat name clears its note', () => {
+  noteFor('Ember of the Fire Giant', { why: 'x', status: 'approved', link: GIANT_LINK });
+  APP.setImprovementFeat('asi', '');
+  assert.deepEqual(asiNote(), { why: '', status: 'pending', link: '' });
+});
+
+test('the note is deleted when the level drops, the mode changes, or the class changes', () => {
+  noteFor('Ember of the Fire Giant', { why: 'x', status: 'approved' });
+  APP.setLevel(3);
+  assert.equal(APP.getState().featNotes.asi, undefined);
+
+  noteFor('Ember of the Fire Giant', { why: 'x', status: 'approved' });
+  APP.setGroup('asi', 'plus2');
+  assert.equal(APP.getState().featNotes.asi, undefined);
+
+  const f = APP.hydrate(APP.BLANK());
+  Object.assign(f, {
+    level: 6, species: 'Human', humanFeat: 'Alert', background: 'Soldier', bgAssign: { two: 'con', one: 'dex' },
+    cls: 'Fighter', fightingStyle: 'Defense', abilityMethod: 'array', assign: { str: 0, dex: 1, con: 2, int: 3, wis: 4, cha: 5 },
+    asi2Mode: 'feat', asi2Feat: 'Ember of the Fire Giant', featNotes: { asi2: { why: 'x', status: 'approved', link: '' } },
+  });
+  APP.setState(f);
+  APP.setGroup('cls', 'Wizard');
+  assert.equal(APP.getState().featNotes.asi2, undefined);
+});
+
+test('a level 4 save from before feat notes existed loads and asks for the note', () => {
+  const st = takeFeat('baldwin-eisenstrom', 'Great Weapon Master', { ability: 'str' });
+  delete st.featNotes;
+  const loaded = boot(clone(st));
+  assert.equal(loaded.asiFeat, 'Great Weapon Master');
+  const R = APP.compute(loaded);
+  const gwm = R.feats.find((f) => f.name === 'Great Weapon Master');
+  assert.equal(gwm.status, 'pending');
+  assert.equal(gwm.why, '');
+  assert.ok(asiIssues(loaded).some((t) => /say why Great Weapon Master fits your character/.test(t)));
+});
+
+test('the sheet and the text export carry the note; only http(s) links become links', () => {
+  noteFor('Ember of the Fire Giant', { why: 'Her mother\nwas a fire giant.', status: 'approved', link: GIANT_LINK });
+  const txt = APP.asText();
+  assert.match(txt, /Ember of the Fire Giant \(Level 4 feat\): Not calculated by the builder/);
+  assert.match(txt, /\n {4}Status: DM approved\n/);
+  assert.match(txt, /\n {4}Why it fits: Her mother was a fire giant\.\n/);
+  assert.ok(txt.includes('    Link: ' + GIANT_LINK));
+  assert.match(txt, /Level 4 improvement: Feat: Ember of the Fire Giant \(DM approved\)/);
+  let html = APP.sheetHTML();
+  assert.ok(html.includes('<a href="' + GIANT_LINK + '" target="_blank" rel="noopener noreferrer">'));
+  assert.ok(html.includes('<b>Status.</b> DM approved.'));
+  APP.setFeatNote('asi.link', 'javascript:alert(1)');
+  html = APP.sheetHTML();
+  assert.ok(!/href="javascript:/i.test(html));
+  assert.ok(html.includes('<b>Link.</b> javascript:alert(1)'));
+});
