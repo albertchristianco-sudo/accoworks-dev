@@ -182,7 +182,7 @@
     function asiReady() { return pick.mode === 'plus2' ? !!pick.a : pick.mode === 'plus1plus1' ? !!(pick.a && pick.b) : false; }
     function featReady() { return !!pick.feat.trim() && pick.feat.trim().length <= 120; }
 
-    function stepPick() {
+    function stepPick(focusKey) {
       var body = dialogShell(pick.mode === 'feat' ? 'Pick a feat' : 'Raise your scores');
       progress(body, 2);
       var nextBtn;
@@ -207,13 +207,15 @@
           pick.feat = name.value;
           var auto = suggestedLink(ui.opts.D, name.value.trim());
           if (auto && (!link.value || link.dataset.auto === '1')) { link.value = auto; link.dataset.auto = '1'; pick.link = auto; }
+          else if (!auto && link.dataset.auto === '1') { link.value = ''; link.dataset.auto = ''; pick.link = ''; }
           nextBtn.disabled = !featReady();
         });
         link.addEventListener('input', function () { link.dataset.auto = ''; pick.link = link.value.trim(); });
       } else {
         var seg = el('div', { class: 'lu-seg', role: 'group', 'aria-label': 'Increase' });
         [['plus2', '+2 to one'], ['plus1plus1', '+1 to two']].forEach(function (m) {
-          var b = button(m[1], pick.mode === m[0] ? 'on' : '', function () { pick.mode = m[0]; pick.a = pick.b = ''; stepPick(); });
+          var b = button(m[1], pick.mode === m[0] ? 'on' : '', function () { pick.mode = m[0]; pick.a = pick.b = ''; stepPick('mode-' + m[0]); });
+          b.setAttribute('data-k', 'mode-' + m[0]);
           b.setAttribute('aria-pressed', String(pick.mode === m[0]));
           seg.appendChild(b);
         });
@@ -223,7 +225,7 @@
           var chosen = pick.a === k || pick.b === k;
           var inc = pick.mode === 'plus2' ? 2 : 1;
           var base = Number(scores[k]) || 0;
-          var b = el('button', { type: 'button', class: 'lu-ability' + (chosen ? ' on' : ''), 'aria-pressed': String(chosen) });
+          var b = el('button', { type: 'button', class: 'lu-ability' + (chosen ? ' on' : ''), 'aria-pressed': String(chosen), 'data-k': k });
           b.appendChild(el('span', { class: 'k' }, k.toUpperCase()));
           b.appendChild(el('strong', {}, chosen ? String(base + inc) : String(base)));
           b.appendChild(el('span', { class: 'n' }, chosen ? NAMES[k] + ' +' + inc : NAMES[k]));
@@ -235,7 +237,7 @@
             else if (!pick.a) pick.a = k;
             else if (!pick.b) pick.b = k;
             else { pick.a = pick.b; pick.b = k; }
-            stepPick();
+            stepPick(k);
           });
           grid.appendChild(b);
         });
@@ -244,6 +246,9 @@
       }
       var bar = nav(body, stepChoose, stepConfirm, 'Review', pick.mode === 'feat' ? featReady() : asiReady());
       nextBtn = bar.querySelector('.primary');
+      /* The step is rebuilt on every tap: keep the keyboard on the tile tapped. */
+      var keep = focusKey && body.querySelector('[data-k="' + focusKey + '"]');
+      if (keep) keep.focus();
     }
 
     function label() {
@@ -315,7 +320,8 @@
       if (s.pick.link && /^https?:\/\//i.test(s.pick.link)) {
         card.appendChild(el('a', { href: s.pick.link, target: '_blank', rel: 'noopener noreferrer' }, 'Open the link'));
       }
-      if (s.onSheet) card.appendChild(el('p', { class: 'lu-muted' }, 'On the sheet now: ' + s.onSheet + '. Approving replaces it.'));
+      if (!s.open) card.appendChild(el('p', { class: 'lu-muted' }, 'This level is already settled on the sheet (' + s.onSheet + '). Reject this pick to clear it.'));
+      else if (s.onSheet) card.appendChild(el('p', { class: 'lu-muted' }, 'On the sheet now: ' + s.onSheet + '. Approving replaces it.'));
       var msg = el('p', { class: 'lu-warn', role: 'status' });
       msg.hidden = true;
       var row = el('div', { class: 'lu-nav' });
@@ -326,7 +332,7 @@
           ui.opts.call('POST', 'c/' + ui.opts.slug + '/levelup/' + s.slot + '/decide', { status: d[0], rev: s.pick.rev }).then(function (r) {
             if (r.status === 200) {
               row.textContent = '';
-              row.appendChild(el('p', { class: 'lu-ok' }, d[0] === 'approved' ? 'Approved. It is on the sheet now.' : 'Rejected. The player can pick again.'));
+              row.appendChild(el('p', { class: 'lu-ok' }, d[0] === 'approved' ? 'Approved and written onto the sheet. Press Reload if it does not show yet.' : 'Rejected. The player can pick again.'));
               if (d[0] === 'approved') ui.opts.reload(); else refresh();
               return;
             }
@@ -356,7 +362,7 @@
     b.classList.remove('glow');
     if (!d) return;
     var dm = ui.opts.role === 'dm';
-    var waiting = d.slots.filter(function (s) { return s.open && s.pick && s.pick.status === 'pending'; });
+    var waiting = d.slots.filter(function (s) { return s.pick && s.pick.status === 'pending' && (dm || s.open); });
     var open = d.slots.filter(function (s) { return s.open && !(s.pick && s.pick.status === 'pending'); });
     b.onclick = null;
     if (dm && waiting.length) {

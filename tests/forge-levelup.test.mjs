@@ -286,3 +286,53 @@ test("the server's scores match the Forge's scoresBefore for all six heroes", as
   }
   for (const [name, bg] of Object.entries(D.BACKGROUNDS)) assert.deepEqual(BG_ABILITIES[name], [...bg.abilities], name);
 });
+
+test('review round 1: setting an approved feat\'s own options keeps the level closed', async () => {
+  const env = setup();
+  setLevel(env, K, 4, { featNotes: { asi: { link: '', why: 'Wants to hold the line.', status: 'pending' } } });
+  const p = await call(env, 'POST', `/c/${K}/levelup/asi`, { pin: PARTY, body: { mode: 'feat', feat: 'Resilient' } });
+  await call(env, 'POST', `/c/${K}/levelup/asi/decide`, { pin: DM, body: { status: 'approved', rev: p.json.pick.rev } });
+  assert.equal(sheetOf(env, K).featNotes.asi.why, 'Wants to hold the line.', 'the player\'s reason is kept');
+  const got = await call(env, 'GET', `/c/${K}`, { pin: PARTY });
+  got.json.sheet.asiFeatOpts = { ability: 'con' };
+  const r = await call(env, 'PUT', `/c/${K}/sheet`, { pin: PARTY, body: { sheet: got.json.sheet, expectedVersion: got.json.sheetVersion } });
+  assert.equal(r.status, 200, r.text);
+  assert.equal(r.json.feats.find((f) => f.slot === 'asi').status, 'pending', 'the options go to the DM through the feat review');
+  const lu = await call(env, 'GET', `/c/${K}/levelup`, { pin: PARTY });
+  assert.equal(lu.json.slots[0].open, false, 'no new Level up for a feat the DM already approved');
+  assert.equal((await call(env, 'POST', `/c/${K}/levelup/asi`, { pin: PARTY, body: { mode: 'plus2', a: 'str' } })).status, 409);
+});
+
+test('review round 1: a pending pick on a level the DM settled another way can still be rejected', async () => {
+  const env = setup();
+  setLevel(env, K, 4);
+  const p = await call(env, 'POST', `/c/${K}/levelup/asi`, { pin: PARTY, body: { mode: 'plus2', a: 'cha' } });
+  // The DM sets the improvement on the sheet and approves it in the feat review.
+  const got = await call(env, 'GET', `/c/${K}`, { pin: DM });
+  Object.assign(got.json.sheet, { asiMode: 'plus2', asiBumpA: 'con' });
+  const put = await call(env, 'PUT', `/c/${K}/sheet`, { pin: DM, body: { sheet: got.json.sheet, expectedVersion: got.json.sheetVersion } });
+  const sig = put.json.feats.find((f) => f.slot === 'asi').signature;
+  await call(env, 'POST', `/c/${K}/feat/asi`, { pin: DM, body: { status: 'approved', signature: sig } });
+  const lu = await call(env, 'GET', `/c/${K}/levelup`, { pin: DM });
+  assert.equal(lu.json.slots[0].open, false);
+  assert.equal(lu.json.slots[0].pick.status, 'pending', 'the DM still sees the stale pick');
+  assert.equal((await call(env, 'POST', `/c/${K}/levelup/asi/decide`, { pin: DM, body: { status: 'approved', rev: p.json.pick.rev } })).status, 409);
+  assert.equal((await call(env, 'POST', `/c/${K}/levelup/asi/decide`, { pin: DM, body: { status: 'rejected', rev: p.json.pick.rev } })).status, 200);
+  assert.equal(sheetOf(env, K).asiBumpA, 'con');
+});
+
+test('review round 1: a DM approval landing between the read and the write is not reset to pending', async () => {
+  const env = setup();
+  setLevel(env, K, 4);
+  await call(env, 'POST', `/c/${K}/levelup/asi`, { pin: PARTY, body: { mode: 'plus2', a: 'cha' } });
+  // The approval commits just before the player's new pick is written.
+  const prepare = env.DB.prepare.bind(env.DB);
+  env.DB.prepare = (sql) => {
+    if (/INSERT INTO level_picks/.test(sql)) env.DB.raw.exec("UPDATE level_picks SET status = 'approved'");
+    return prepare(sql);
+  };
+  const r = await call(env, 'POST', `/c/${K}/levelup/asi`, { pin: PARTY, body: { mode: 'plus2', a: 'dex' } });
+  assert.equal(r.status, 409);
+  const row = env.DB.raw.prepare('SELECT status, ability_a FROM level_picks').get();
+  assert.deepEqual({ ...row }, { status: 'approved', ability_a: 'cha' });
+});

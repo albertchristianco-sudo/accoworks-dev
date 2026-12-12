@@ -424,6 +424,7 @@
       if (!pin) { say('Enter the PIN again to save.', true); return; }
       saveBtn.disabled = true;
       say('Saving…');
+      var kept = state.role === 'dm' ? false : keepImprovements();
       var sheet = APP.getState();
       call('PUT', 'c/' + slug + '/sheet', pin, { sheet: sheet, expectedVersion: state.version }).then(function (r) {
         saveBtn.disabled = false;
@@ -435,7 +436,8 @@
           state.saved = JSON.parse(JSON.stringify(APP.getState()));
           showSheet();
           table.sheetChanged();
-          say('Saved to the party as version ' + state.version + '.');
+          say('Saved to the party as version ' + state.version + '.' + (kept
+            ? ' Ability Score Increase and feat changes in the builder were not saved: use the Level up button, and the DM approves it.' : ''));
           return;
         }
         if (r.status === 409) {
@@ -445,6 +447,32 @@
         }
         say('Not saved. ' + errorText(r, slug), true);
       }, function () { saveBtn.disabled = false; say('Not saved. ' + errorText({ status: 0 }), true); });
+    }
+
+    /* With the party PIN, improvements are picked on the level-up screen and
+       the server refuses a save that changes them. Put any builder change to
+       a slot back to the saved choice first, so the rest of the save goes
+       through. True when something was put back. */
+    var IMPROVEMENT_SLOTS = ['asi', 'asi2', 'asi8', 'asi12', 'asi16', 'asi19'];
+    function keepImprovements() {
+      var S = APP.getState(), saved = state.saved || {}, put = false;
+      IMPROVEMENT_SLOTS.forEach(function (slot) {
+        var changed = ['Mode', 'BumpA', 'BumpB', 'Feat'].some(function (p) {
+          return String(S[slot + p] == null ? '' : S[slot + p]) !== String(saved[slot + p] == null ? '' : saved[slot + p]);
+        });
+        if (!changed) return;
+        ['Mode', 'BumpA', 'BumpB', 'Feat', 'FeatOpts'].forEach(function (p) {
+          var v = saved[slot + p];
+          if (v === undefined) delete S[slot + p]; else S[slot + p] = JSON.parse(JSON.stringify(v));
+        });
+        if (saved.featNotes && saved.featNotes[slot]) {
+          if (!S.featNotes || typeof S.featNotes !== 'object') S.featNotes = {};
+          S.featNotes[slot] = JSON.parse(JSON.stringify(saved.featNotes[slot]));
+        } else if (S.featNotes) delete S.featNotes[slot];
+        put = true;
+      });
+      if (put) { try { APP.render(); } catch (e) { /* the save still goes */ } }
+      return put;
     }
 
     function reload() {

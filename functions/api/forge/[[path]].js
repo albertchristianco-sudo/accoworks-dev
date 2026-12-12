@@ -760,13 +760,25 @@ export function scoresWithout(sheet, skipSlot) {
 }
 
 // Each improvement slot the sheet has reached: open until the DM has
-// approved the choice the sheet holds (feat_choices, same signature).
-async function levelUpSlots(sheet, featRowsList) {
+// approved the choice the sheet holds. Approved means either the feat
+// review approved this exact choice (feat_choices, same signature), or a
+// level-up pick the DM approved still matches the sheet's slot fields. The
+// second keeps a slot closed when the player only sets the feat's own
+// options afterwards: those go to the DM through the feat review instead.
+function pickOnSheet(sheet, slot, p) {
+  return !!p && p.status === 'approved' &&
+    String(sheet[slot + 'Mode'] ?? '') === p.mode &&
+    String(sheet[slot + 'BumpA'] ?? '') === p.ability_a &&
+    String(sheet[slot + 'BumpB'] ?? '') === p.ability_b &&
+    featKey(sheet[slot + 'Feat']) === featKey(p.feat_name);
+}
+async function levelUpSlots(sheet, featRowsList, picks = []) {
   const level = Number(sheet.level);
   const onSheet = Object.fromEntries((await featChoicesOf(sheet)).map((c) => [c.slot, c]));
   return Object.entries(LEVELUP_SLOTS).filter(([, at]) => at <= level).map(([slot, at]) => {
     const c = onSheet[slot];
-    const approved = !!c && featRowsList.some((r) => r.slot === slot && r.status === 'approved' && r.signature === c.signature);
+    const approved = (!!c && featRowsList.some((r) => r.slot === slot && r.status === 'approved' && r.signature === c.signature)) ||
+      pickOnSheet(sheet, slot, picks.find((p) => p.slot === slot));
     return { slot, level: at, open: !approved, onSheet: c ? c.featName : '', onSheetApproved: approved };
   });
 }
@@ -837,7 +849,7 @@ async function levelUpContext(DB, slug) {
     featRows(DB, row.id),
     DB.prepare('SELECT * FROM level_picks WHERE character_id = ?1').bind(row.id).all().then((x) => x.results),
   ]);
-  return { row, sheet, featRowsList: fr, picks, slots: await levelUpSlots(sheet, fr) };
+  return { row, sheet, featRowsList: fr, picks, slots: await levelUpSlots(sheet, fr, picks) };
 }
 
 async function getLevelUp(DB, role, slug) {
@@ -866,6 +878,7 @@ async function postLevelUpPick(DB, slug, slot, request) {
   if (!s.open) return fail(409, 'The DM has already approved this level\'s choice.');
   const { pick, error: bad } = parsePick(body, scoresWithout(ctx.sheet, slot));
   if (bad) return fail(400, bad);
+  const prev = ctx.picks.find((x) => x.slot === slot);
   const at = nowIso();
   // One row per slot: a new pick replaces a pending or rejected one and
   // goes back to pending. An approved row is replaced only when the slot is
@@ -877,8 +890,13 @@ async function postLevelUpPick(DB, slug, slot, request) {
        level = excluded.level, mode = excluded.mode, ability_a = excluded.ability_a, ability_b = excluded.ability_b,
        feat_name = excluded.feat_name, link = excluded.link, status = 'pending', rev = level_picks.rev + 1,
        created_at = excluded.created_at, decided_at = NULL
+     WHERE level_picks.rev = ?10 AND level_picks.status = ?11
      RETURNING *`,
-  ).bind(ctx.row.id, slot, LEVELUP_SLOTS[slot], pick.mode, pick.a, pick.b, pick.feat, pick.link, at).first();
+  ).bind(ctx.row.id, slot, LEVELUP_SLOTS[slot], pick.mode, pick.a, pick.b, pick.feat, pick.link, at,
+    prev ? prev.rev : -1, prev ? prev.status : '').first();
+  // The row changed after it was read (a DM decision or another pick landed
+  // in between): nothing is written.
+  if (!row) return fail(409, 'This pick changed while you sent yours. Reload, then pick again.');
   return json({ slug, pick: pickOut(row) });
 }
 
@@ -918,7 +936,9 @@ async function decideLevelUp(DB, slug, slot, request) {
   sheet[slot + 'Feat'] = p.feat_name;
   sheet[slot + 'FeatOpts'] = {};
   if (!isObj(sheet.featNotes)) sheet.featNotes = {};
-  if (p.mode === 'feat') sheet.featNotes[slot] = { link: p.link, why: '', status: 'pending' };
+  // A note the player already wrote for this slot keeps its reason.
+  const old = isObj(sheet.featNotes[slot]) ? sheet.featNotes[slot] : {};
+  if (p.mode === 'feat') sheet.featNotes[slot] = { link: p.link, why: typeof old.why === 'string' ? old.why : '', status: 'pending' };
   else delete sheet.featNotes[slot];
   const problem = sheetProblem(sheet);
   if (problem) return fail(409, 'This pick cannot be written onto the sheet: ' + problem);
