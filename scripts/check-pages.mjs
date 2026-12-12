@@ -43,6 +43,9 @@ const PAGES = [
   { name: 'forge-party', path: '/ravenloft-forge/party/', ready: '[data-login-dm]' },
   { name: 'forge-party-sheet', path: '/ravenloft-forge/?c=kaelen-nightshade', actor: 'kaelen-nightshade', ready: '[data-live-hp]' },
   { name: 'forge-party-table', path: '/ravenloft-forge/party/table/', actor: 'dm', ready: '[data-dm]' },
+  // The play-sheet hub as the character themself and as the DM.
+  { name: 'forge-party-hub', path: '/ravenloft-forge/party/sheet/?c=karne-blackbeard', actor: 'karne-blackbeard', ready: '[data-hub-ready] [data-live-hp]' },
+  { name: 'forge-party-hub-dm', path: '/ravenloft-forge/party/sheet/?c=eldrad-eldradsson', actor: 'dm', ready: '[data-hub-ready] [data-live-hp]' },
   { name: 'about', path: '/about/' },
   { name: 'projects', path: '/projects/' },
   { name: 'field-notes', path: '/field-notes/' },
