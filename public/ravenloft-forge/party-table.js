@@ -1,0 +1,199 @@
+/* Barovia table (party/table/): every character's HP and the initiative
+   order, read through the live state API with the party PIN, then kept up
+   to date with the poll token (no PIN check per poll). Only the DM PIN can
+   change initiative; the server enforces it. Names are written with
+   textContent only. Max HP comes from the Forge engine's compute(), loaded
+   from the Forge page itself, exactly as party sheets compute it. */
+(function () {
+  'use strict';
+
+  var SCRIPT = document.currentScript;
+  var BASE = SCRIPT && SCRIPT.src ? SCRIPT.src : location.href;
+  var API = new URL('api/forge/', BASE).href;
+  var FORGE = new URL('./', BASE).href;
+  var PIN_KEY = 'forge-party-pin';
+  var POLL_VISIBLE_MS = 3000, POLL_HIDDEN_MS = 15000;
+
+  var $ = function (s) { return document.querySelector(s); };
+  var msg = $('[data-msg]'), form = $('[data-pin-form]'), input = $('#table-pin'), main = $('[data-table]');
+  var rows = {};
+  document.querySelectorAll('tr[data-slug]').forEach(function (tr) {
+    rows[tr.getAttribute('data-slug')] = { tr: tr, max: null, version: null, live: null };
+  });
+
+  var pin = '', token = '', role = '', init = null, timer = 0, engine = null;
+
+  function getPin() { try { return sessionStorage.getItem(PIN_KEY) || ''; } catch (e) { return ''; } }
+  function setPin(p) { try { if (p) sessionStorage.setItem(PIN_KEY, p); else sessionStorage.removeItem(PIN_KEY); } catch (e) { /* private mode */ } }
+  function say(text, warn) { msg.textContent = text || ''; msg.className = warn ? 'warn' : 'muted'; }
+
+  function call(method, path, opts) {
+    var h = {};
+    if (opts.token) h['x-forge-poll'] = opts.token; else h.authorization = 'Bearer ' + pin;
+    var init2 = { method: method, headers: h, cache: 'no-store' };
+    if (opts.body !== undefined) { h['content-type'] = 'application/json'; init2.body = JSON.stringify(opts.body); }
+    return fetch(API + path, init2).then(function (res) {
+      return res.json().catch(function () { return {}; }).then(function (data) { return { status: res.status, data: data }; });
+    });
+  }
+  function errorText(r) {
+    if (r.status === 401) return 'That PIN is not right.';
+    if (r.status === 403) return 'Only the DM can do that.';
+    if (r.status === 429) return 'Too many tries from this connection. Wait a few minutes.';
+    return (r.data && r.data.error) || 'The party server did not answer.';
+  }
+
+  /* The Forge engine (RF_DATA + RF_APP), from the Forge page's own inline
+     scripts. Without it the table still shows damage taken. */
+  function loadEngine() {
+    if (engine) return engine;
+    engine = fetch(FORGE, { cache: 'no-store' }).then(function (res) { return res.text(); }).then(function (html) {
+      var code = [], re = /<script>([\s\S]*?)<\/script>/g, m;
+      while ((m = re.exec(html))) code.push(m[1]);
+      var s = document.createElement('script');
+      s.textContent = code.join('\n;\n');
+      document.head.appendChild(s);
+      return window.RF_APP || null;
+    }).catch(function () { return null; });
+    return engine;
+  }
+  function maxHp(APP, sheet) {
+    try {
+      var r = APP.parseImport(JSON.stringify(window.RF_PARTY_CLEAN(sheet)));
+      if (!r.ok) return null;
+      APP.setState(r.state);
+      APP.normalize();
+      return window.RF_PARTY_MAXIMA(APP.compute(APP.getState())).hp;
+    } catch (e) { return null; }
+  }
+  function loadSheet(slug) {
+    if (rows[slug].loading) return rows[slug].loading;
+    rows[slug].loading = Promise.all([loadEngine(), call('GET', 'c/' + slug, {})]).then(function (x) {
+      var APP = x[0], r = x[1];
+      if (r.status !== 200) return;
+      rows[slug].version = r.data.sheetVersion;
+      rows[slug].max = APP ? maxHp(APP, r.data.sheet) : null;
+      renderHp(slug);
+    }).then(function () { rows[slug].loading = null; }, function () { rows[slug].loading = null; });
+    return rows[slug].loading;
+  }
+
+  function renderHp(slug) {
+    var row = rows[slug], l = row.live || { hpDamage: 0, tempHp: 0 };
+    var hp = row.tr.querySelector('[data-hp]'), temp = row.tr.querySelector('[data-temp]');
+    hp.textContent = row.max === null ? '−' + l.hpDamage : Math.max(0, row.max - l.hpDamage) + ' / ' + row.max;
+    temp.textContent = l.tempHp ? '+' + l.tempHp : '';
+  }
+
+  function renderInit() {
+    var list = $('[data-order]'), dm = role === 'dm';
+    list.textContent = '';
+    $('[data-round]').textContent = String(init.round);
+    $('[data-empty]').hidden = init.order.length > 0;
+    init.order.forEach(function (o, i) {
+      var li = document.createElement('li');
+      if (i === init.turn) { li.className = 'now'; li.setAttribute('aria-current', 'true'); }
+      var n = document.createElement('span'); n.className = 'n'; n.textContent = o.name;
+      var v = document.createElement('span'); v.className = 'i'; v.textContent = String(o.init);
+      li.appendChild(n); li.appendChild(v);
+      if (dm) {
+        var x = document.createElement('button');
+        x.type = 'button'; x.textContent = 'Remove'; x.setAttribute('aria-label', 'Remove ' + o.name);
+        x.addEventListener('click', function () {
+          var order = init.order.slice(); order.splice(i, 1);
+          var turn = i < init.turn ? init.turn - 1 : init.turn;
+          send({ round: init.round, turn: Math.min(turn, Math.max(order.length - 1, 0)), order: order });
+        });
+        li.appendChild(x);
+      }
+      list.appendChild(li);
+    });
+    $('[data-dm]').hidden = !dm;
+  }
+
+  function send(next) {
+    return call('POST', 'initiative', { body: next }).then(function (r) {
+      if (r.status !== 200) { say(errorText(r), true); return; }
+      say('');
+      init = r.data.initiative;
+      renderInit();
+    }, function () { say('Not sent. Check the connection.', true); });
+  }
+
+  function schedule() {
+    clearTimeout(timer);
+    timer = setTimeout(poll, document.hidden ? POLL_HIDDEN_MS : POLL_VISIBLE_MS);
+  }
+  function poll() {
+    Promise.all([call('GET', 'poll?since=0', { token: token }), call('GET', 'initiative', { token: token })]).then(function (x) {
+      var p = x[0], i = x[1];
+      if (p.status === 401 || i.status === 401) return open();
+      if (p.status === 200) {
+        p.data.live.forEach(function (l) { if (rows[l.slug]) { rows[l.slug].live = l; renderHp(l.slug); } });
+        p.data.sheets.forEach(function (s) { if (rows[s.slug] && rows[s.slug].version !== s.sheetVersion) loadSheet(s.slug); });
+      }
+      if (i.status === 200 && (!init || i.data.initiative.rev !== init.rev)) { init = i.data.initiative; renderInit(); }
+      say(p.status === 200 && i.status === 200 ? '' : errorText(p.status === 200 ? i : p), true);
+    }, function () { say('Lost the connection; retrying.', true); }).then(schedule);
+  }
+
+  function open() {
+    clearTimeout(timer);
+    say('Opening the table…');
+    return call('GET', 'initiative', {}).then(function (r) {
+      /* Initiative not set up (503): HP still shows, through the live route's token. */
+      if (r.status !== 503) return r;
+      return call('GET', 'c/' + Object.keys(rows)[0] + '/live', {}).then(function (l) {
+        return l.status !== 200 ? l : { status: 200, data: { role: '', pollToken: l.data.pollToken, initiative: { round: 1, turn: 0, order: [], rev: -1 } } };
+      });
+    }).then(function (r) {
+      if (r.status !== 200) {
+        if (r.status === 401) { setPin(''); form.hidden = false; main.hidden = true; }
+        say(errorText(r), true);
+        return;
+      }
+      setPin(pin);
+      form.hidden = true; main.hidden = false;
+      role = r.data.role; token = r.data.pollToken; init = r.data.initiative;
+      renderInit();
+      Object.keys(rows).forEach(loadSheet);
+      poll();
+    }, function () { say('The party server did not answer.', true); });
+  }
+
+  form.addEventListener('submit', function (e) { e.preventDefault(); if (input.value) { pin = input.value; open(); } });
+  $('[data-forget]').addEventListener('click', function () { setPin(''); location.reload(); });
+  document.addEventListener('visibilitychange', function () { if (token && !document.hidden) poll(); });
+
+  $('[data-next]').addEventListener('click', function () {
+    if (!init.order.length) return;
+    var t = init.turn + 1, r = init.round;
+    if (t >= init.order.length) { t = 0; r = Math.min(r + 1, 9999); }
+    send({ round: r, turn: t, order: init.order });
+  });
+  $('[data-prev]').addEventListener('click', function () {
+    if (!init.order.length) return;
+    var t = init.turn - 1, r = init.round;
+    if (t < 0) { if (r <= 1) return; t = init.order.length - 1; r -= 1; }
+    send({ round: r, turn: t, order: init.order });
+  });
+  $('[data-add]').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var name = $('[data-add-name]').value.trim(), n = Number($('[data-add-init]').value);
+    if (!name || !isFinite(n) || Math.floor(n) !== n) return;
+    send({ round: init.round, turn: init.turn, order: init.order.concat([{ name: name, init: n }]) }).then(function () {
+      $('[data-add-name]').value = ''; $('[data-add-init]').value = ''; $('[data-add-name]').focus();
+    });
+  });
+  $('[data-sort]').addEventListener('click', function () {
+    /* Sorting starts the order from the top. */
+    var order = init.order.slice().sort(function (a, b) { return b.init - a.init; });
+    send({ round: init.round, turn: 0, order: order });
+  });
+  $('[data-clear]').addEventListener('click', function () {
+    if (window.confirm('Clear the whole initiative order?')) send({ round: 1, turn: 0, order: [] });
+  });
+
+  pin = getPin();
+  if (pin) open(); else { form.hidden = false; input.focus(); }
+})();

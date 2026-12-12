@@ -14,6 +14,10 @@
 //        Rest at 0 HP, stale expectedRev)
 //   GET  /api/forge/poll?since=<clock>     -> { clock, live[], sheets[] }
 //        with the PIN, or with header x-forge-poll: <pollToken> (no D1 writes)
+//   GET  /api/forge/initiative             -> { initiative, role, pollToken } with the PIN,
+//        or { initiative } with header x-forge-poll: <pollToken>
+//   POST /api/forge/initiative             body { round, turn, order[] }  DM PIN only
+//        -> { initiative }   (migrations/0003_initiative.sql, 503 until applied)
 //
 // Live play state (migrations/0002_live.sql) stores only what has been used:
 // damage taken, temp HP, slots used per level (Pact Magic as "pact"), hit
@@ -204,6 +208,7 @@ function route(seg) {
   if (seg.length === 1 && seg[0] === 'health') return { name: 'health', methods: ['GET'] };
   if (seg.length === 1 && seg[0] === 'party') return { name: 'party', methods: ['GET'] };
   if (seg.length === 1 && seg[0] === 'poll') return { name: 'poll', methods: ['GET'] };
+  if (seg.length === 1 && seg[0] === 'initiative') return { name: 'initiative', methods: ['GET', 'POST'] };
   if (seg[0] !== 'c' || !SLUG_RE.test(seg[1] || '')) return null;
   if (seg.length === 2) return { name: 'character', slug: seg[1], methods: ['GET'] };
   if (seg.length === 3 && seg[2] === 'live') return { name: 'live', slug: seg[1], methods: ['GET', 'POST'] };
@@ -892,6 +897,54 @@ async function postLive(DB, slug, request) {
   return fail(409, stale ? 'Someone changed this character at the table after you loaded it.' : plan.refused || 'Not changed.', {}, { live: now });
 }
 
+/* ---------- initiative (migrations/0003_initiative.sql) ---------- */
+
+// One row (id 1): the party's current fight. Only the DM PIN changes it; the
+// party PIN and a poll token read it.
+const INIT_MISSING_RE = /no such table:?\s*initiative/i;
+async function initGuard(run) {
+  try {
+    return await run();
+  } catch (err) {
+    if (INIT_MISSING_RE.test(String(err && err.message))) {
+      console.error('forge api: initiative table missing (apply migrations/0003_initiative.sql)');
+      return fail(503, 'Initiative is not set up yet: the DM has to apply the initiative migration.');
+    }
+    throw err;
+  }
+}
+const INIT_BOUNDS = { rows: 40, name: 40, initMin: -20, initMax: 99, round: 9999 };
+function initOut(r) {
+  if (!r) return { round: 1, turn: 0, order: [], rev: 0, updatedAt: null };
+  let order = [];
+  try { order = JSON.parse(r.order_json); } catch { /* shown empty */ }
+  return { round: r.round, turn: r.turn, order: Array.isArray(order) ? order : [], rev: r.rev, updatedAt: r.updated_at };
+}
+const readInit = async (DB) => initOut(await DB.prepare('SELECT * FROM initiative WHERE id = 1').first());
+
+async function postInit(DB, request) {
+  const { body, error } = await readBody(request);
+  if (error) return error;
+  if (!isObj(body) || !Array.isArray(body.order)) return fail(400, 'Send { round, turn, order[] }.');
+  if (body.order.length > INIT_BOUNDS.rows) return fail(400, `At most ${INIT_BOUNDS.rows} rows.`);
+  const order = [];
+  for (const row of body.order) {
+    if (!isObj(row) || !onlyKeys(row, ['name', 'init']) || typeof row.name !== 'string') return fail(400, 'Each row is { name, init }.');
+    const name = row.name.trim();
+    if (!name || name.length > INIT_BOUNDS.name) return fail(400, `A name is 1 to ${INIT_BOUNDS.name} characters.`);
+    if (!wholeIn(row.init, INIT_BOUNDS.initMin, INIT_BOUNDS.initMax)) return fail(400, `Initiative is a whole number from ${INIT_BOUNDS.initMin} to ${INIT_BOUNDS.initMax}.`);
+    order.push({ name, init: row.init });
+  }
+  if (!wholeIn(body.round, 1, INIT_BOUNDS.round)) return fail(400, `Round is a whole number from 1 to ${INIT_BOUNDS.round}.`);
+  if (!wholeIn(body.turn, 0, Math.max(order.length - 1, 0))) return fail(400, 'Turn must point at a row.');
+  const row = await DB.prepare(
+    `INSERT INTO initiative (id, round, turn, order_json, rev, updated_at) VALUES (1, ?1, ?2, ?3, 1, ?4)
+     ON CONFLICT(id) DO UPDATE SET round = ?1, turn = ?2, order_json = ?3, rev = initiative.rev + 1, updated_at = ?4
+     RETURNING *`,
+  ).bind(body.round, body.turn, JSON.stringify(order), nowIso()).first();
+  return json({ initiative: initOut(row) });
+}
+
 export async function onRequest(context) {
   const { request, env } = context;
   try {
@@ -913,6 +966,10 @@ export async function onRequest(context) {
       if (token.length > 200 || !(await pollTokenOk(env, token))) return fail(401, 'Enter the party PIN.', { 'www-authenticate': 'Bearer' });
       return await liveGuard(() => getPoll(DB, request.url));
     }
+    if (r.name === 'initiative' && request.method === 'GET' && token !== null) {
+      if (token.length > 200 || !(await pollTokenOk(env, token))) return fail(401, 'Enter the party PIN.', { 'www-authenticate': 'Bearer' });
+      return await initGuard(async () => json({ initiative: await readInit(DB) }));
+    }
 
     // A missing or oversized PIN is refused before any D1 work.
     const pin = bearer(request);
@@ -926,9 +983,10 @@ export async function onRequest(context) {
     await releasePinCheck(DB, who);
 
     if (r.name === 'feat' && role !== 'dm') return fail(403, 'Only the DM can approve or reject a choice.');
+    if (r.name === 'initiative' && request.method === 'POST' && role !== 'dm') return fail(403, 'Only the DM can change initiative.');
 
     const [bucket, limit] = request.method === 'GET' ? ['read', LIMITS.reads]
-      : r.name === 'live' ? ['live', LIMITS.liveWrites] : ['write', LIMITS.writes];
+      : r.name === 'live' || r.name === 'initiative' ? ['live', LIMITS.liveWrites] : ['write', LIMITS.writes];
     const used = await hit(DB, bucket, who, limit.windowSeconds);
     if (used && used.count > limit.max) return tooMany(used.reset_at - nowSec());
 
@@ -937,6 +995,11 @@ export async function onRequest(context) {
     if (r.name === 'poll') return await liveGuard(() => getPoll(DB, request.url));
     if (r.name === 'live') {
       return await liveGuard(() => (request.method === 'GET' ? getLive(DB, env, role, r.slug) : postLive(DB, r.slug, request)));
+    }
+    if (r.name === 'initiative') {
+      return await initGuard(async () => (request.method === 'GET'
+        ? json({ initiative: await readInit(DB), role, pollToken: await pollToken(env, role) })
+        : postInit(DB, request)));
     }
     if (r.name === 'sheet') return await putSheet(DB, role, r.slug, request);
     return await postFeat(DB, r.slug, r.slot, request);

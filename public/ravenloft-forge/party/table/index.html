@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Barovia table · Character Forge</title>
+<meta name="description" content="The Barovia party's HP and initiative at the table.">
+<style>
+@font-face{
+  font-family:"Inter Variable"; font-style:normal; font-display:swap; font-weight:100 900;
+  src:url("../../fonts/inter-latin-opsz-normal.woff2") format("woff2-variations"),
+      url("../../fonts/inter-latin-opsz-normal.woff2") format("woff2");
+}
+:root{
+  color-scheme: light;
+  --paper:#F5F5F7; --white:#FFFFFF; --ink:#111113; --slate:#6B6B72; --blue:#0B62E4;
+  --r-tile:18px; --gutter:clamp(16px, 4vw, 56px);
+  --font:"Inter Variable", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Helvetica, Arial, sans-serif;
+}
+*, *::before, *::after{box-sizing:border-box}
+[hidden]{display:none !important}
+html{background:var(--paper)}
+body{margin:0; font-family:var(--font); font-size:20px; line-height:1.4; color:var(--ink); background:var(--paper)}
+.wrap{max-width:calc(820px + 2 * var(--gutter)); margin:0 auto; padding:24px var(--gutter) 64px}
+h1{font-size:32px; margin:0 0 12px; letter-spacing:-.03em}
+h2{font-size:24px; margin:28px 0 10px}
+section{background:var(--white); border-radius:var(--r-tile); padding:14px 16px; margin:0 0 16px}
+table{width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums}
+th, td{text-align:left; padding:8px 6px; border-bottom:1px solid var(--paper)}
+td.hp{font-size:28px; font-weight:600; white-space:nowrap}
+td.temp{color:var(--slate); white-space:nowrap}
+ol{margin:0; padding:0; list-style:none}
+ol li{display:flex; gap:10px; align-items:center; padding:8px 10px; border-radius:10px; font-size:22px}
+ol li .n{flex:1 1 auto; overflow-wrap:anywhere}
+ol li .i{font-weight:600; font-variant-numeric:tabular-nums}
+ol li.now{background:var(--ink); color:var(--white)}
+.row{display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-top:10px}
+input, button{font:inherit; font-size:18px; min-height:44px}
+input{padding:6px 10px; border:1px solid var(--slate); border-radius:10px; min-width:0}
+input[type=number]{width:5em}
+button{padding:6px 14px; border:1px solid var(--ink); border-radius:10px; background:var(--white); color:var(--ink); cursor:pointer}
+button.primary{background:var(--ink); color:var(--white)}
+ol li.now button{background:var(--white)}
+.muted{color:var(--slate); font-size:16px}
+.warn{font-weight:600}
+:focus-visible{outline:3px solid var(--blue); outline-offset:3px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Barovia table</h1>
+  <form data-pin-form class="row" autocomplete="off" hidden>
+    <label for="table-pin">Party PIN (the DM enters the DM PIN)</label>
+    <input type="password" id="table-pin" autocomplete="current-password" required>
+    <button type="submit" class="primary">Open table</button>
+  </form>
+  <p data-msg class="muted" role="status" aria-live="polite"></p>
+
+  <div data-table hidden>
+    <section aria-label="Party HP">
+      <table>
+        <thead><tr><th>Character</th><th>HP</th><th>Temp</th></tr></thead>
+        <tbody>
+          <tr data-slug="karne-blackbeard"><td>Karne</td><td class="hp" data-hp>…</td><td class="temp" data-temp></td></tr>
+          <tr data-slug="baldwin-eisenstrom"><td>Baldwin</td><td class="hp" data-hp>…</td><td class="temp" data-temp></td></tr>
+          <tr data-slug="erwin-eisenstrom"><td>Erwin</td><td class="hp" data-hp>…</td><td class="temp" data-temp></td></tr>
+          <tr data-slug="eldrad-eldradsson"><td>Eldrad</td><td class="hp" data-hp>…</td><td class="temp" data-temp></td></tr>
+          <tr data-slug="kaelen-nightshade"><td>Kaelen</td><td class="hp" data-hp>…</td><td class="temp" data-temp></td></tr>
+          <tr data-slug="silas-crane"><td>Silas</td><td class="hp" data-hp>…</td><td class="temp" data-temp></td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section aria-label="Initiative">
+      <h2 style="margin-top:0">Initiative · Round <span data-round>1</span></h2>
+      <ol data-order></ol>
+      <p data-empty class="muted">No fight yet.</p>
+      <div data-dm hidden>
+        <div class="row">
+          <button type="button" data-prev>Prev turn</button>
+          <button type="button" class="primary" data-next>Next turn</button>
+        </div>
+        <form class="row" data-add autocomplete="off">
+          <input type="text" data-add-name placeholder="Name" maxlength="40" list="table-pcs" required aria-label="Name">
+          <input type="number" data-add-init placeholder="Init" min="-20" max="99" step="1" required aria-label="Initiative">
+          <button type="submit">Add</button>
+          <button type="button" data-sort>Sort</button>
+          <button type="button" data-clear>Clear fight</button>
+        </form>
+        <datalist id="table-pcs">
+          <option value="Karne"></option><option value="Baldwin"></option><option value="Erwin"></option>
+          <option value="Eldrad"></option><option value="Kaelen"></option><option value="Silas"></option>
+        </datalist>
+      </div>
+    </section>
+    <p class="muted"><a href="../">Party roster</a> · updates every few seconds · <button type="button" data-forget>Forget PIN</button></p>
+  </div>
+</div>
+<script src="../../party.js" defer></script>
+<script src="../../party-table.js" defer></script>
+</body>
+</html>
