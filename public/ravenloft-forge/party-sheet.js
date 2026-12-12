@@ -180,6 +180,12 @@
   function features(R) {
     var groups = [];
     function group(label, items) { if (items.length) groups.push({ label: label, items: items }); }
+    var names = { focus: 'Focus points', martialArts: 'Martial Arts die', inspiration: 'Bardic Inspiration',
+      masteries: 'Weapon Mastery', invocations: 'Invocations', layOnHands: 'Lay On Hands', channelDivinity: 'Channel Divinity' };
+    group('Class resources', Object.keys(R.resources || {}).map(function (key) {
+      return { name: names[key] + ' · ' + R.resources[key], meta: R.cls, text: key === 'masteries'
+        ? (R.masteries || []).map(function (m) { return m.name + ' (' + m.mastery + ')'; }).join(', ') : '' };
+    }));
     group('Class and subclass features', (R.features || []).map(function (f) {
       return { name: f.name, meta: 'Level ' + f.level + (f.source ? ' · ' + f.source : ''), text: f.text || '' };
     }));
@@ -464,6 +470,10 @@
       m.features.groups.forEach(function (g) {
         nodes.push(el('h3', {}, g.label));
         g.items.forEach(function (f) {
+          if (g.label === 'Class resources') {
+            nodes.push(el('p', {}, f.name + (f.text ? ' · ' + f.text : '')));
+            return;
+          }
           var d = el('details', { class: 'feature' });
           var s = el('summary');
           s.appendChild(el('span', {}, f.name));

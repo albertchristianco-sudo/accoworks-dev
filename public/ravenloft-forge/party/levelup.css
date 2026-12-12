@@ -85,9 +85,11 @@ dialog.levelup::backdrop{background:#000000b3}
 .lu-ability.on{border-color:var(--gold); background:#c6ae821f}
 .lu-ability.on strong, .lu-ability.on .n{color:var(--gold)}
 
-.lu-field{display:grid; gap:6px; margin-bottom:14px}
+.lu-field select{min-width:0;max-width:100%}
+.levelup .lu-body > .lu-card{display:block;width:100%;margin-top:12px}
+.lu-field{display:grid;grid-template-columns:minmax(0,1fr); gap:6px; margin-bottom:14px}
 .lu-field label{font-size:15px; color:var(--slate)}
-.lu-field input{
+.lu-field input, .lu-field select{
   min-height:48px; font:inherit; font-size:17px; padding:0 12px; width:100%;
   background:var(--paper); color:var(--ink); border:1px solid var(--line); border-radius:var(--r-inner);
 }

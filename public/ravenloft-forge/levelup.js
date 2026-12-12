@@ -2,8 +2,8 @@
    party.js mounts it after a party sheet loads (window.RF_LEVELUP.mount).
    It does nothing on the solo Forge.
 
-   A player sees a glowing "Level up" badge while an improvement slot
-   (levels 4, 8, 12, 16, 19) is open on their sheet. The screen walks
+   Players can complete outstanding choices or request the next level.
+   Improvements at levels 4, 8, 12, 16 and 19 have independent decisions. The screen walks
    through what the level brought (hit points, feature names, spell picks
    still open), then an Ability Score Increase (+2 to one score, or +1 to
    two, never above 20) or a feat (a name and a link). Confirming sends the
@@ -81,6 +81,7 @@
       document.body.appendChild(ui.dialog);
     }
     ui.dialog.textContent = '';
+    ui.dialog.scrollTop = 0;
     var head = el('div', { class: 'lu-head' });
     head.appendChild(el('h2', {}, title));
     head.appendChild(button('Close', 'lu-close ghost', close));
@@ -140,17 +141,13 @@
       var f = levelFacts(ui.opts, slot.level);
       var list = el('ul', { class: 'lu-gains' });
       if (f.hp) list.appendChild(el('li', {}, '+' + f.hp + ' hit points'));
-      list.appendChild(el('li', {}, 'Ability Score Improvement: an increase or a feat, your pick'));
+      list.appendChild(el('li', {}, slot.level === 19 ? 'Epic Boon or another feat of your choice' : 'Ability Score Improvement: an increase or a feat, your pick'));
       f.features.forEach(function (n) { list.appendChild(el('li', {}, n)); });
       body.appendChild(list);
       if (f.features.length) body.appendChild(el('p', { class: 'lu-muted' }, 'Each feature is described on your sheet.'));
-      if (f.spells.length) {
+      if (ui.data.progress && ui.data.progress.level === ui.data.level) {
         var sp = el('div', { class: 'lu-spells' });
-        sp.appendChild(el('p', {}, 'Spell picks still open on your sheet:'));
-        var ul = el('ul');
-        f.spells.forEach(function (t) { ul.appendChild(el('li', {}, t)); });
-        sp.appendChild(ul);
-        sp.appendChild(el('p', { class: 'lu-muted' }, 'Pick them on the Spells step of the builder and save to the party.'));
+        sp.appendChild(button('Finish level ' + ui.data.level + ' choices', 'ghost', openProgress));
         body.appendChild(sp);
       }
       if (slot.pick && slot.pick.status === 'rejected') {
@@ -164,7 +161,7 @@
       progress(body, 1);
       var cards = el('div', { class: 'lu-cards' });
       [['asi', 'Ability Score Increase', '+2 to one score, or +1 to two scores. No score above ' + max + '.'],
-        ['feat', 'Feat', 'Name a feat that fits your hero. The DM approves it.']].forEach(function (c) {
+        ['feat', slot.level === 19 ? 'Epic Boon or other feat' : 'Feat', 'Name a feat that fits your hero. The DM approves it.']].forEach(function (c) {
         var b = el('button', { type: 'button', class: 'lu-card' + ((c[0] === 'feat') === (pick.mode === 'feat') && pick.mode ? ' on' : '') });
         b.appendChild(el('strong', {}, c[1]));
         b.appendChild(el('span', {}, c[2]));
@@ -307,16 +304,156 @@
     stepLevel();
   }
 
+  var labels = {
+    cantrips: 'Cantrips', spellbook: 'Spellbook', savant: 'Evocation Savant', prepared: 'Prepared spells',
+    masteries: 'Weapon Mastery', invocations: 'Invocations', arcanum: 'Mystic Arcanum',
+    inspiration: 'Bardic Inspiration', martialArts: 'Martial Arts', focus: 'Focus points',
+    channelDivinity: 'Channel Divinity', layOnHands: 'Lay On Hands'
+  };
+
+  function summary(body, choices) {
+    var list = el('dl', { class: 'lu-summary' });
+    Object.keys(choices).forEach(function (key) {
+      var row = el('div');
+      row.appendChild(el('dt', {}, labels[key] || 'Level'));
+      row.appendChild(el('dd', {}, key === 'level' ? choices.level : choices[key].join(', ')));
+      list.appendChild(row);
+    });
+    body.appendChild(list);
+  }
+
+  function openProgress() {
+    var p = ui.data.progress, s = ui.opts.sheet, t = p.totals;
+    var advancing = p.level > ui.data.level;
+    var picks = { level: p.level }, keys = Object.keys(p.needs);
+    var levels = new Map(ui.opts.D.SPELLS.map(function (sp) { return [sp.n, sp.l]; }));
+    keys.forEach(function (key) { picks[key] = []; });
+
+    function intro() {
+      var body = dialogShell((advancing ? 'Advance to level ' : 'Finish level ') + p.level);
+      var list = el('ul', { class: 'lu-gains' });
+      function gain(text) { list.appendChild(el('li', {}, text)); }
+      locked(body);
+      if (advancing) {
+        var hp = levelFacts(ui.opts, p.level).hp;
+        if (hp) gain('+' + hp + ' hit points');
+        if (ui.opts.D.ASI_LEVELS.includes(p.level)) gain((p.level === 19 ? 'Epic Boon' : 'Ability Score Improvement') + ' opens after approval.');
+      }
+      gain('Proficiency +' + t.pb);
+      p.features.forEach(function (f) { gain(f[1] + '. ' + f[2]); });
+      Object.keys(t.resources).forEach(function (key) { gain(labels[key] + ' · ' + t.resources[key]); });
+      if (t.pactLevel) gain('Pact Magic · ' + t.pactSlots + ' level ' + t.pactLevel + ' slots');
+      if (t.slots.length) gain('Slots by spell level · ' + t.slots.join(' / '));
+      ['cantrips','prepared','spellbook'].forEach(function (k) { if (t[k]) gain(labels[k] + ' · ' + t[k]); });
+      if (p.granted.length) gain('Granted spells · ' + p.granted.join(', '));
+      body.appendChild(list);
+      if (ui.data.progressPick) body.appendChild(el('p', { class: 'lu-warn' }, ui.data.progressPick.status === 'rejected'
+        ? 'The DM sent this back. Choose again.' : 'Confirming replaces the request waiting for the DM.'));
+      nav(body, null, function () { step(0); }, keys.length ? 'Choose' : 'Review');
+    }
+
+    function step(i) {
+      if (i === keys.length) return review();
+      var key = keys[i], count = p.needs[key];
+      var body = dialogShell(labels[key]);
+      body.appendChild(el('p', { class: 'lu-kicker' }, 'Level ' + p.level + ' · Choice ' + (i+1) + ' of ' + keys.length));
+      var pool = p.options[key];
+      if (key === 'savant') pool = pool.filter(function (n) { return !(picks.spellbook || []).includes(n); });
+      if (key === 'prepared' && s.cls === 'Wizard') {
+        var book = p.book.concat(picks.spellbook || [], picks.savant || []);
+        pool = pool.filter(function (n) { return book.includes(n); });
+        body.appendChild(el('p', {}, 'Prepare from your spellbook, including the spells you just added.'));
+      }
+      if (key === 'prepared' && s.cls === 'Bard' && p.level >= 10) body.appendChild(el('p', {}, 'Magical Secrets includes Cleric, Druid and Wizard spells.'));
+      var fields = [];
+      function update() {
+        fields.forEach(function (field) {
+          Array.from(field.options).forEach(function (o) {
+            o.disabled = !!o.value && o.value !== field.value && picks[key].includes(o.value);
+          });
+        });
+        next.disabled = fields.some(function (f) { return !f.value; });
+      }
+      for (var j = 0; j < count; j++) {
+        var field = el('div', { class: 'lu-field' }), id = 'lu-choice-' + j;
+        field.appendChild(el('label', { for: id }, labels[key] + ' · ' + (j+1) + ' of ' + count));
+        var select = el('select', { id: id });
+        select.appendChild(el('option', { value: '' }, 'Choose…'));
+        var group = select, last = 0;
+        pool.forEach(function (name) {
+          var lv = levels.get(name);
+          if (lv && lv !== last) {
+            last = lv;
+            group = el('optgroup', { label: 'Spell level ' + lv });
+            select.appendChild(group);
+          }
+          group.appendChild(el('option', { value: name }, name));
+        });
+        select.value = picks[key][j] || '';
+        fields.push(select);
+        select.addEventListener('change', function () {
+          picks[key] = fields.map(function (f) { return f.value; });
+          if (key === 'spellbook' || key === 'savant') {
+            if (key === 'spellbook' && picks.savant) picks.savant = [];
+            if (picks.prepared) picks.prepared = [];
+          }
+          update();
+        });
+        field.appendChild(select);
+        body.appendChild(field);
+      }
+      var next = nav(body, i ? function () { step(i-1); } : intro, function () { step(i+1); },
+        i + 1 === keys.length ? 'Review' : 'Next').querySelector('.primary');
+      update();
+    }
+
+    function review() {
+      var body = dialogShell('Confirm level ' + p.level);
+      summary(body, picks);
+      body.appendChild(el('p', {}, 'Your sheet changes only after the DM approves.'));
+      var msg = el('p', { class: 'lu-warn', role: 'status' });
+      body.appendChild(msg);
+      var bar = nav(body, keys.length ? function () { step(keys.length-1); } : intro, function () {
+        var send = bar.querySelector('.primary');
+        send.disabled = true;
+        ui.opts.call('POST', 'c/' + ui.opts.slug + '/levelup/progress', picks).then(function (r) {
+          if (r.status !== 200) {
+            msg.textContent = (r.data && r.data.error) || 'Could not send. Reload and try again.';
+            send.disabled = false;
+            return;
+          }
+          var done = dialogShell('Waiting for the DM');
+          summary(done, picks);
+          nav(done, null, close, 'Done');
+          refresh();
+        }, function () { send.disabled = false; msg.textContent = 'No connection to the party server.'; });
+      }, 'Confirm');
+    }
+    intro();
+  }
+
+  function pendingSlots() {
+    var pending = ui.data.slots.filter(function (s) { return s.pick && s.pick.status === 'pending'; });
+    var pick = ui.data.progressPick;
+    if (pick && pick.status === 'pending') pending.push({ slot: 'progress', pick: pick, level: pick.choices.level, open: true });
+    return pending;
+  }
+
   /* ---------- DM approval ---------- */
 
   function openDm() {
     var body = dialogShell('Level-ups to approve');
-    var pending = ui.data.slots.filter(function (s) { return s.pick && s.pick.status === 'pending'; });
+    var pending = pendingSlots();
     if (!pending.length) { body.appendChild(el('p', {}, 'Nothing waiting for this hero.')); nav(body, null, close, 'Done'); return; }
     pending.forEach(function (s) {
       var card = el('div', { class: 'lu-dm' });
-      card.appendChild(el('p', { class: 'lu-kicker' }, 'Level ' + s.level + (s.pick.mode === 'feat' ? ' feat' : ' Ability Score Increase')));
-      card.appendChild(el('p', { class: 'lu-label' }, s.pick.label));
+      if (s.slot === 'progress') {
+        card.appendChild(el('p', { class: 'lu-kicker' }, s.level > s.pick.from ? 'Advance from level ' + s.pick.from : 'Finish current choices'));
+        summary(card, s.pick.choices);
+      } else {
+        card.appendChild(el('p', { class: 'lu-kicker' }, 'Level ' + s.level + (s.pick.mode === 'feat' ? ' feat' : ' Ability Score Increase')));
+        card.appendChild(el('p', { class: 'lu-label' }, s.pick.label));
+      }
       if (s.pick.link && /^https?:\/\//i.test(s.pick.link)) {
         card.appendChild(el('a', { href: s.pick.link, target: '_blank', rel: 'noopener noreferrer' }, 'Open the link'));
       }
@@ -363,25 +500,37 @@
     ui.note.hidden = true;
     b.classList.remove('glow');
     if (!d) return;
-    var dm = ui.opts.role === 'dm';
-    var waiting = d.slots.filter(function (s) { return s.pick && s.pick.status === 'pending' && (dm || s.open); });
-    var open = d.slots.filter(function (s) { return s.open && !(s.pick && s.pick.status === 'pending'); });
-    b.onclick = null;
+    var dm = ui.opts.role === 'dm', waiting = pendingSlots();
+    var improvements = d.slots.filter(function (s) { return s.open; });
+    var open = improvements[0];
+    var p = d.progress, pending = d.progressPick && d.progressPick.status === 'pending';
+    if (!open && !p && !waiting.length) return;
+    b.hidden = false;
+    var title = b.querySelector('.t');
     if (dm && waiting.length) {
-      b.hidden = false;
       b.classList.add('glow');
-      b.querySelector('.t').textContent = 'Approve level-up (' + waiting.length + ')';
+      title.textContent = 'Approve level-up (' + waiting.length + ')';
       b.onclick = openDm;
-    } else if (open.length) {
-      b.hidden = false;
-      b.classList.add('glow');
-      b.querySelector('.t').textContent = 'Level up';
-      b.onclick = function () { openFlow(open[0]); };
-    } else if (waiting.length) {
-      b.hidden = false;
-      b.querySelector('.t').textContent = 'Level up: waiting for the DM';
-      b.onclick = function () { openFlow(waiting[0]); };
+      return;
     }
+    var outstanding = improvements.some(function (s) { return !s.pick || s.pick.status !== 'pending'; });
+    if (outstanding || (p && !pending)) b.classList.add('glow');
+    title.textContent = waiting.length ? 'Level up: waiting for the DM' : 'Level up';
+    b.onclick = function () {
+      if (!p && improvements.length === 1) return openFlow(open);
+      if (!open && p && !pending) return openProgress();
+      var body = dialogShell('Level up');
+      locked(body);
+      improvements.forEach(function (slot) {
+        var label = slot.level === 19 ? 'Epic Boon or feat' : 'Ability increase or feat';
+        body.appendChild(button('Level ' + slot.level + ' · ' + label + (slot.pick && slot.pick.status === 'pending' ? ' (pending)' : ''), 'lu-card', function () { openFlow(slot); }));
+      });
+      if (pending) {
+        body.appendChild(el('p', {}, 'Waiting for the DM'));
+        summary(body, d.progressPick.choices);
+      }
+      if (p) body.appendChild(button(pending ? 'Change request' : p.level === d.level ? 'Finish level ' + p.level + ' choices' : 'Advance to level ' + p.level, 'lu-card', openProgress));
+    };
   }
 
   function refresh() {
