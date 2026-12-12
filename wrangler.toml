@@ -13,5 +13,5 @@ id = "27c6002b36864656a3354267589f2cca"
 [[d1_databases]]
 binding = "DB"
 database_name = "forge"
-database_id = "00000000-0000-0000-0000-000000000000"
+database_id = "365b0284-ad76-40df-b730-28c6edf12548"
 migrations_dir = "migrations"
