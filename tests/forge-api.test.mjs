@@ -717,7 +717,7 @@ test("round 2: changing a feat's options resets the approval; the same options d
     assert.equal(r1.status, 200, `${label}: ${r1.text}`);
     assert.equal((await dmDecide(env, 'approved')).status, 200, label);
     // The same options again, keys in another order: still approved.
-    const reordered = JSON.parse(JSON.stringify(first, (k, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).reverse()) : v)));
+    const reordered = JSON.parse(JSON.stringify(first, (_key, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).reverse()) : v)));
     const r2 = await saveKaelen(env, { ...reordered, skillPicks: { ...base.skillPicks, ...(first.skillPicks || {}) } });
     assert.equal(r2.status, 200, `${label}: ${r2.text}`);
     assert.equal(r2.json.feats[0].status, 'approved', `${label}: same options keep the approval`);
