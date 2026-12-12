@@ -244,7 +244,7 @@ test('the DM can reject, and can set a decision back to pending', async () => {
   }
   const bad = await call(env, 'POST', '/c/kaelen-nightshade/feat/asi', { pin: DM, body: { status: 'maybe' } });
   assert.equal(bad.status, 400);
-  const none = await call(env, 'POST', '/c/kaelen-nightshade/feat/asi8', { pin: DM, body: { status: 'approved', signature: 'feat:warcaster' } });
+  const none = await call(env, 'POST', '/c/kaelen-nightshade/feat/asi8', { pin: DM, body: { status: 'approved', signature: 'a'.repeat(64) } });
   assert.equal(none.status, 404);
 });
 
@@ -945,4 +945,166 @@ test('round 2: the documented restore command rolls a broken sheet back to an ea
   const next = await putKaelen(env, restored.sheet, 5);
   assert.equal(next.status, 200, next.text);
   assert.equal(next.json.sheetVersion, 6);
+});
+
+/* ---------- review round 3 ---------- */
+
+// Object.prototype's own names: the Forge looks names up in plain objects
+// (D.FEATS[name], has(), add()), so one of these as a name reaches a function
+// or Object.prototype and throws.
+const PROTO_NAMES = Object.getOwnPropertyNames(Object.prototype);
+
+// A save of the given sheet, then the stored sheet through the engine:
+// 'refused' (400), 'ok' (loads) or the engine's error.
+async function saveAndLoad(env, run, slug, sheet) {
+  const cur = (await call(env, 'GET', '/c/' + slug, { pin: PARTY })).json;
+  const r = await call(env, 'PUT', `/c/${slug}/sheet`, { pin: PARTY, body: { sheet, expectedVersion: cur.sheetVersion } });
+  if (r.status === 400) return 'refused';
+  assert.equal(r.status, 200, r.text);
+  const stored = (await call(env, 'GET', '/c/' + slug, { pin: PARTY })).json.sheet;
+  try { run(stored); return 'ok'; } catch (e) { return 'THROWS ' + String(e && e.message).slice(0, 80); }
+}
+
+test('round 3: Object.prototype names as feat, list, choice or map names are refused (they throw in the engine)', async () => {
+  const { run } = await engine();
+  const env = setup();
+  const k = (await kaelen(env)).sheet;
+  const cases = [
+    ['asiFeat constructor', 'kaelen-nightshade', { ...k, level: 4, asiMode: 'feat', asiFeat: 'constructor' }],
+    ['Magic Initiate (toString)', 'kaelen-nightshade', { ...k, level: 4, asiMode: 'feat', asiFeat: 'Magic Initiate (toString)' }],
+    ['Magic Initiate ( valueOf )', 'kaelen-nightshade', { ...k, level: 4, asiMode: 'feat', asiFeat: 'Magic Initiate ( valueOf )' }],
+    ['subclass valueOf', 'kaelen-nightshade', { ...k, subclass: 'valueOf' }],
+    ['extraWeapons constructor', 'kaelen-nightshade', { ...k, extraWeapons: ['constructor'] }],
+    ['Circle of the Land land toString', 'kaelen-nightshade', { ...k, invocations: [], cls: 'Druid', subclass: 'Circle of the Land', subChoice: { land: 'toString' } }],
+    ['mi key __proto__', 'kaelen-nightshade', { ...k, mi: JSON.parse('{"__proto__":{"c":[],"s":"","a":""}}') }],
+    ['skillPicks key hasOwnProperty', 'kaelen-nightshade', { ...k, skillPicks: { ...k.skillPicks, hasOwnProperty: ['Arcana'] } }],
+    ['invocation target Magic Initiate (constructor)', 'kaelen-nightshade', { ...k, invocations: [{ n: 'Lessons of the First Ones', t: 'Magic Initiate (constructor)', c: [], s: [] }] }],
+    ['FeatOpts spell toString', 'kaelen-nightshade', { ...k, level: 4, asiMode: 'feat', asiFeat: 'Ritual Caster', asiFeatOpts: { spells: ['toString'] } }],
+  ];
+  for (const [label, slug, sheet] of cases) {
+    assert.equal(await saveAndLoad(env, run, slug, sheet), 'refused', label);
+  }
+  for (const name of PROTO_NAMES) {
+    const r = await putKaelen(env, { ...k, level: 4, asiMode: 'feat', asiFeat: name });
+    assert.equal(r.status, 400, `asiFeat ${name}`);
+  }
+  // Prose is not a lookup: a character may be called Constructor.
+  const prose = await putKaelen(env, { ...k, appearance: 'toString', trait: 'constructor' });
+  assert.equal(prose.status, 200, prose.text);
+});
+
+test('round 3: speciesAbility must be blank or an ability (Elf lineage casting reads it)', async () => {
+  const { run } = await engine();
+  const env = setup();
+  const eldrad = (await call(env, 'GET', '/c/eldrad-eldradsson', { pin: PARTY })).json.sheet;
+  // The engine does throw on it, so it must never be stored.
+  assert.throws(() => run({ ...eldrad, speciesAbility: 'Bogus' }));
+  for (const speciesAbility of ['Bogus', 'toString', 'STR', ' int']) {
+    assert.equal(await saveAndLoad(env, run, 'eldrad-eldradsson', { ...eldrad, speciesAbility }), 'refused', speciesAbility);
+  }
+  for (const speciesAbility of ['', 'int', 'wis', 'cha']) {
+    assert.equal(await saveAndLoad(env, run, 'eldrad-eldradsson', { ...eldrad, speciesAbility }), 'ok', speciesAbility);
+  }
+});
+
+test('round 3: a seeded fuzz over name fields: every save is refused or loads in the engine', async () => {
+  const { run, D } = await engine();
+  const env = setup();
+  // mulberry32: the same cases every run.
+  let seed = 0x5eed3;
+  const rand = () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const pick = (a) => a[Math.floor(rand() * a.length)];
+  const words = [...PROTO_NAMES, 'Bogus', '', ' ', 'Wizard', 'Cleric', 'Arcana', 'Longsword', 'int', 'Magic Initiate (Wizard)'];
+  const word = () => {
+    const w = pick(words);
+    const r = rand();
+    return r < 0.15 ? `Magic Initiate (${w})` : r < 0.25 ? ` ${w} ` : r < 0.3 ? w.toUpperCase() : w;
+  };
+  const strFields = ['subclass', 'fightingStyle', 'armor', 'equipChoice', 'bgMode', 'bgEquip', 'speciesAbility', 'humanFeat', 'phbSpells', 'asiFeat'];
+  const arrFields = ['blessedWarrior', 'druidicWarrior', 'metamagic', 'maneuvers', 'extraWeapons', 'bought', 'masteries', 'cantrips', 'prepared', 'spellbook', 'savant', 'discoveries'];
+  const choiceIds = (field) => {
+    const ids = new Set(['x']);
+    for (const c of Object.values(D.CLASSES)) {
+      if (field === 'classChoice' && c.choice) ids.add(c.choice.id);
+      for (const s of Object.values(c.subclasses || {})) if (field === 'subChoice') for (const ch of [s.choice, s.choiceSpells]) if (ch) ids.add(ch.id);
+    }
+    if (field === 'speciesChoice') for (const s of Object.values(D.SPECIES)) if (s.choice) ids.add(s.choice.id);
+    return [...ids];
+  };
+  const subclassesOf = Object.fromEntries(Object.entries(D.CLASSES).map(([n, c]) => [n, Object.keys(c.subclasses || {})]));
+  const slugs = ['kaelen-nightshade', 'eldrad-eldradsson', 'karne-blackbeard'];
+  const bases = {};
+  for (const slug of slugs) bases[slug] = (await call(env, 'GET', '/c/' + slug, { pin: PARTY })).json.sheet;
+  const seen = { refused: 0, ok: 0 }, throws = [];
+  for (let i = 0; i < 400; i++) {
+    const slug = pick(slugs);
+    const sheet = { ...bases[slug], level: pick([1, 3, 4, 6]), hpRolls: [] };
+    const patch = {};
+    for (let n = 1 + Math.floor(rand() * 3); n > 0; n--) {
+      const kind = rand();
+      if (kind < 0.3) { const f = pick(strFields); patch[f] = word(); if (f === 'asiFeat') patch.asiMode = 'feat'; }
+      else if (kind < 0.5) patch[pick(arrFields)] = [word(), word()].slice(0, 1 + Math.floor(rand() * 2));
+      else if (kind < 0.7) {
+        const f = pick(['speciesChoice', 'classChoice', 'subChoice']);
+        if (f === 'subChoice') { const c = pick(Object.keys(subclassesOf).filter((x) => subclassesOf[x].length)); patch.cls = c; patch.subclass = pick(subclassesOf[c]); patch.invocations = []; }
+        patch[f] = { [rand() < 0.2 ? word() : pick(choiceIds(f))]: word() };
+      } else if (kind < 0.8) patch.mi = { [word()]: { c: [word()], s: word(), a: '' } };
+      else if (kind < 0.9) patch.skillPicks = { ...sheet.skillPicks, [rand() < 0.5 ? 'skilled:asi' : word()]: [word()] };
+      else { patch.asiMode = 'feat'; patch.asiFeat = pick(['Resilient', 'Ritual Caster', 'Skilled', word()]); patch.asiFeatOpts = { ability: '', skill: word(), spell: word(), spells: [word()] }; }
+    }
+    const out = await saveAndLoad(env, run, slug, { ...sheet, ...patch });
+    if (out === 'refused' || out === 'ok') seen[out]++;
+    else throws.push(`${slug} ${JSON.stringify(patch)}: ${out}`);
+  }
+  assert.deepEqual(throws, [], `${throws.length} accepted saves throw in the engine`);
+  assert.ok(seen.ok > 50 && seen.refused > 50, JSON.stringify(seen));
+});
+
+test('round 3: a feat signature is a fixed-length hash, so a long choice can still be decided', async () => {
+  const env = setup();
+  const spells = Array.from({ length: 30 }, (_, i) => 'Spell name number ' + i + ' ' + 'x'.repeat(150));
+  const r = await saveKaelen(env, { asiMode: 'feat', asiFeat: 'Ritual Caster', asiFeatOpts: { spells } });
+  assert.equal(r.status, 200, r.text);
+  assert.match(r.json.feats[0].signature, /^[0-9a-f]{64}$/);
+  const d = await dmDecide(env, 'rejected');
+  assert.equal(d.status, 200, d.text);
+  assert.equal(d.json.feat.status, 'rejected');
+  // A signature that is not a hash is refused.
+  const bad = await call(env, 'POST', '/c/kaelen-nightshade/feat/asi', { pin: DM, body: { status: 'approved', signature: 'feat:{}' } });
+  assert.equal(bad.status, 400);
+  // party.js sends back exactly what it loaded.
+  const { readFileSync } = await import('node:fs');
+  assert.match(readFileSync(new URL('../public/ravenloft-forge/party.js', import.meta.url), 'utf8'), /signature: f\.signature/);
+});
+
+test('round 3: a missing mi or skillPicks signs the same as an empty one', async () => {
+  const { readFileSync } = await import('node:fs');
+  const env = setup();
+  const karne = JSON.parse(readFileSync(new URL('../data/barovia/karne-blackbeard.json', import.meta.url), 'utf8'));
+  const seeded = (await call(env, 'GET', '/c/karne-blackbeard', { pin: PARTY })).json;
+  assert.equal(karne.mi, undefined, 'the Karne file has no mi');
+  const sheet = { ...seeded.sheet, level: 4, asiMode: 'feat', asiFeat: 'Magic Initiate (Wizard)' };
+  delete sheet.mi;
+  const first = await call(env, 'PUT', '/c/karne-blackbeard/sheet', { pin: PARTY, body: { sheet, expectedVersion: seeded.sheetVersion } });
+  assert.equal(first.status, 200, first.text);
+  assert.equal((await dmDecide(env, 'approved', { slug: 'karne-blackbeard' })).status, 200);
+  const again = await call(env, 'PUT', '/c/karne-blackbeard/sheet', { pin: PARTY, body: { sheet: { ...sheet, mi: {} }, expectedVersion: first.json.sheetVersion } });
+  assert.equal(again.status, 200, again.text);
+  assert.equal(again.json.feats[0].status, 'approved', 'mi: {} is the same choice as no mi');
+  const noPicks = { ...sheet, mi: {} };
+  delete noPicks.skillPicks;
+  const third = await call(env, 'PUT', '/c/karne-blackbeard/sheet', { pin: PARTY, body: { sheet: noPicks, expectedVersion: again.json.sheetVersion } });
+  assert.equal(third.status, 200, third.text);
+  assert.equal(third.json.feats[0].status, 'approved', 'no skillPicks is the same choice as empty Skilled picks');
+});
+
+test('round 3: a PIN secret with spaces or a newline at either end is refused with 503', async () => {
+  for (const over of [{ FORGE_PARTY_PIN: '1234567 ' }, { FORGE_DM_PIN: 'abcdefgh\n' }, { FORGE_PARTY_PIN: ' 12345678' }]) {
+    const env = setup(over);
+    const pin = (over.FORGE_PARTY_PIN || over.FORGE_DM_PIN).trim();
+    const r = await call(env, 'GET', '/party', { pin });
+    assert.equal(r.status, 503, JSON.stringify(over));
+    assert.match(r.json.error, /space/);
+    assert.ok(!r.text.includes(pin));
+  }
 });

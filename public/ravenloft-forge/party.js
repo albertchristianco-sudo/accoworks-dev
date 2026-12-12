@@ -14,7 +14,8 @@
    Authorization: Bearer. The feat step's own Status field is locked here:
    the server owns each choice's status (featNotes[slot].status and
    featNoteFor), and only the DM PIN can change it, from the panel below.
-   A decision carries the signature of the choice the DM was shown; if the
+   A decision carries the signature (a SHA-256 hash, sent back exactly as
+   loaded) of the choice the DM was shown; if the
    player has changed it since, the server answers 409 and nothing changes.
    A stored sheet the Forge cannot read is reported, with Reload still
    available, instead of breaking the page. */

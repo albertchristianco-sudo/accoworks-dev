@@ -29,7 +29,9 @@
 - **Checking it:** the server compares SHA-256 digests in constant time.
 - **Errors:** no PIN or a wrong PIN gets 401. A party PIN on a DM route gets
   403. A missing or identical pair of secrets gets 503, and so does a PIN
-  shorter than 8 characters ("each PIN must be at least 8 characters").
+  shorter than 8 characters ("each PIN must be at least 8 characters") or
+  one that starts or ends with a space or a new line (the PIN a player
+  sends is trimmed, so such a secret could never be typed).
 - **Reads need a PIN too:** the site is public.
 - **Who owns a choice's status:** the server, never the sheet.
   - A save stores every `featNotes[slot].status` as pending and drops
@@ -43,13 +45,15 @@
     plus the feat's own options: `<slot>FeatOpts` (ability, skill, spells...),
     the Magic Initiate entry in `mi` for the list the name gives, and
     Skilled's picks (`skillPicks["skilled:<slot>"]`). Changing any of them
-    resets the approval. Feat names are capped at 120 characters and need a
+    resets the approval; a missing `mi` entry or Skilled list counts the
+    same as an empty one. Feat names are capped at 120 characters and need a
     letter or digit; a longer name, or one with no letters or digits, is
     refused, not cut.
-  - The DM's Approve or Reject sends the signature of the choice the DM was
-    shown. If the player changed the choice since, the server answers 409,
-    nothing changes, and the panel says to Reload. A decision without a
-    signature gets 400.
+  - The signature in `feats[]` is the SHA-256 of that text, 64 hex digits,
+    so a long choice still fits. The DM's Approve or Reject sends the
+    signature of the choice the DM was shown. If the player changed the
+    choice since, the server answers 409, nothing changes, and the panel
+    says to Reload. A decision without a 64-hex-digit signature gets 400.
   - Only slots the Forge uses (`asi`, `asi8`, `asi12`, `asi16`, `asi19`, and
     `asi2` for a Fighter's level 6) that the sheet's level has reached
     become choices.
@@ -67,7 +71,12 @@
   (`speciesChoice`, `classChoice`, `subChoice`), lists of text
   (`skillPicks`, `expertise`), `bgAssign` `{ two, one }` abilities,
   invocations `{ n, t?, c: [], s: [] }`, `mi` entries `{ c: [], s, a }` and
-  feat options with only the Forge's keys. A save also drops the builder's
+  feat options with only the Forge's keys. `speciesAbility` is blank or an
+  ability. No name, list entry, choice value or map key (outside the prose
+  fields: name, pronouns, appearance, trait, ideal, bond, flaw, feat notes)
+  may be an `Object.prototype` name such as `constructor` or `toString`,
+  alone or in parentheses ("Magic Initiate (toString)"): the Forge looks
+  names up in plain objects and would throw. A save also drops the builder's
   step. The page cleans a loaded sheet the same way before it reads it.
 - **A sheet the page cannot read** (it should not happen, given the checks)
   shows "This party sheet could not be read" with Reload and Forget PIN
@@ -98,7 +107,7 @@
 | `GET /api/forge/party` | party/DM | `{ role, characters: [{ slug, name, level, cls, subclass, sheetVersion, updatedAt, pendingChoices }] }` |
 | `GET /api/forge/c/:slug` | party/DM | `{ slug, name, role, sheet, sheetVersion, updatedAt, feats }` |
 | `PUT /api/forge/c/:slug/sheet` | party/DM | body `{ sheet, expectedVersion }` returns `{ sheetVersion, feats }`; a stale version gets 409 `{ sheetVersion }` |
-| `POST /api/forge/c/:slug/feat/:slot` | DM | body `{ status: approved, rejected or pending, signature }` (the `signature` from the loaded `feats[]`) returns `{ feat }`; a changed choice gets 409 `{ feat }`, a missing signature 400 |
+| `POST /api/forge/c/:slug/feat/:slot` | DM | body `{ status: approved, rejected or pending, signature }` (the 64-hex-digit `signature` from the loaded `feats[]`) returns `{ feat }`; a changed choice gets 409 `{ feat }`, a missing or malformed signature 400 |
 
 ## Routing (forge.accoworks.dev)
 

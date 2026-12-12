@@ -6,6 +6,7 @@
 //   PUT  /api/forge/c/:slug/sheet          body { sheet, expectedVersion }  party or DM PIN
 //        -> { sheetVersion, feats[] } | 409 { sheetVersion } when expectedVersion is stale
 //   POST /api/forge/c/:slug/feat/:slot     body { status, signature }     DM PIN only
+//        (signature: the 64-hex-digit one from the loaded feats[])
 //        -> { feat } | 409 when the choice is no longer the one the DM saw
 //
 // The same handler is mounted at /ravenloft-forge/api/forge/* because
@@ -13,7 +14,8 @@
 //
 // Access: Authorization: Bearer <PIN>. FORGE_PARTY_PIN and FORGE_DM_PIN are
 // Pages secrets read from `env`; they are never stored, logged or echoed. The
-// API answers 503 until both are set, differ, and are at least 8 characters.
+// API answers 503 until both are set, differ, are at least 8 characters and
+// have no space or new line at either end (the PIN sent is trimmed).
 // Both are compared in constant time (SHA-256 digests, XOR fold). Only the DM
 // PIN can decide a feat; a sheet save never sets a feat's status.
 // Storage: D1 binding DB (migrations/0001_forge.sql), which also holds the
@@ -122,6 +124,27 @@ const NESTED = {
   featNoteFor: (v) => mapOf(v, isText) && Object.keys(v).every(isSlot),
 };
 
+// Object.prototype's own names (constructor, toString, __proto__...). The
+// Forge looks names up in plain objects (D.FEATS[name], has(), add()), so one
+// of these as a name, list entry, choice value or map key reaches a function
+// or Object.prototype and throws on every party member's page. Refused
+// anywhere in the sheet except the prose fields, also inside parentheses
+// ("Magic Initiate (toString)"), whitespace ignored.
+const PROTO_NAMES = new Set(Object.getOwnPropertyNames(Object.prototype));
+const PROSE_FIELDS = ['name', 'pronouns', 'appearance', 'trait', 'ideal', 'bond', 'flaw', 'featNotes'];
+const isProtoName = (text) => {
+  const t = String(text).trim();
+  if (PROTO_NAMES.has(t)) return true;
+  for (const m of t.matchAll(/\(([^()]*)\)/g)) if (PROTO_NAMES.has(m[1].trim())) return true;
+  return false;
+};
+function protoNameIn(v) {
+  if (typeof v === 'string') return isProtoName(v);
+  if (Array.isArray(v)) return v.some(protoNameIn);
+  if (isObj(v)) return Object.keys(v).some((k) => isProtoName(k) || protoNameIn(v[k]));
+  return false;
+}
+
 const HEADERS = {
   'content-type': 'application/json; charset=utf-8',
   'cache-control': 'no-store',
@@ -187,6 +210,11 @@ async function roleFor(env, pin) {
 function setupProblem(env) {
   const p = env.FORGE_PARTY_PIN, d = env.FORGE_DM_PIN;
   if (!env.DB || typeof p !== 'string' || typeof d !== 'string' || !p || !d || p === d) return 'The party sheets are not set up yet.';
+  // A PIN is trimmed when it arrives (bearer()), so a secret with spaces or a
+  // newline at either end could never be typed.
+  if (p.trim() !== p || d.trim() !== d) {
+    return 'The party sheets are not set up yet: a PIN must not start or end with a space or a new line.';
+  }
   if (p.length < MIN_PIN_LENGTH || d.length < MIN_PIN_LENGTH) {
     return `The party sheets are not set up yet: each PIN must be at least ${MIN_PIN_LENGTH} characters.`;
   }
@@ -297,6 +325,7 @@ const intIn = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
 function sheetShapeProblem(sheet, level) {
   for (const [k, val] of Object.entries(sheet)) {
     if (val === undefined) continue;
+    if (!PROSE_FIELDS.includes(k) && protoNameIn(val)) return `The sheet field ${k} holds a name the Forge cannot use.`;
     let want = SHEET_SHAPE[k];
     if (!want && LATER_SLOT_FIELD_RE.test(k)) want = k.endsWith('FeatOpts') ? 'object' : 'string';
     if (!want && (k === 'featNotes' || k === 'featNoteFor')) want = 'object';
@@ -335,6 +364,8 @@ function sheetShapeProblem(sheet, level) {
       if (!ok) return `${k}.${a} is not a value the Forge uses.`;
     }
   }
+  // Lineage casting (Elf, Gnome, Tiefling) reads the ability it names.
+  if (sheet.speciesAbility !== undefined && !abilityOrBlank(sheet.speciesAbility)) return 'speciesAbility is not an ability.';
   if (sheet.abilityMethod !== undefined && !ABILITY_METHODS.includes(sheet.abilityMethod)) return 'Unknown ability score method.';
   if (sheet.hpMode !== undefined && !HP_MODES.includes(sheet.hpMode)) return 'Unknown hit point method.';
   for (const k of ['cls', 'species', 'background']) {
@@ -374,22 +405,34 @@ function canonical(v) {
 // What the DM approves for a feat: the whole name (featKey) and every choice
 // that comes with it: the slot's FeatOpts (ability, skill, spells...), the
 // Magic Initiate entry for the list the name gives, and Skilled's picks. A
-// change to any of them is a new choice. A name with no letters or digits
-// (refused on save) never matches, not even itself.
+// change to any of them is a new choice; a missing part is the same as an
+// empty one. A name with no letters or digits (refused on save) never
+// matches, not even itself. The text is hashed (see signatureOf).
 function featSignature(sheet, slot, name) {
   const key = featKey(name);
   if (!key) return 'feat-unkeyed:' + crypto.randomUUID();
-  const parts = { name: key, opts: canonical(sheet[slot + 'FeatOpts'] ?? {}) };
+  const own = (o, k) => (isObj(o) && Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined);
   const list = name.startsWith('Magic Initiate') ? /\(([^)]+)\)/.exec(name) : null;
-  if (list && isObj(sheet.mi)) parts.mi = canonical(sheet.mi[list[1]] ?? {});
-  if (isObj(sheet.skillPicks)) parts.skilled = canonical(sheet.skillPicks['skilled:' + slot] ?? []);
-  return 'feat:' + JSON.stringify(parts);
+  const parts = {
+    name: key,
+    opts: sheet[slot + 'FeatOpts'],
+    mi: list ? own(sheet.mi, list[1]) : undefined,
+    skilled: own(sheet.skillPicks, 'skilled:' + slot),
+  };
+  return 'feat:' + JSON.stringify(canonical(parts));
+}
+
+// A signature as the DM sees and sends it: the SHA-256 of its text in hex,
+// so a long choice (many long spell names) still fits a decision.
+const SIGNATURE_RE = /^[0-9a-f]{64}$/;
+async function signatureOf(text) {
+  return [...(await sha256(text))].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
 // The improvement slots the sheet has reached and spent, with the choice and
 // the note. Slots the Forge does not use, or above the sheet's level, are
 // not choices.
-function featChoicesOf(sheet) {
+async function featChoicesOf(sheet) {
   const notes = isObj(sheet.featNotes) ? sheet.featNotes : {};
   const level = Number(sheet.level);
   const out = [];
@@ -412,6 +455,7 @@ function featChoicesOf(sheet) {
       kind = 'asi'; featName = `+1 ${a.toUpperCase()}, +1 ${b.toUpperCase()}`; signature = 'plus1plus1:' + [a, b].sort().join(',');
     }
     const n = isObj(notes[slot]) ? notes[slot] : {};
+    signature = await signatureOf(signature);
     out.push({ slot, level: at, kind, featName, signature, link: String(n.link || ''), why: String(n.why || '') });
   }
   return out.sort((x, y) => x.slot.localeCompare(y.slot));
@@ -449,9 +493,9 @@ async function featRows(DB, characterId) {
 // What the page loads: the stored sheet with the server's status on each
 // note. A note reads approved only while the sheet still holds the choice the
 // DM approved (same signature), whatever the feat_choices row says.
-function withStatuses(sheet, rows) {
+async function withStatuses(sheet, rows) {
   delete sheet.featNoteFor;
-  const onSheet = Object.fromEntries(featChoicesOf(sheet).map((c) => [c.slot, c.signature]));
+  const onSheet = Object.fromEntries((await featChoicesOf(sheet)).map((c) => [c.slot, c.signature]));
   const anchors = {};
   for (const r of rows) {
     if (r.kind !== 'feat') continue;
@@ -500,7 +544,7 @@ async function getCharacter(DB, role, slug) {
   const row = await DB.prepare('SELECT * FROM characters WHERE slug = ?1').bind(slug).first();
   if (!row) return fail(404, 'No such character.');
   const rows = await featRows(DB, row.id);
-  const sheet = withStatuses(JSON.parse(row.sheet_json), rows);
+  const sheet = await withStatuses(JSON.parse(row.sheet_json), rows);
   return json({ slug: row.slug, name: row.name, role, sheet, sheetVersion: row.sheet_version, updatedAt: row.updated_at, feats: rows.map(featOut) });
 }
 
@@ -532,7 +576,7 @@ async function putSheet(DB, role, slug, request) {
   // both pass that check: the loser's history row is skipped (DO NOTHING),
   // its feat_choices writes repeat the winner's exactly, and it gets 409.
   const ours = 'EXISTS (SELECT 1 FROM characters WHERE id = ?1 AND sheet_version = ?2 AND updated_at = ?3 AND sheet_json = ?4)';
-  const choices = featChoicesOf(sheet);
+  const choices = await featChoicesOf(sheet);
   const results = await DB.batch([
     DB.prepare(
       `UPDATE characters SET sheet_json = ?1, name = ?2, sheet_version = sheet_version + 1, updated_at = ?3
@@ -567,7 +611,7 @@ async function postFeat(DB, slug, slot, request) {
   // The signature of the choice the DM was looking at: the decision applies
   // only while that is still the choice on the sheet.
   const signature = body.signature;
-  if (typeof signature !== 'string' || !signature || signature.length > 4000) {
+  if (typeof signature !== 'string' || !SIGNATURE_RE.test(signature)) {
     return fail(400, 'signature is required: reload the sheet and decide again.');
   }
   const where = 'character_id = (SELECT id FROM characters WHERE slug = ?1) AND slot = ?2';
@@ -591,7 +635,7 @@ export async function onRequest(context) {
     const DB = env.DB;
     const setup = setupProblem(env);
     if (setup) {
-      console.error('forge api: DB binding or FORGE_PARTY_PIN / FORGE_DM_PIN missing, identical or shorter than ' + MIN_PIN_LENGTH);
+      console.error('forge api: DB binding or FORGE_PARTY_PIN / FORGE_DM_PIN missing, identical, shorter than ' + MIN_PIN_LENGTH + ' or padded with spaces');
       return fail(503, setup);
     }
 
