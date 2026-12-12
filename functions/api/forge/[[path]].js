@@ -18,6 +18,12 @@
 //        or { initiative } with header x-forge-poll: <pollToken>
 //   POST /api/forge/initiative             body { round, turn, order[] }  DM PIN only
 //        -> { initiative }   (migrations/0003_initiative.sql, 503 until applied)
+//   GET  /api/forge/c/:slug/levelup        -> { slug, level, slots[], scores }  party or DM PIN
+//   POST /api/forge/c/:slug/levelup/:slot  body { mode, a?, b?, feat?, link? }  party or DM PIN
+//        -> { pick }  (pending: nothing on the sheet changes)
+//   POST /api/forge/c/:slug/levelup/:slot/decide  body { status, rev }  DM PIN only
+//        -> { pick, sheetVersion? }  approved writes the pick onto the sheet
+//        (migrations/0004_level_up.sql, 503 until applied)
 //
 // Live play state (migrations/0002_live.sql) stores only what has been used:
 // damage taken, temp HP, slots used per level (Pact Magic as "pact"), hit
@@ -214,6 +220,11 @@ function route(seg) {
   if (seg.length === 3 && seg[2] === 'live') return { name: 'live', slug: seg[1], methods: ['GET', 'POST'] };
   if (seg.length === 3 && seg[2] === 'sheet') return { name: 'sheet', slug: seg[1], methods: ['PUT'] };
   if (seg.length === 4 && seg[2] === 'feat' && SLOT_RE.test(seg[3])) return { name: 'feat', slug: seg[1], slot: seg[3], methods: ['POST'] };
+  if (seg.length === 3 && seg[2] === 'levelup') return { name: 'levelup', slug: seg[1], methods: ['GET'] };
+  if (seg.length === 4 && seg[2] === 'levelup' && SLOT_RE.test(seg[3])) return { name: 'levelup-pick', slug: seg[1], slot: seg[3], methods: ['POST'] };
+  if (seg.length === 5 && seg[2] === 'levelup' && SLOT_RE.test(seg[3]) && seg[4] === 'decide') {
+    return { name: 'levelup-decide', slug: seg[1], slot: seg[3], methods: ['POST'] };
+  }
   return null;
 }
 
@@ -571,6 +582,16 @@ async function getParty(DB, role) {
       sheetVersion: r.sheet_version, updatedAt: r.updated_at, pendingChoices: r.pending,
     };
   });
+  // Level-up picks waiting for the DM, when migration 0004 is applied.
+  try {
+    const { results: lp } = await DB.prepare(
+      `SELECT c.slug, COUNT(*) AS n FROM level_picks p JOIN characters c ON c.id = p.character_id WHERE p.status = 'pending' GROUP BY c.slug`,
+    ).all();
+    const n = Object.fromEntries(lp.map((x) => [x.slug, x.n]));
+    for (const c of characters) c.pendingLevelUps = n[c.slug] || 0;
+  } catch (err) {
+    if (!LEVELUP_MISSING_RE.test(String(err && err.message))) throw err;
+  }
   return json({ role, characters });
 }
 
@@ -595,12 +616,23 @@ async function putSheet(DB, role, slug, request) {
   if (enc.encode(sheetJson).length > LIMITS.maxBodyBytes) return fail(413, 'Request too large.');
   const at = nowIso();
 
-  const cur = await DB.prepare('SELECT id, sheet_version FROM characters WHERE slug = ?1').bind(slug).first();
+  const cur = await DB.prepare('SELECT id, sheet_version, sheet_json FROM characters WHERE slug = ?1').bind(slug).first();
   if (!cur) return fail(404, 'No such character.');
   const id = cur.id, version = body.expectedVersion + 1;
   const stale = () => DB.prepare('SELECT sheet_version FROM characters WHERE id = ?1').bind(id).first()
     .then((now) => fail(409, 'Someone saved this character after you opened it.', {}, { sheetVersion: now.sheet_version }));
   if (cur.sheet_version !== body.expectedVersion) return stale();
+  // Players spend improvements on the level-up screen, and the DM approves
+  // them there; a party-PIN save may not change them. The compare-and-swap
+  // below makes sure the stored sheet this was checked against is the one
+  // the save replaces.
+  if (role === 'party') {
+    let stored = {};
+    try { stored = JSON.parse(cur.sheet_json); } catch { /* every field reads as blank */ }
+    if (improvementFieldsChanged(stored, sheet)) {
+      return fail(400, 'Ability Score Increases and feats are chosen with the Level up button on your sheet, and the DM approves them there. Press Reload to undo the change here.');
+    }
+  }
 
   // One batch, one transaction: the compare-and-swap on the version, the
   // history row and the feat_choices sync. Each later statement runs only if
@@ -656,6 +688,286 @@ async function postFeat(DB, slug, slot, request) {
   const now = await DB.prepare(`SELECT * FROM feat_choices WHERE ${where}`).bind(slug, slot).first();
   if (!now) return fail(404, 'That character has no choice in this slot.');
   return fail(409, 'The player changed this choice after you opened it. Reload to see it, then decide again.', {}, { feat: featOut(now) });
+}
+
+/* ---------- level-up picks (migrations/0004_level_up.sql) ---------- */
+
+// The campaign's rule: an Ability Score Increase or a feat comes only at
+// levels 4, 8, 12, 16 and 19 (no class extras such as a Fighter's level 6).
+export const LEVELUP_SLOTS = { asi: 4, asi8: 8, asi12: 12, asi16: 16, asi19: 19 };
+const LEVELUP_MODES = ['plus2', 'plus1plus1', 'feat'];
+const MAX_SCORE = 20;
+const MAX_LINK = 500;
+const IMPROVEMENT_PARTS = ['Mode', 'BumpA', 'BumpB', 'Feat'];
+
+// The three abilities each background can raise (BACKGROUNDS in index.html;
+// tests/forge-levelup.test.mjs checks they agree).
+export const BG_ABILITIES = {
+  Acolyte: ['int', 'wis', 'cha'], Artisan: ['str', 'dex', 'int'], Charlatan: ['dex', 'con', 'cha'], Criminal: ['dex', 'con', 'int'],
+  Entertainer: ['str', 'dex', 'cha'], Farmer: ['str', 'con', 'wis'], Guard: ['str', 'int', 'wis'], Guide: ['dex', 'con', 'wis'],
+  Hermit: ['con', 'wis', 'cha'], Merchant: ['con', 'int', 'cha'], Noble: ['str', 'int', 'cha'], Sage: ['con', 'int', 'wis'],
+  Sailor: ['str', 'dex', 'wis'], Scribe: ['dex', 'int', 'wis'], Soldier: ['str', 'dex', 'con'], Wayfarer: ['dex', 'wis', 'cha'],
+};
+const STANDARD_ARRAY = [15, 14, 13, 12, 10, 8];
+
+// Did a save change any improvement slot's choice? Blank and missing are the same.
+function improvementFieldsChanged(before, after) {
+  return Object.keys(IMPROVEMENT_SLOT_LEVELS).some((slot) => IMPROVEMENT_PARTS.some((p) => {
+    const k = slot + p;
+    return String(before[k] ?? '') !== String(after[k] ?? '');
+  }));
+}
+
+// The six scores with every improvement on the sheet except skipSlot's: the
+// Forge's baseScores + bgBonuses + asiIncreases (index.html), not capped, so
+// the cap of 20 is checked on what the pick would make. A General feat's +1
+// is counted whenever its options name an ability (the Forge also checks the
+// feat allows it), so the server is never looser than the sheet.
+export function scoresWithout(sheet, skipSlot) {
+  const out = {};
+  const method = sheet.abilityMethod;
+  for (const a of ABILITIES) {
+    if (method === 'pointbuy') { out[a] = Number(isObj(sheet.pointBuy) && sheet.pointBuy[a]) || 8; continue; }
+    const pool = method === 'roll' ? (Array.isArray(sheet.rolls) ? sheet.rolls : []) : STANDARD_ARRAY;
+    const idx = isObj(sheet.assign) ? sheet.assign[a] : '';
+    const v = idx !== '' && idx != null ? pool[Number(idx)] : undefined;
+    out[a] = Number.isInteger(v) ? v : 0;
+  }
+  const bg = BG_ABILITIES[sheet.background];
+  if (bg) {
+    if (sheet.bgMode === '1-1-1') bg.forEach((a) => { out[a] += 1; });
+    else {
+      const two = isObj(sheet.bgAssign) ? sheet.bgAssign.two : '', one = isObj(sheet.bgAssign) ? sheet.bgAssign.one : '';
+      if (two && bg.includes(two)) out[two] += 2;
+      if (one && bg.includes(one) && one !== two) out[one] += 1;
+    }
+  }
+  const level = Number(sheet.level);
+  for (const slot of Object.keys(IMPROVEMENT_SLOT_LEVELS)) {
+    const at = slotLevel(sheet, slot);
+    if (slot === skipSlot || !at || at > level) continue;
+    const mode = sheet[slot + 'Mode'], a = sheet[slot + 'BumpA'], b = sheet[slot + 'BumpB'];
+    if (mode === 'plus2' && ABILITIES.includes(a)) out[a] += 2;
+    else if (mode === 'plus1plus1') {
+      if (ABILITIES.includes(a)) out[a] += 1;
+      if (ABILITIES.includes(b) && b !== a) out[b] += 1;
+    } else if (mode === 'feat') {
+      const opt = isObj(sheet[slot + 'FeatOpts']) ? sheet[slot + 'FeatOpts'].ability : '';
+      if (ABILITIES.includes(opt)) out[opt] += 1;
+    }
+  }
+  return out;
+}
+
+// Each improvement slot the sheet has reached: open until the DM has
+// approved the choice the sheet holds (feat_choices, same signature).
+async function levelUpSlots(sheet, featRowsList) {
+  const level = Number(sheet.level);
+  const onSheet = Object.fromEntries((await featChoicesOf(sheet)).map((c) => [c.slot, c]));
+  return Object.entries(LEVELUP_SLOTS).filter(([, at]) => at <= level).map(([slot, at]) => {
+    const c = onSheet[slot];
+    const approved = !!c && featRowsList.some((r) => r.slot === slot && r.status === 'approved' && r.signature === c.signature);
+    return { slot, level: at, open: !approved, onSheet: c ? c.featName : '', onSheetApproved: approved };
+  });
+}
+
+const pickLabel = (p) => (p.mode === 'feat' ? p.feat_name
+  : p.mode === 'plus2' ? `+2 ${p.ability_a.toUpperCase()}` : `+1 ${p.ability_a.toUpperCase()}, +1 ${p.ability_b.toUpperCase()}`);
+function pickOut(p) {
+  if (!p) return null;
+  return {
+    slot: p.slot, level: p.level, mode: p.mode, a: p.ability_a, b: p.ability_b, featName: p.feat_name, link: p.link,
+    label: pickLabel(p), status: p.status, rev: p.rev, createdAt: p.created_at, decidedAt: p.decided_at,
+  };
+}
+
+// A pick as the client sent it, checked to the letter, or { error }.
+function parsePick(body, scores) {
+  if (!isObj(body)) return { error: 'Send { mode, a, b } or { mode: "feat", feat, link }.' };
+  const mode = body.mode;
+  if (!LEVELUP_MODES.includes(mode)) return { error: 'mode must be plus2, plus1plus1 or feat.' };
+  const blank = (v) => v === undefined || v === '';
+  if (mode === 'feat') {
+    if (!onlyKeys(body, ['mode', 'feat', 'link'])) return { error: 'A feat pick is { mode, feat, link }.' };
+    if (typeof body.feat !== 'string' || body.feat.length > 400) return { error: 'The feat needs a name.' };
+    const name = body.feat.replace(/\s+/g, ' ').trim();
+    if (!name || !featKey(name)) return { error: 'The feat needs a name with at least one letter or digit.' };
+    if (name.length > MAX_FEAT_NAME) return { error: `A feat name can be at most ${MAX_FEAT_NAME} characters.` };
+    if (isProtoName(name)) return { error: 'That feat name cannot be used.' };
+    const link = body.link === undefined ? '' : body.link;
+    if (typeof link !== 'string') return { error: 'The link must be text.' };
+    const l = link.trim();
+    if (l.length > MAX_LINK || (l && !/^https?:\/\/[^\s]+$/i.test(l))) return { error: `The link must be an http(s) address of at most ${MAX_LINK} characters.` };
+    return { pick: { mode, a: '', b: '', feat: name, link: l } };
+  }
+  if (!onlyKeys(body, ['mode', 'a', 'b', 'feat', 'link']) || !blank(body.feat) || !blank(body.link)) {
+    return { error: 'An Ability Score Increase is { mode, a, b }.' };
+  }
+  const a = body.a, b = mode === 'plus2' ? (body.b ?? '') : body.b;
+  if (typeof a !== 'string' || !ABILITIES.includes(a)) return { error: 'Choose an ability.' };
+  if (mode === 'plus2') {
+    if (b !== '') return { error: '+2 goes to one ability.' };
+    if (scores[a] + 2 > MAX_SCORE) return { error: `${a.toUpperCase()} would go above ${MAX_SCORE}.` };
+    return { pick: { mode, a, b: '', feat: '', link: '' } };
+  }
+  if (typeof b !== 'string' || !ABILITIES.includes(b) || b === a) return { error: '+1 / +1 goes to two different abilities.' };
+  for (const x of [a, b]) if (scores[x] + 1 > MAX_SCORE) return { error: `${x.toUpperCase()} would go above ${MAX_SCORE}.` };
+  return { pick: { mode, a, b, feat: '', link: '' } };
+}
+
+const LEVELUP_MISSING_RE = /no such table:?\s*level_picks/i;
+const levelUpNotSetUp = () => fail(503, 'Level-ups are not set up yet: the DM has to apply the level-up migration.');
+async function levelUpGuard(run) {
+  try {
+    return await run();
+  } catch (err) {
+    if (LEVELUP_MISSING_RE.test(String(err && err.message))) {
+      console.error('forge api: level_picks table missing (apply migrations/0004_level_up.sql)');
+      return levelUpNotSetUp();
+    }
+    throw err;
+  }
+}
+
+async function levelUpContext(DB, slug) {
+  const row = await DB.prepare('SELECT * FROM characters WHERE slug = ?1').bind(slug).first();
+  if (!row) return null;
+  const sheet = JSON.parse(row.sheet_json);
+  const [fr, picks] = await Promise.all([
+    featRows(DB, row.id),
+    DB.prepare('SELECT * FROM level_picks WHERE character_id = ?1').bind(row.id).all().then((x) => x.results),
+  ]);
+  return { row, sheet, featRowsList: fr, picks, slots: await levelUpSlots(sheet, fr) };
+}
+
+async function getLevelUp(DB, role, slug) {
+  const ctx = await levelUpContext(DB, slug);
+  if (!ctx) return fail(404, 'No such character.');
+  const { sheet, slots, picks } = ctx;
+  const scores = {};
+  for (const s of slots) scores[s.slot] = scoresWithout(sheet, s.slot);
+  return json({
+    slug, role, level: Number(sheet.level), sheetVersion: ctx.row.sheet_version, maxScore: MAX_SCORE,
+    slots: slots.map((s) => ({ ...s, pick: pickOut(picks.find((p) => p.slot === s.slot)) })),
+    scores,
+  });
+}
+
+async function postLevelUpPick(DB, slug, slot, request) {
+  if (!Object.prototype.hasOwnProperty.call(LEVELUP_SLOTS, slot)) {
+    return fail(400, 'Ability Score Increases and feats come only at levels 4, 8, 12, 16 and 19.');
+  }
+  const { body, error } = await readBody(request);
+  if (error) return error;
+  const ctx = await levelUpContext(DB, slug);
+  if (!ctx) return fail(404, 'No such character.');
+  const s = ctx.slots.find((x) => x.slot === slot);
+  if (!s) return fail(409, `This character has not reached level ${LEVELUP_SLOTS[slot]} yet.`);
+  if (!s.open) return fail(409, 'The DM has already approved this level\'s choice.');
+  const { pick, error: bad } = parsePick(body, scoresWithout(ctx.sheet, slot));
+  if (bad) return fail(400, bad);
+  const at = nowIso();
+  // One row per slot: a new pick replaces a pending or rejected one and
+  // goes back to pending. An approved row is replaced only when the slot is
+  // open again (the DM changed the sheet since), which was checked above.
+  const row = await DB.prepare(
+    `INSERT INTO level_picks (character_id, slot, level, mode, ability_a, ability_b, feat_name, link, status, rev, created_at, decided_at)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'pending', 1, ?9, NULL)
+     ON CONFLICT(character_id, slot) DO UPDATE SET
+       level = excluded.level, mode = excluded.mode, ability_a = excluded.ability_a, ability_b = excluded.ability_b,
+       feat_name = excluded.feat_name, link = excluded.link, status = 'pending', rev = level_picks.rev + 1,
+       created_at = excluded.created_at, decided_at = NULL
+     RETURNING *`,
+  ).bind(ctx.row.id, slot, LEVELUP_SLOTS[slot], pick.mode, pick.a, pick.b, pick.feat, pick.link, at).first();
+  return json({ slug, pick: pickOut(row) });
+}
+
+async function decideLevelUp(DB, slug, slot, request) {
+  if (!Object.prototype.hasOwnProperty.call(LEVELUP_SLOTS, slot)) return fail(400, 'No such level-up slot.');
+  const { body, error } = await readBody(request);
+  if (error) return error;
+  if (!isObj(body) || !['approved', 'rejected'].includes(body.status)) return fail(400, 'status must be approved or rejected.');
+  if (!wholeIn(body.rev, 1, Number.MAX_SAFE_INTEGER)) return fail(400, 'rev is required: reload and decide again.');
+  const ctx = await levelUpContext(DB, slug);
+  if (!ctx) return fail(404, 'No such character.');
+  const p = ctx.picks.find((x) => x.slot === slot);
+  if (!p) return fail(404, 'There is no pick for this level.');
+  const changed = () => fail(409, 'The player changed this pick after you opened it. Reload to see it, then decide again.', {}, { pick: pickOut(p) });
+  if (p.rev !== body.rev || p.status !== 'pending') return changed();
+  const at = nowIso();
+  const pickWhere = 'character_id = ?1 AND slot = ?2 AND rev = ?3 AND status = \'pending\'';
+
+  if (body.status === 'rejected') {
+    const row = await DB.prepare(`UPDATE level_picks SET status = 'rejected', decided_at = ?4 WHERE ${pickWhere} RETURNING *`)
+      .bind(ctx.row.id, slot, body.rev, at).first();
+    return row ? json({ slug, pick: pickOut(row) }) : changed();
+  }
+
+  // Approve: check the pick again against the sheet as it is now, then write
+  // it onto the sheet. Nothing is assigned the player did not pick.
+  const s = ctx.slots.find((x) => x.slot === slot);
+  if (!s || !s.open) return fail(409, 'This level\'s choice is no longer open on the sheet. Reload.');
+  const recheck = parsePick(p.mode === 'feat' ? { mode: 'feat', feat: p.feat_name, link: p.link }
+    : { mode: p.mode, a: p.ability_a, b: p.ability_b }, scoresWithout(ctx.sheet, slot));
+  if (recheck.error) return fail(409, 'This pick no longer fits the sheet: ' + recheck.error);
+
+  const sheet = structuredClone(ctx.sheet);
+  sheet[slot + 'Mode'] = p.mode;
+  sheet[slot + 'BumpA'] = p.ability_a;
+  sheet[slot + 'BumpB'] = p.ability_b;
+  sheet[slot + 'Feat'] = p.feat_name;
+  sheet[slot + 'FeatOpts'] = {};
+  if (!isObj(sheet.featNotes)) sheet.featNotes = {};
+  if (p.mode === 'feat') sheet.featNotes[slot] = { link: p.link, why: '', status: 'pending' };
+  else delete sheet.featNotes[slot];
+  const problem = sheetProblem(sheet);
+  if (problem) return fail(409, 'This pick cannot be written onto the sheet: ' + problem);
+  const stored = storable(sheet);
+  const sheetJson = JSON.stringify(stored);
+  const id = ctx.row.id, from = ctx.row.sheet_version, version = from + 1;
+  const choices = await featChoicesOf(stored);
+  const mine = choices.find((c) => c.slot === slot);
+  if (!mine) return fail(409, 'This pick cannot be written onto the sheet.');
+
+  // One batch, one transaction. The sheet update runs only while the sheet
+  // is the version read above and the pick is the rev the DM decided on;
+  // every later statement runs only if that update landed.
+  const ours = 'EXISTS (SELECT 1 FROM characters WHERE id = ?1 AND sheet_version = ?2 AND updated_at = ?3 AND sheet_json = ?4)';
+  const results = await DB.batch([
+    DB.prepare(
+      `UPDATE characters SET sheet_json = ?1, sheet_version = sheet_version + 1, updated_at = ?2
+       WHERE id = ?3 AND sheet_version = ?4
+         AND EXISTS (SELECT 1 FROM level_picks WHERE character_id = ?3 AND slot = ?5 AND rev = ?6 AND status = 'pending')
+       RETURNING sheet_version`,
+    ).bind(sheetJson, at, id, from, slot, body.rev),
+    DB.prepare(`INSERT INTO sheet_versions (character_id, version, sheet_json, saved_by, created_at)
+      SELECT ?1, ?2, ?4, 'dm', ?3 WHERE ${ours}
+      ON CONFLICT(character_id, version) DO NOTHING`).bind(id, version, at, sheetJson),
+    DB.prepare(`DELETE FROM feat_choices WHERE character_id = ?1 AND slot NOT IN (SELECT value FROM json_each(?5)) AND ${ours}`)
+      .bind(id, version, at, sheetJson, JSON.stringify(choices.map((c) => c.slot))),
+    ...choices.map((c) => DB.prepare(
+      // This slot is approved by this decision; the others keep theirs while unchanged.
+      `INSERT INTO feat_choices (character_id, slot, level, kind, feat_name, signature, link, why, status, decided_at, updated_at)
+       SELECT ?1, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?3 WHERE ${ours}
+       ON CONFLICT(character_id, slot) DO UPDATE SET
+         level = excluded.level, kind = excluded.kind, feat_name = excluded.feat_name,
+         link = excluded.link, why = excluded.why,
+         status = CASE WHEN ?12 = 'approved' THEN 'approved' WHEN feat_choices.signature = excluded.signature THEN feat_choices.status ELSE 'pending' END,
+         decided_at = CASE WHEN ?12 = 'approved' THEN ?3 WHEN feat_choices.signature = excluded.signature THEN feat_choices.decided_at ELSE NULL END,
+         signature = excluded.signature, updated_at = excluded.updated_at`,
+    ).bind(id, version, at, sheetJson, c.slot, c.level, c.kind, c.featName, c.signature, c.link, c.why,
+      c.slot === slot ? 'approved' : 'pending', c.slot === slot ? at : null)),
+    DB.prepare(`UPDATE level_picks SET status = 'approved', decided_at = ?3
+      WHERE character_id = ?1 AND slot = ?5 AND rev = ?6 AND status = 'pending' AND ${ours} RETURNING *`)
+      .bind(id, version, at, sheetJson, slot, body.rev),
+  ]);
+  if (!(results[0].results || []).length) {
+    const now = await DB.prepare('SELECT * FROM level_picks WHERE character_id = ?1 AND slot = ?2').bind(id, slot).first();
+    if (now && (now.rev !== body.rev || now.status !== 'pending')) return fail(409, 'The player changed this pick after you opened it. Reload to see it, then decide again.', {}, { pick: pickOut(now) });
+    return fail(409, 'Someone saved this character while you decided. Reload, then decide again.');
+  }
+  const done = results[results.length - 1].results[0];
+  return json({ slug, pick: pickOut(done), sheetVersion: version });
 }
 
 /* ---------- live play state (migrations/0002_live.sql) ---------- */
@@ -983,6 +1295,7 @@ export async function onRequest(context) {
     await releasePinCheck(DB, who);
 
     if (r.name === 'feat' && role !== 'dm') return fail(403, 'Only the DM can approve or reject a choice.');
+    if (r.name === 'levelup-decide' && role !== 'dm') return fail(403, 'Only the DM can approve or reject a level-up pick.');
     if (r.name === 'initiative' && request.method === 'POST' && role !== 'dm') return fail(403, 'Only the DM can change initiative.');
 
     const [bucket, limit] = request.method === 'GET' ? ['read', LIMITS.reads]
@@ -1001,6 +1314,9 @@ export async function onRequest(context) {
         ? json({ initiative: await readInit(DB), role, pollToken: await pollToken(env, role) })
         : postInit(DB, request)));
     }
+    if (r.name === 'levelup') return await levelUpGuard(() => getLevelUp(DB, role, r.slug));
+    if (r.name === 'levelup-pick') return await levelUpGuard(() => postLevelUpPick(DB, r.slug, r.slot, request));
+    if (r.name === 'levelup-decide') return await levelUpGuard(() => decideLevelUp(DB, r.slug, r.slot, request));
     if (r.name === 'sheet') return await putSheet(DB, role, r.slug, request);
     return await postFeat(DB, r.slug, r.slot, request);
   } catch (err) {

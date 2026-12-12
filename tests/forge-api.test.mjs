@@ -37,7 +37,7 @@ async function call(env, method, path, { pin, body, raw, ip = freshIp(), headers
 }
 
 // Kaelen at level 4 with a feat at the level 4 improvement and a reason.
-async function levelUpKaelen(env, { feat = 'War Caster', why = 'He keeps casting with a blade in hand.', status = 'pending', pin = PARTY, version } = {}) {
+async function levelUpKaelen(env, { feat = 'War Caster', why = 'He keeps casting with a blade in hand.', status = 'pending', pin = DM, version } = {}) {
   const got = await call(env, 'GET', '/c/kaelen-nightshade', { pin });
   const sheet = got.json.sheet;
   sheet.level = 4;
@@ -148,7 +148,7 @@ test('wrong methods are 405', async () => {
   assert.equal((await call(env, 'PUT', '/party', { pin: DM })).status, 405);
 });
 
-test('the party PIN levels Kaelen to 4 with a feat: saved, versioned, feat pending', async () => {
+test('the DM PIN levels Kaelen to 4 with a feat (a party save may not change improvements): saved, versioned, feat pending', async () => {
   const env = setup();
   const put = await levelUpKaelen(env);
   assert.equal(put.status, 200, put.text);
@@ -164,14 +164,14 @@ test('the party PIN levels Kaelen to 4 with a feat: saved, versioned, feat pendi
   assert.equal(got.json.sheet.featNotes.asi.status, 'pending');
 
   const hist = env.DB.raw.prepare('SELECT version, saved_by FROM sheet_versions sv JOIN characters c ON c.id = sv.character_id WHERE c.slug = ? ORDER BY version').all('kaelen-nightshade');
-  assert.deepEqual(hist.map((h) => [h.version, h.saved_by]), [[1, 'seed'], [2, 'party']]);
+  assert.deepEqual(hist.map((h) => [h.version, h.saved_by]), [[1, 'seed'], [2, 'dm']]);
 });
 
 test('an ability score improvement is recorded as kind asi', async () => {
   const env = setup();
   const got = await call(env, 'GET', '/c/kaelen-nightshade', { pin: PARTY });
   const sheet = { ...got.json.sheet, level: 4, asiMode: 'plus1plus1', asiBumpA: 'cha', asiBumpB: 'con' };
-  const put = await call(env, 'PUT', '/c/kaelen-nightshade/sheet', { pin: PARTY, body: { sheet, expectedVersion: 1 } });
+  const put = await call(env, 'PUT', '/c/kaelen-nightshade/sheet', { pin: DM, body: { sheet, expectedVersion: 1 } });
   assert.equal(put.status, 200, put.text);
   assert.deepEqual(put.json.feats.map((f) => [f.slot, f.kind, f.featName, f.status]), [['asi', 'asi', '+1 CHA, +1 CON', 'pending']]);
 });
@@ -194,7 +194,7 @@ test('featNoteFor (the approved feat name) is server-owned: a spoofed one is dro
     ...got.json.sheet, level: 4, asiMode: 'feat', asiFeat: 'War Caster',
     featNotes: { asi: { link: '', why: 'Blade and Hex.', status: 'approved' } }, featNoteFor: { asi: 'War Caster' },
   };
-  const put = await call(env, 'PUT', '/c/kaelen-nightshade/sheet', { pin: PARTY, body: { sheet, expectedVersion: 1 } });
+  const put = await call(env, 'PUT', '/c/kaelen-nightshade/sheet', { pin: DM, body: { sheet, expectedVersion: 1 } });
   assert.equal(put.status, 200);
   const stored = env.DB.raw.prepare("SELECT sheet_json FROM characters WHERE slug = 'kaelen-nightshade'").get();
   assert.ok(!('featNoteFor' in JSON.parse(stored.sheet_json)));
@@ -270,7 +270,7 @@ test('dropping back below level 4 removes the feat choice', async () => {
   await levelUpKaelen(env);
   const got = await call(env, 'GET', '/c/kaelen-nightshade', { pin: PARTY });
   const sheet = { ...got.json.sheet, level: 3, asiMode: '', asiFeat: '', featNotes: {} };
-  const put = await call(env, 'PUT', '/c/kaelen-nightshade/sheet', { pin: PARTY, body: { sheet, expectedVersion: got.json.sheetVersion } });
+  const put = await call(env, 'PUT', '/c/kaelen-nightshade/sheet', { pin: DM, body: { sheet, expectedVersion: got.json.sheetVersion } });
   assert.equal(put.status, 200);
   assert.deepEqual(put.json.feats, []);
 });
@@ -375,7 +375,7 @@ test('the seed never overwrites a sheet that is already in the database', async 
 
 const kaelen = async (env) => (await call(env, 'GET', '/c/kaelen-nightshade', { pin: PARTY })).json;
 const putKaelen = (env, sheet, expectedVersion = 1, opts = {}) =>
-  call(env, 'PUT', '/c/kaelen-nightshade/sheet', { pin: PARTY, body: { sheet, expectedVersion }, ...opts });
+  call(env, 'PUT', '/c/kaelen-nightshade/sheet', { pin: DM, body: { sheet, expectedVersion }, ...opts });
 
 test('a sheet with HTML in rolls or hpRolls is refused with 400 (stored XSS)', async () => {
   const env = setup();
@@ -579,7 +579,7 @@ test('party.js cleans a loaded sheet before the Forge hydrates it: numbers only,
 /* ---------- review round 2 ---------- */
 
 // Kaelen at level 4 with a patch on top (a feat, its options, ...).
-async function saveKaelen(env, patch, pin = PARTY) {
+async function saveKaelen(env, patch, pin = DM) {
   const got = await call(env, 'GET', '/c/kaelen-nightshade', { pin });
   const sheet = { ...got.json.sheet, level: 4, ...patch };
   return call(env, 'PUT', '/c/kaelen-nightshade/sheet', { pin, body: { sheet, expectedVersion: got.json.sheetVersion } });
@@ -796,7 +796,7 @@ test('round 2: every shape the server accepts loads in the Forge engine without 
 
   for (const [label, slug, sheet] of sheets) {
     const cur = (await call(env, 'GET', '/c/' + slug, { pin: PARTY })).json;
-    const put = await call(env, 'PUT', `/c/${slug}/sheet`, { pin: PARTY, body: { sheet, expectedVersion: cur.sheetVersion } });
+    const put = await call(env, 'PUT', `/c/${slug}/sheet`, { pin: DM, body: { sheet, expectedVersion: cur.sheetVersion } });
     assert.equal(put.status, 200, `${label}: ${put.text}`);
     const stored = (await call(env, 'GET', '/c/' + slug, { pin: PARTY })).json.sheet;
     assert.doesNotThrow(() => run(stored), `${label} loads in the engine`);
@@ -940,7 +940,7 @@ test('round 2: the documented restore command rolls a broken sheet back to an ea
   assert.deepEqual(restored.sheet, good);
   assert.doesNotThrow(() => run(restored.sheet));
   const hist = raw.prepare('SELECT version, saved_by FROM sheet_versions WHERE character_id = ? ORDER BY version').all(row.id);
-  assert.deepEqual(hist.map((h) => [h.version, h.saved_by]), [[1, 'seed'], [2, 'party'], [3, 'party'], [4, 'party'], [5, 'dm']]);
+  assert.deepEqual(hist.map((h) => [h.version, h.saved_by]), [[1, 'seed'], [2, 'dm'], [3, 'dm'], [4, 'party'], [5, 'dm']]);
   // The page can save on top of it.
   const next = await putKaelen(env, restored.sheet, 5);
   assert.equal(next.status, 200, next.text);
@@ -958,7 +958,7 @@ const PROTO_NAMES = Object.getOwnPropertyNames(Object.prototype);
 // 'refused' (400), 'ok' (loads) or the engine's error.
 async function saveAndLoad(env, run, slug, sheet) {
   const cur = (await call(env, 'GET', '/c/' + slug, { pin: PARTY })).json;
-  const r = await call(env, 'PUT', `/c/${slug}/sheet`, { pin: PARTY, body: { sheet, expectedVersion: cur.sheetVersion } });
+  const r = await call(env, 'PUT', `/c/${slug}/sheet`, { pin: DM, body: { sheet, expectedVersion: cur.sheetVersion } });
   if (r.status === 400) return 'refused';
   assert.equal(r.status, 200, r.text);
   const stored = (await call(env, 'GET', '/c/' + slug, { pin: PARTY })).json.sheet;
@@ -1085,15 +1085,15 @@ test('round 3: a missing mi or skillPicks signs the same as an empty one', async
   assert.equal(karne.mi, undefined, 'the Karne file has no mi');
   const sheet = { ...seeded.sheet, level: 4, asiMode: 'feat', asiFeat: 'Magic Initiate (Wizard)' };
   delete sheet.mi;
-  const first = await call(env, 'PUT', '/c/karne-blackbeard/sheet', { pin: PARTY, body: { sheet, expectedVersion: seeded.sheetVersion } });
+  const first = await call(env, 'PUT', '/c/karne-blackbeard/sheet', { pin: DM, body: { sheet, expectedVersion: seeded.sheetVersion } });
   assert.equal(first.status, 200, first.text);
   assert.equal((await dmDecide(env, 'approved', { slug: 'karne-blackbeard' })).status, 200);
-  const again = await call(env, 'PUT', '/c/karne-blackbeard/sheet', { pin: PARTY, body: { sheet: { ...sheet, mi: {} }, expectedVersion: first.json.sheetVersion } });
+  const again = await call(env, 'PUT', '/c/karne-blackbeard/sheet', { pin: DM, body: { sheet: { ...sheet, mi: {} }, expectedVersion: first.json.sheetVersion } });
   assert.equal(again.status, 200, again.text);
   assert.equal(again.json.feats[0].status, 'approved', 'mi: {} is the same choice as no mi');
   const noPicks = { ...sheet, mi: {} };
   delete noPicks.skillPicks;
-  const third = await call(env, 'PUT', '/c/karne-blackbeard/sheet', { pin: PARTY, body: { sheet: noPicks, expectedVersion: again.json.sheetVersion } });
+  const third = await call(env, 'PUT', '/c/karne-blackbeard/sheet', { pin: DM, body: { sheet: noPicks, expectedVersion: again.json.sheetVersion } });
   assert.equal(third.status, 200, third.text);
   assert.equal(third.json.feats[0].status, 'approved', 'no skillPicks is the same choice as empty Skilled picks');
 });

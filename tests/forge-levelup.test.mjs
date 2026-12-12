@@ -1,0 +1,288 @@
+// The level-up screen's API (functions/api/forge/[[path]].js, levelup routes)
+// against the in-memory D1 with the real migrations (0004_level_up.sql too)
+// and the real seed. The PINs below are test values only.
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { onRequest, scoresWithout, BG_ABILITIES } from '../functions/api/forge/[[path]].js';
+import { buildSeedSQL, ROSTER } from '../scripts/forge-seed.mjs';
+import { createD1 } from './support/d1-fake.mjs';
+import { loadForge } from './support/load-forge.mjs';
+
+const PARTY = 'test-party-pin-4821';
+const DM = 'test-dm-pin-9917';
+
+function setup() {
+  const DB = createD1();
+  DB.raw.exec(buildSeedSQL());
+  return { DB, FORGE_PARTY_PIN: PARTY, FORGE_DM_PIN: DM };
+}
+
+let ipCounter = 0;
+const freshIp = () => `198.51.100.${(ipCounter++ % 250) + 1}`;
+
+async function call(env, method, path, { pin, body } = {}) {
+  const h = { 'cf-connecting-ip': freshIp() };
+  if (pin !== undefined) h.authorization = `Bearer ${pin}`;
+  const init = { method, headers: h };
+  if (body !== undefined) { init.body = JSON.stringify(body); h['content-type'] = 'application/json'; }
+  const res = await onRequest({ request: new Request(`https://accoworks.dev/api/forge${path}`, init), env, params: {} });
+  const text = await res.text();
+  let json = null;
+  try { json = JSON.parse(text); } catch { /* not json */ }
+  return { status: res.status, json, text };
+}
+
+// Puts a seeded character at a level straight in D1 (as the live party is
+// today: everyone at level 4 with the level 4 improvement not yet spent).
+function setLevel(env, slug, level, patch = {}) {
+  const row = env.DB.raw.prepare('SELECT sheet_json FROM characters WHERE slug = ?').get(slug);
+  const sheet = { ...JSON.parse(row.sheet_json), level, ...patch };
+  env.DB.raw.prepare('UPDATE characters SET sheet_json = ? WHERE slug = ?').run(JSON.stringify(sheet), slug);
+  return sheet;
+}
+const sheetOf = (env, slug) => JSON.parse(env.DB.raw.prepare('SELECT sheet_json FROM characters WHERE slug = ?').get(slug).sheet_json);
+const versionOf = (env, slug) => env.DB.raw.prepare('SELECT sheet_version FROM characters WHERE slug = ?').get(slug).sheet_version;
+
+const K = 'kaelen-nightshade';
+
+test('all six heroes at level 4 have the level 4 choice open', async () => {
+  const env = setup();
+  for (const slug of ROSTER) { const c = { slug };
+    setLevel(env, c.slug, 4);
+    const r = await call(env, 'GET', `/c/${c.slug}/levelup`, { pin: PARTY });
+    assert.equal(r.status, 200, c.slug);
+    const asi = r.json.slots.find((s) => s.slot === 'asi');
+    assert.equal(asi.open, true, c.slug);
+    assert.equal(asi.pick, null);
+    assert.deepEqual(r.json.slots.map((s) => s.slot), ['asi'], 'only slots the hero has reached');
+    assert.ok(r.json.scores.asi && typeof r.json.scores.asi.cha === 'number');
+  }
+});
+
+test('a level 3 hero has nothing open', async () => {
+  const env = setup();
+  const r = await call(env, 'GET', `/c/${K}/levelup`, { pin: PARTY });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.json.slots, []);
+});
+
+test('the levelup routes need a PIN', async () => {
+  const env = setup();
+  assert.equal((await call(env, 'GET', `/c/${K}/levelup`)).status, 401);
+  assert.equal((await call(env, 'POST', `/c/${K}/levelup/asi`, { body: { mode: 'plus2', a: 'cha' } })).status, 401);
+  assert.equal((await call(env, 'POST', `/c/${K}/levelup/asi/decide`, { body: { status: 'approved', rev: 1 } })).status, 401);
+});
+
+test('a player picks +2, it waits for the DM and the sheet is unchanged', async () => {
+  const env = setup();
+  const before = setLevel(env, K, 4);
+  const v = versionOf(env, K);
+  const r = await call(env, 'POST', `/c/${K}/levelup/asi`, { pin: PARTY, body: { mode: 'plus2', a: 'cha' } });
+  assert.equal(r.status, 200, r.text);
+  assert.equal(r.json.pick.status, 'pending');
+  assert.equal(r.json.pick.label, '+2 CHA');
+  assert.deepEqual(sheetOf(env, K), before, 'nothing applied before the DM approves');
+  assert.equal(versionOf(env, K), v);
+  const got = await call(env, 'GET', `/c/${K}/levelup`, { pin: PARTY });
+  assert.equal(got.json.slots[0].pick.status, 'pending');
+  assert.equal(got.json.slots[0].open, true);
+});
+
+test('the party PIN cannot approve or reject a pick', async () => {
+  const env = setup();
+  setLevel(env, K, 4);
+  const p = await call(env, 'POST', `/c/${K}/levelup/asi`, { pin: PARTY, body: { mode: 'plus2', a: 'cha' } });
+  for (const status of ['approved', 'rejected']) {
+    const r = await call(env, 'POST', `/c/${K}/levelup/asi/decide`, { pin: PARTY, body: { status, rev: p.json.pick.rev } });
+    assert.equal(r.status, 403);
+  }
+  assert.equal(sheetOf(env, K).asiMode, '');
+});
+
+test('the DM approves: the pick lands on the sheet, a new version, and feat_choices reads approved', async () => {
+  const env = setup();
+  setLevel(env, K, 4);
+  const v = versionOf(env, K);
+  const p = await call(env, 'POST', `/c/${K}/levelup/asi`, { pin: PARTY, body: { mode: 'plus1plus1', a: 'cha', b: 'con' } });
+  const d = await call(env, 'POST', `/c/${K}/levelup/asi/decide`, { pin: DM, body: { status: 'approved', rev: p.json.pick.rev } });
+  assert.equal(d.status, 200, d.text);
+  const s = sheetOf(env, K);
+  assert.equal(s.asiMode, 'plus1plus1');
+  assert.deepEqual([s.asiBumpA, s.asiBumpB].sort(), ['cha', 'con']);
+  assert.equal(versionOf(env, K), v + 1);
+  const hist = env.DB.raw.prepare("SELECT saved_by FROM sheet_versions sv JOIN characters c ON c.id = sv.character_id WHERE c.slug = ? AND version = ?").get(K, v + 1);
+  assert.equal(hist.saved_by, 'dm');
+  const sheet = await call(env, 'GET', `/c/${K}`, { pin: PARTY });
+  assert.equal(sheet.json.feats.find((f) => f.slot === 'asi').status, 'approved');
+  const lu = await call(env, 'GET', `/c/${K}/levelup`, { pin: PARTY });
+  assert.equal(lu.json.slots[0].open, false, 'an approved pick closes the slot');
+  assert.equal(lu.json.slots[0].onSheet, '+1 CHA, +1 CON');
+  // A closed slot takes no new pick.
+  const again = await call(env, 'POST', `/c/${K}/levelup/asi`, { pin: PARTY, body: { mode: 'plus2', a: 'str' } });
+  assert.equal(again.status, 409);
+});
+
+test('the DM approves a feat: name and link on the sheet, no options invented', async () => {
+  const env = setup();
+  setLevel(env, K, 4);
+  const p = await call(env, 'POST', `/c/${K}/levelup/asi`, { pin: PARTY, body: { mode: 'feat', feat: '  War   Caster ', link: 'https://5e.tools/feats.html#war%20caster_xphb' } });
+  assert.equal(p.status, 200, p.text);
+  assert.equal(p.json.pick.featName, 'War Caster');
+  const d = await call(env, 'POST', `/c/${K}/levelup/asi/decide`, { pin: DM, body: { status: 'approved', rev: p.json.pick.rev } });
+  assert.equal(d.status, 200, d.text);
+  const s = sheetOf(env, K);
+  assert.equal(s.asiMode, 'feat');
+  assert.equal(s.asiFeat, 'War Caster');
+  assert.equal(s.featNotes.asi.link, 'https://5e.tools/feats.html#war%20caster_xphb');
+  assert.deepEqual(s.asiFeatOpts || {}, {});
+  const sheet = await call(env, 'GET', `/c/${K}`, { pin: PARTY });
+  assert.equal(sheet.json.sheet.featNotes.asi.status, 'approved', 'the sheet shows the approved feat as approved');
+});
+
+test('the DM rejects: the sheet is untouched and the player can pick again', async () => {
+  const env = setup();
+  const before = setLevel(env, K, 4);
+  const p = await call(env, 'POST', `/c/${K}/levelup/asi`, { pin: PARTY, body: { mode: 'plus2', a: 'cha' } });
+  const d = await call(env, 'POST', `/c/${K}/levelup/asi/decide`, { pin: DM, body: { status: 'rejected', rev: p.json.pick.rev } });
+  assert.equal(d.status, 200);
+  assert.equal(d.json.pick.status, 'rejected');
+  assert.deepEqual(sheetOf(env, K), before);
+  const p2 = await call(env, 'POST', `/c/${K}/levelup/asi`, { pin: PARTY, body: { mode: 'plus2', a: 'dex' } });
+  assert.equal(p2.status, 200);
+  assert.equal(p2.json.pick.status, 'pending');
+});
+
+test('a decision on a pick the player changed since is refused', async () => {
+  const env = setup();
+  setLevel(env, K, 4);
+  const p = await call(env, 'POST', `/c/${K}/levelup/asi`, { pin: PARTY, body: { mode: 'plus2', a: 'cha' } });
+  await call(env, 'POST', `/c/${K}/levelup/asi`, { pin: PARTY, body: { mode: 'plus2', a: 'dex' } });
+  const d = await call(env, 'POST', `/c/${K}/levelup/asi/decide`, { pin: DM, body: { status: 'approved', rev: p.json.pick.rev } });
+  assert.equal(d.status, 409);
+  assert.equal(sheetOf(env, K).asiMode, '');
+});
+
+test('one pick per slot: a second pick replaces the pending one', async () => {
+  const env = setup();
+  setLevel(env, K, 4);
+  await call(env, 'POST', `/c/${K}/levelup/asi`, { pin: PARTY, body: { mode: 'plus2', a: 'cha' } });
+  await call(env, 'POST', `/c/${K}/levelup/asi`, { pin: PARTY, body: { mode: 'plus2', a: 'dex' } });
+  const n = env.DB.raw.prepare("SELECT COUNT(*) AS n FROM level_picks").get().n;
+  assert.equal(n, 1);
+});
+
+test('slot rules: only 4, 8, 12, 16 and 19, and only once reached', async () => {
+  const env = setup();
+  setLevel(env, K, 4);
+  const body = { mode: 'plus2', a: 'cha' };
+  assert.equal((await call(env, 'POST', `/c/${K}/levelup/asi2`, { pin: PARTY, body })).status, 400, 'no class extra slot');
+  assert.equal((await call(env, 'POST', `/c/${K}/levelup/asi8`, { pin: PARTY, body })).status, 409, 'level 8 not reached');
+  assert.equal((await call(env, 'POST', `/c/${K}/levelup/asi7`, { pin: PARTY, body })).status, 400);
+  assert.equal((await call(env, 'POST', `/c/${K}/levelup/feat`, { pin: PARTY, body })).status, 404);
+  assert.equal((await call(env, 'POST', `/c/nobody/levelup/asi`, { pin: PARTY, body })).status, 404);
+  const lv3 = setup();
+  assert.equal((await call(lv3, 'POST', `/c/${K}/levelup/asi`, { pin: PARTY, body })).status, 409, 'level 3 has no slot yet');
+});
+
+test('shape: +2 to one ability or +1 to two different ones, nothing else', async () => {
+  const env = setup();
+  setLevel(env, K, 4);
+  const bad = [
+    { mode: 'plus3', a: 'cha' }, { mode: 'plus2' }, { mode: 'plus2', a: 'luck' }, { mode: 'plus2', a: 'cha', b: 'con' },
+    { mode: 'plus1plus1', a: 'cha', b: 'cha' }, { mode: 'plus1plus1', a: 'cha' }, { mode: 'plus2', a: 'cha', status: 'approved' },
+    { mode: 'plus2', a: 'cha', feat: 'Alert' }, null, [], 'plus2',
+  ];
+  for (const body of bad) {
+    const r = await call(env, 'POST', `/c/${K}/levelup/asi`, { pin: PARTY, body });
+    assert.equal(r.status, 400, JSON.stringify(body));
+  }
+});
+
+test('cap: no score above 20', async () => {
+  const env = setup();
+  // Kaelen's Cha is 17 at level 3 (15 + Noble +2): +2 and +1 are fine, so push it to 19 first.
+  setLevel(env, K, 4, { pointBuy: {}, abilityMethod: 'roll', rolls: [17, 14, 13, 12, 10, 8] });
+  const scores = (await call(env, 'GET', `/c/${K}/levelup`, { pin: PARTY })).json.scores.asi;
+  assert.equal(scores.cha, 19);
+  assert.equal((await call(env, 'POST', `/c/${K}/levelup/asi`, { pin: PARTY, body: { mode: 'plus2', a: 'cha' } })).status, 400);
+  assert.equal((await call(env, 'POST', `/c/${K}/levelup/asi`, { pin: PARTY, body: { mode: 'plus1plus1', a: 'cha', b: 'con' } })).status, 200, '19 + 1 = 20 is allowed');
+});
+
+test('feat: name length, letters, proto names and link scheme', async () => {
+  const env = setup();
+  setLevel(env, K, 4);
+  const bad = [
+    { mode: 'feat', feat: '' }, { mode: 'feat', feat: '   ' }, { mode: 'feat', feat: '!!!' }, { mode: 'feat', feat: 'x'.repeat(121) },
+    { mode: 'feat', feat: 'toString' }, { mode: 'feat', feat: 'Magic Initiate (constructor)' },
+    { mode: 'feat', feat: 'Alert', link: 'javascript:alert(1)' }, { mode: 'feat', feat: 'Alert', link: 'https://x.y/' + 'a'.repeat(500) },
+    { mode: 'feat', feat: 'Alert', link: 5 }, { mode: 'feat', feat: 'Alert', a: 'str' },
+  ];
+  for (const body of bad) {
+    const r = await call(env, 'POST', `/c/${K}/levelup/asi`, { pin: PARTY, body });
+    assert.equal(r.status, 400, JSON.stringify(body).slice(0, 80));
+  }
+  assert.equal((await call(env, 'POST', `/c/${K}/levelup/asi`, { pin: PARTY, body: { mode: 'feat', feat: 'Alert' } })).status, 200);
+});
+
+test('a party-PIN save cannot change an improvement slot, but other saves still work', async () => {
+  const env = setup();
+  setLevel(env, K, 4);
+  const got = await call(env, 'GET', `/c/${K}`, { pin: PARTY });
+  const sheet = got.json.sheet;
+  sheet.trait = 'Keeps a coin from every town.';
+  const ok = await call(env, 'PUT', `/c/${K}/sheet`, { pin: PARTY, body: { sheet, expectedVersion: got.json.sheetVersion } });
+  assert.equal(ok.status, 200, ok.text);
+  sheet.asiMode = 'plus2'; sheet.asiBumpA = 'cha';
+  const r = await call(env, 'PUT', `/c/${K}/sheet`, { pin: PARTY, body: { sheet, expectedVersion: ok.json.sheetVersion } });
+  assert.equal(r.status, 400);
+  assert.match(r.json.error, /Level up/);
+  assert.equal(sheetOf(env, K).asiMode, '');
+  // The DM PIN still can.
+  const dm = await call(env, 'PUT', `/c/${K}/sheet`, { pin: DM, body: { sheet, expectedVersion: ok.json.sheetVersion } });
+  assert.equal(dm.status, 200, dm.text);
+});
+
+test('a party save keeps an approved pick unchanged', async () => {
+  const env = setup();
+  setLevel(env, K, 4);
+  const p = await call(env, 'POST', `/c/${K}/levelup/asi`, { pin: PARTY, body: { mode: 'plus2', a: 'cha' } });
+  await call(env, 'POST', `/c/${K}/levelup/asi/decide`, { pin: DM, body: { status: 'approved', rev: p.json.pick.rev } });
+  const got = await call(env, 'GET', `/c/${K}`, { pin: PARTY });
+  got.json.sheet.trait = 'Hums when nervous.';
+  const r = await call(env, 'PUT', `/c/${K}/sheet`, { pin: PARTY, body: { sheet: got.json.sheet, expectedVersion: got.json.sheetVersion } });
+  assert.equal(r.status, 200, r.text);
+  assert.equal(r.json.feats.find((f) => f.slot === 'asi').status, 'approved');
+});
+
+test('the DM sees every pending pick on the party list', async () => {
+  const env = setup();
+  setLevel(env, K, 4);
+  await call(env, 'POST', `/c/${K}/levelup/asi`, { pin: PARTY, body: { mode: 'plus2', a: 'cha' } });
+  const r = await call(env, 'GET', '/party', { pin: DM });
+  assert.equal(r.json.characters.find((c) => c.slug === K).pendingLevelUps, 1);
+});
+
+test('without migration 0004 the levelup routes answer 503 and the sheet still loads', async () => {
+  const env = setup();
+  env.DB.raw.exec('DROP TABLE level_picks');
+  setLevel(env, K, 4);
+  const r = await call(env, 'GET', `/c/${K}/levelup`, { pin: PARTY });
+  assert.equal(r.status, 503);
+  assert.match(r.json.error, /level-up migration/);
+  assert.equal((await call(env, 'GET', `/c/${K}`, { pin: PARTY })).status, 200);
+  assert.equal((await call(env, 'GET', '/party', { pin: DM })).status, 200);
+});
+
+test("the server's scores match the Forge's scoresBefore for all six heroes", async () => {
+  const { APP, D } = loadForge();
+  for (const slug of ROSTER) { const c = { slug };
+    const env = setup();
+    const sheet = setLevel(env, c.slug, 4);
+    const r = APP.parseImport(JSON.stringify({ format: 'character-forge', version: 1, character: sheet }));
+    assert.ok(r.ok, c.slug);
+    const forge = APP.scoresBefore(r.state, 'asi');
+    assert.deepEqual(scoresWithout(sheet, 'asi'), { ...forge }, c.slug);
+  }
+  for (const [name, bg] of Object.entries(D.BACKGROUNDS)) assert.deepEqual(BG_ABILITIES[name], [...bg.abilities], name);
+});
