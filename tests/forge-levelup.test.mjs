@@ -336,3 +336,44 @@ test('review round 1: a DM approval landing between the read and the write is no
   const row = env.DB.raw.prepare('SELECT status, ability_a FROM level_picks').get();
   assert.deepEqual({ ...row }, { status: 'approved', ability_a: 'cha' });
 });
+
+test('review round 2: a DM rejection in the feat review reopens the level', async () => {
+  const env = setup();
+  setLevel(env, K, 4);
+  const p = await call(env, 'POST', `/c/${K}/levelup/asi`, { pin: PARTY, body: { mode: 'feat', feat: 'Resilient' } });
+  await call(env, 'POST', `/c/${K}/levelup/asi/decide`, { pin: DM, body: { status: 'approved', rev: p.json.pick.rev } });
+  const sig = (await call(env, 'GET', `/c/${K}`, { pin: DM })).json.feats.find((f) => f.slot === 'asi').signature;
+  assert.equal((await call(env, 'POST', `/c/${K}/feat/asi`, { pin: DM, body: { status: 'rejected', signature: sig } })).status, 200);
+  const lu = await call(env, 'GET', `/c/${K}/levelup`, { pin: PARTY });
+  assert.equal(lu.json.slots[0].open, true);
+  assert.equal((await call(env, 'POST', `/c/${K}/levelup/asi`, { pin: PARTY, body: { mode: 'plus2', a: 'con' } })).status, 200);
+});
+
+test('review round 2: after the level drops below a slot, party saves keep working', async () => {
+  const env = setup();
+  setLevel(env, K, 4);
+  const p = await call(env, 'POST', `/c/${K}/levelup/asi`, { pin: PARTY, body: { mode: 'plus2', a: 'cha' } });
+  await call(env, 'POST', `/c/${K}/levelup/asi/decide`, { pin: DM, body: { status: 'approved', rev: p.json.pick.rev } });
+  const got = await call(env, 'GET', `/c/${K}`, { pin: PARTY });
+  // The Forge clears an unreached slot when the level drops (normalize()).
+  Object.assign(got.json.sheet, { level: 3, asiMode: '', asiBumpA: '' });
+  const r1 = await call(env, 'PUT', `/c/${K}/sheet`, { pin: PARTY, body: { sheet: got.json.sheet, expectedVersion: got.json.sheetVersion } });
+  assert.equal(r1.status, 200, r1.text);
+  got.json.sheet.trait = 'Counts the bells.';
+  const r2 = await call(env, 'PUT', `/c/${K}/sheet`, { pin: PARTY, body: { sheet: got.json.sheet, expectedVersion: r1.json.sheetVersion } });
+  assert.equal(r2.status, 200, r2.text);
+  // Back at level 4 the slot is empty: a player cannot fill it with a save.
+  Object.assign(got.json.sheet, { level: 4, asiMode: 'plus2', asiBumpA: 'cha' });
+  const r3 = await call(env, 'PUT', `/c/${K}/sheet`, { pin: PARTY, body: { sheet: got.json.sheet, expectedVersion: r2.json.sheetVersion } });
+  assert.equal(r3.status, 400);
+});
+
+test('review round 2: without migration 0004 a party save may still change improvements', async () => {
+  const env = setup();
+  env.DB.raw.exec('DROP TABLE level_picks');
+  setLevel(env, K, 4);
+  const got = await call(env, 'GET', `/c/${K}`, { pin: PARTY });
+  Object.assign(got.json.sheet, { asiMode: 'plus2', asiBumpA: 'cha' });
+  const r = await call(env, 'PUT', `/c/${K}/sheet`, { pin: PARTY, body: { sheet: got.json.sheet, expectedVersion: got.json.sheetVersion } });
+  assert.equal(r.status, 200, r.text);
+});

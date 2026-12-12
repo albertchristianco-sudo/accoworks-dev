@@ -333,7 +333,8 @@
             if (r.status === 200) {
               row.textContent = '';
               row.appendChild(el('p', { class: 'lu-ok' }, d[0] === 'approved' ? 'Approved and written onto the sheet. Press Reload if it does not show yet.' : 'Rejected. The player can pick again.'));
-              if (d[0] === 'approved') ui.opts.reload(); else refresh();
+              refresh();
+              if (d[0] === 'approved') ui.opts.reload();
               return;
             }
             btns.forEach(function (b) { b.disabled = false; });
@@ -410,5 +411,8 @@
     return refresh();
   }
 
-  window.RF_LEVELUP = { mount: mount, levelFacts: levelFacts };
+  /* True once the server answered the level-up routes (migration applied). */
+  function ready() { return !!ui.data; }
+
+  window.RF_LEVELUP = { mount: mount, levelFacts: levelFacts, ready: ready };
 })();

@@ -424,7 +424,7 @@
       if (!pin) { say('Enter the PIN again to save.', true); return; }
       saveBtn.disabled = true;
       say('Saving…');
-      var kept = state.role === 'dm' ? false : keepImprovements();
+      var kept = state.role !== 'dm' && window.RF_LEVELUP && window.RF_LEVELUP.ready() ? keepImprovements() : false;
       var sheet = APP.getState();
       call('PUT', 'c/' + slug + '/sheet', pin, { sheet: sheet, expectedVersion: state.version }).then(function (r) {
         saveBtn.disabled = false;
@@ -455,8 +455,10 @@
        through. True when something was put back. */
     var IMPROVEMENT_SLOTS = ['asi', 'asi2', 'asi8', 'asi12', 'asi16', 'asi19'];
     function keepImprovements() {
-      var S = APP.getState(), saved = state.saved || {}, put = false;
+      var S = APP.getState(), saved = state.saved || {}, put = false, lv = APP.levelOf(S);
+      var reach = { asi: 4, asi8: 8, asi12: 12, asi16: 16, asi19: 19, asi2: APP.extraASILevel(S) };
       IMPROVEMENT_SLOTS.forEach(function (slot) {
+        if (!reach[slot] || reach[slot] > lv) return; /* not a choice at this level */
         var changed = ['Mode', 'BumpA', 'BumpB', 'Feat'].some(function (p) {
           return String(S[slot + p] == null ? '' : S[slot + p]) !== String(saved[slot + p] == null ? '' : saved[slot + p]);
         });
@@ -850,6 +852,7 @@
         if (!meta) return;
         var line = 'Level ' + c.level + ' ' + c.cls + (c.subclass ? ' (' + c.subclass + ')' : '');
         if (c.pendingChoices) line += ' · ' + c.pendingChoices + ' waiting for the DM';
+        if (c.pendingLevelUps) line += ' · level-up pick waiting for the DM';
         meta.textContent = line;
       });
     }, function () { /* the static list still works */ });

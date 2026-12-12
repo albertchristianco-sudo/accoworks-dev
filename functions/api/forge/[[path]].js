@@ -626,7 +626,7 @@ async function putSheet(DB, role, slug, request) {
   // them there; a party-PIN save may not change them. The compare-and-swap
   // below makes sure the stored sheet this was checked against is the one
   // the save replaces.
-  if (role === 'party') {
+  if (role === 'party' && (await levelUpReady(DB))) {
     let stored = {};
     try { stored = JSON.parse(cur.sheet_json); } catch { /* every field reads as blank */ }
     if (improvementFieldsChanged(stored, sheet)) {
@@ -710,12 +710,17 @@ export const BG_ABILITIES = {
 };
 const STANDARD_ARRAY = [15, 14, 13, 12, 10, 8];
 
-// Did a save change any improvement slot's choice? Blank and missing are the same.
+// Did a save change the choice in a slot the saved sheet reaches? Blank and
+// missing are the same. A slot the new sheet does not reach (a lower level,
+// another class) is no choice at all, so it is not compared: the Forge clears
+// it on load, and comparing it would refuse every later save.
 function improvementFieldsChanged(before, after) {
-  return Object.keys(IMPROVEMENT_SLOT_LEVELS).some((slot) => IMPROVEMENT_PARTS.some((p) => {
-    const k = slot + p;
-    return String(before[k] ?? '') !== String(after[k] ?? '');
-  }));
+  const level = Number(after.level);
+  return Object.keys(IMPROVEMENT_SLOT_LEVELS).some((slot) => {
+    const at = slotLevel(after, slot);
+    if (!at || at > level) return false;
+    return IMPROVEMENT_PARTS.some((p) => String(before[slot + p] ?? '') !== String(after[slot + p] ?? ''));
+  });
 }
 
 // The six scores with every improvement on the sheet except skipSlot's: the
@@ -759,6 +764,18 @@ export function scoresWithout(sheet, skipSlot) {
   return out;
 }
 
+// The lock on improvements needs the level-up screen to pick them with: until
+// migration 0004 is applied, party saves change them as before.
+async function levelUpReady(DB) {
+  try {
+    await DB.prepare('SELECT 1 FROM level_picks LIMIT 1').first();
+    return true;
+  } catch (err) {
+    if (LEVELUP_MISSING_RE.test(String(err && err.message))) return false;
+    throw err;
+  }
+}
+
 // Each improvement slot the sheet has reached: open until the DM has
 // approved the choice the sheet holds. Approved means either the feat
 // review approved this exact choice (feat_choices, same signature), or a
@@ -777,8 +794,10 @@ async function levelUpSlots(sheet, featRowsList, picks = []) {
   const onSheet = Object.fromEntries((await featChoicesOf(sheet)).map((c) => [c.slot, c]));
   return Object.entries(LEVELUP_SLOTS).filter(([, at]) => at <= level).map(([slot, at]) => {
     const c = onSheet[slot];
-    const approved = (!!c && featRowsList.some((r) => r.slot === slot && r.status === 'approved' && r.signature === c.signature)) ||
-      pickOnSheet(sheet, slot, picks.find((p) => p.slot === slot));
+    const row = featRowsList.find((r) => r.slot === slot);
+    // A DM rejection in the feat review reopens the level, whatever pick led to it.
+    const approved = !(row && row.status === 'rejected') &&
+      ((!!c && !!row && row.status === 'approved' && row.signature === c.signature) || pickOnSheet(sheet, slot, picks.find((p) => p.slot === slot)));
     return { slot, level: at, open: !approved, onSheet: c ? c.featName : '', onSheetApproved: approved };
   });
 }
