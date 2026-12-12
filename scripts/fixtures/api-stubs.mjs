@@ -26,6 +26,10 @@ export function apiStub(url, method = 'GET', actor) {
       const sheetPath = '/api/forge/c/' + character.slug;
       if (path === sheetPath) return { json: { ...character, role, sheetVersion: 1, feats: [] } };
       if (path === sheetPath + '/live') return { json: { slug: character.slug, live, clock: 0 } };
+      // The seeded heroes are below level 4, so no improvement slot is open yet.
+      if (path === sheetPath + '/levelup') {
+        return { json: { slug: character.slug, role, level: character.sheet.level, sheetVersion: 1, maxScore: 20, slots: [], scores: {} } };
+      }
     }
   }
   if (path === '/api/reactions') return { json: { likes: 3 } };

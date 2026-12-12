@@ -374,6 +374,29 @@
       bar.querySelectorAll('[data-party-loaded]').forEach(function (n) { n.hidden = false; });
       renderFeats();
       showDirty();
+      mountLevelUp();
+    }
+
+    /* The level-up screen (levelup.js) is loaded here, on party sheets only,
+       so the Forge page keeps its one script tag. */
+    var levelUpScript = null;
+    function mountLevelUp() {
+      /* Only this character, or the DM, has a level-up screen here. */
+      if (!canEdit(slug)) return;
+      function go() {
+        if (!window.RF_LEVELUP || !state.loaded) return;
+        window.RF_LEVELUP.mount({
+          slug: slug, role: state.role, sheet: state.saved, APP: APP, D: window.RF_DATA, bar: bar,
+          call: function (method, path, body) { return call(method, path, body); },
+          reload: reload
+        });
+      }
+      if (window.RF_LEVELUP) { go(); return; }
+      if (!levelUpScript) {
+        levelUpScript = el('script', { src: new URL('levelup.js', BASE).href });
+        levelUpScript.addEventListener('load', go);
+        document.head.appendChild(levelUpScript);
+      }
     }
 
     /* The sheet arrived but the Forge cannot read it: keep what was on the
@@ -426,6 +449,10 @@
       state.saving = true;
       saveBtn.disabled = true;
       say('Saving…');
+      /* Put builder improvement edits back unless the server said level-ups
+         are not set up (then it does not lock them either). */
+      var kept = state.role !== 'dm' && !(window.RF_LEVELUP && window.RF_LEVELUP.notSetUp()) ? keepImprovements() : false;
+      var keptNote = kept ? ' Ability Score Increase and feat changes in the builder were put back: use the Level up button, and the DM approves it.' : '';
       var sheet = APP.getState();
       call('PUT', 'c/' + slug + '/sheet', { sheet: sheet, expectedVersion: state.version }).then(function (r) {
         state.saving = false;
@@ -438,20 +465,48 @@
           state.saved = JSON.parse(JSON.stringify(APP.getState()));
           showSheet();
           table.sheetChanged();
-          say('Saved to the party as version ' + state.version + '.');
+          say('Saved to the party as version ' + state.version + '.' + keptNote);
           return;
         }
         if (r.status === 409) {
           say('Not saved. Someone saved ' + state.name + ' after you opened it (now version ' + r.data.sheetVersion +
-            '). Export JSON to keep your changes, then press Reload to get theirs.', true);
+            '). Export JSON to keep your changes, then press Reload to get theirs.' + keptNote, true);
           return;
         }
-        say('Not saved. ' + errorText(r, slug), true);
+        say('Not saved. ' + errorText(r, slug) + keptNote, true);
       }, function () {
         state.saving = false;
         saveBtn.disabled = actor !== readActor();
-        say('Not saved. ' + errorText({ status: 0 }), true);
+        say('Not saved. ' + errorText({ status: 0 }) + keptNote, true);
       });
+    }
+
+    /* As a player (not the DM), improvements are picked on the level-up screen and
+       the server refuses a save that changes them. Put any builder change to
+       a slot back to the saved choice first, so the rest of the save goes
+       through. True when something was put back. */
+    var IMPROVEMENT_SLOTS = ['asi', 'asi2', 'asi8', 'asi12', 'asi16', 'asi19'];
+    function keepImprovements() {
+      var S = APP.getState(), saved = state.saved || {}, put = false, lv = APP.levelOf(S);
+      var reach = { asi: 4, asi8: 8, asi12: 12, asi16: 16, asi19: 19, asi2: APP.extraASILevel(S) };
+      IMPROVEMENT_SLOTS.forEach(function (slot) {
+        if (!reach[slot] || reach[slot] > lv) return; /* not a choice at this level */
+        var changed = ['Mode', 'BumpA', 'BumpB', 'Feat'].some(function (p) {
+          return String(S[slot + p] == null ? '' : S[slot + p]) !== String(saved[slot + p] == null ? '' : saved[slot + p]);
+        });
+        if (!changed) return;
+        ['Mode', 'BumpA', 'BumpB', 'Feat', 'FeatOpts'].forEach(function (p) {
+          var v = saved[slot + p];
+          if (v === undefined) delete S[slot + p]; else S[slot + p] = JSON.parse(JSON.stringify(v));
+        });
+        if (saved.featNotes && saved.featNotes[slot]) {
+          if (!S.featNotes || typeof S.featNotes !== 'object') S.featNotes = {};
+          S.featNotes[slot] = JSON.parse(JSON.stringify(saved.featNotes[slot]));
+        } else if (S.featNotes) delete S.featNotes[slot];
+        put = true;
+      });
+      if (put) { try { APP.render(); } catch (e) { /* the save still goes */ } }
+      return put;
     }
 
     function reload() {
@@ -854,6 +909,7 @@
         if (!meta) return;
         var line = 'Level ' + c.level + ' ' + c.cls + (c.subclass ? ' · ' + c.subclass : '');
         if (c.pendingChoices) line += ' · ' + c.pendingChoices + ' waiting for the DM';
+        if (c.pendingLevelUps) line += ' · level-up pick waiting for the DM';
         meta.textContent = line;
       });
     }, function () { /* the static list still works */ });
