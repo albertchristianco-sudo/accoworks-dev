@@ -1,0 +1,127 @@
+{
+  "format": "character-forge",
+  "version": 1,
+  "character": {
+    "v": 3,
+    "step": 0,
+    "level": 3,
+    "species": "Elf",
+    "speciesChoice": {
+      "lineage": "High Elf"
+    },
+    "speciesAbility": "int",
+    "humanFeat": "",
+    "background": "Sage",
+    "bgMode": "2-1",
+    "bgAssign": {
+      "two": "int",
+      "one": "con"
+    },
+    "bgEquip": "A",
+    "cls": "Wizard",
+    "classChoice": {},
+    "subclass": "Evoker",
+    "subChoice": {},
+    "fightingStyle": "",
+    "blessedWarrior": [],
+    "druidicWarrior": [],
+    "metamagic": [],
+    "invocations": [],
+    "maneuvers": [],
+    "abilityMethod": "array",
+    "rolls": [],
+    "assign": {
+      "str": 5,
+      "dex": 1,
+      "con": 2,
+      "int": 0,
+      "wis": 4,
+      "cha": 3
+    },
+    "pointBuy": {
+      "str": 8,
+      "dex": 8,
+      "con": 8,
+      "int": 8,
+      "wis": 8,
+      "cha": 8
+    },
+    "skillPicks": {
+      "class": [
+        "Insight",
+        "Investigation"
+      ],
+      "species": [
+        "Perception"
+      ]
+    },
+    "expertise": {
+      "scholar": [
+        "Arcana"
+      ]
+    },
+    "hpMode": "average",
+    "hpRolls": [],
+    "equipChoice": "A",
+    "armor": "None",
+    "shield": false,
+    "extraWeapons": [],
+    "cantrips": [
+      "Fire Bolt",
+      "Mage Hand",
+      "Minor Illusion"
+    ],
+    "prepared": [
+      "Magic Missile",
+      "Hideous Laughter",
+      "Find Familiar",
+      "Protection from Evil and Good",
+      "Scorching Ray",
+      "Dragon's Breath"
+    ],
+    "spellbook": [
+      "Comprehend Languages",
+      "Disguise Self",
+      "Hideous Laughter",
+      "Find Familiar",
+      "Burning Hands",
+      "Protection from Evil and Good",
+      "Cloud of Daggers",
+      "Mage Armor",
+      "Dragon's Breath",
+      "Magic Missile"
+    ],
+    "savant": [
+      "Scorching Ray",
+      "Shatter"
+    ],
+    "discoveries": [],
+    "phbSpells": "",
+    "mi": {
+      "Wizard": {
+        "c": [
+          "Dancing Lights",
+          "Friends"
+        ],
+        "s": "Mage Armor",
+        "a": "int"
+      }
+    },
+    "asiMode": "",
+    "asiBumpA": "",
+    "asiBumpB": "",
+    "asiFeat": "",
+    "asi2Mode": "",
+    "asi2BumpA": "",
+    "asi2BumpB": "",
+    "asi2Feat": "",
+    "name": "Eldrad Eldradsson",
+    "pronouns": "",
+    "alignment": "Chaotic Good",
+    "appearance": "Red pointy hat.",
+    "trait": "A MEGA elf - Make Elves Great Again. Thinks Elves are the master race.",
+    "ideal": "Tariffs are the solution to all problems.",
+    "bond": "Strahd owes him some money. Needs to collect with interest.",
+    "flaw": "Has never had a girlfriend."
+  }
+}

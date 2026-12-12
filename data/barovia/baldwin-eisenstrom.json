@@ -1,0 +1,94 @@
+{
+  "format": "character-forge",
+  "version": 1,
+  "character": {
+    "v": 3,
+    "step": 0,
+    "level": 3,
+    "species": "Human",
+    "speciesChoice": {},
+    "speciesAbility": "",
+    "humanFeat": "Savage Attacker",
+    "background": "Guard",
+    "bgMode": "2-1",
+    "bgAssign": {
+      "two": "str",
+      "one": "wis"
+    },
+    "bgEquip": "B",
+    "cls": "Paladin",
+    "classChoice": {},
+    "subclass": "Oath of Devotion",
+    "subChoice": {},
+    "fightingStyle": "Great Weapon Fighting",
+    "blessedWarrior": [],
+    "druidicWarrior": [],
+    "metamagic": [],
+    "invocations": [],
+    "maneuvers": [],
+    "abilityMethod": "pointbuy",
+    "rolls": [],
+    "assign": {
+      "str": "",
+      "dex": "",
+      "con": "",
+      "int": "",
+      "wis": "",
+      "cha": ""
+    },
+    "pointBuy": {
+      "str": 14,
+      "dex": 11,
+      "con": 11,
+      "int": 10,
+      "wis": 11,
+      "cha": 15
+    },
+    "skillPicks": {
+      "class": [
+        "Intimidation",
+        "Persuasion"
+      ],
+      "species": [
+        "Religion"
+      ]
+    },
+    "expertise": {},
+    "hpMode": "average",
+    "hpRolls": [],
+    "equipChoice": "A",
+    "armor": "Breastplate",
+    "shield": false,
+    "extraWeapons": [
+      "Greatsword"
+    ],
+    "cantrips": [],
+    "prepared": [
+      "Cure Wounds",
+      "Divine Favor",
+      "Heroism",
+      "Thunderous Smite"
+    ],
+    "spellbook": [],
+    "savant": [],
+    "discoveries": [],
+    "phbSpells": "",
+    "mi": {},
+    "asiMode": "",
+    "asiBumpA": "",
+    "asiBumpB": "",
+    "asiFeat": "",
+    "asi2Mode": "",
+    "asi2BumpA": "",
+    "asi2BumpB": "",
+    "asi2Feat": "",
+    "name": "Baldwin Eisenstrom",
+    "pronouns": "He/Him",
+    "alignment": "Lawful Good",
+    "appearance": "",
+    "trait": "I am calm in a crisis and useless at parties.",
+    "ideal": "Protection. The people behind me never have to know how close it was.",
+    "bond": "The town I guarded is gone. I still guard.",
+    "flaw": "I mistake stubbornness for discipline."
+  }
+}

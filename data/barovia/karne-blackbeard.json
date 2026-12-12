@@ -1,0 +1,81 @@
+{
+  "format": "character-forge",
+  "version": 1,
+  "exportedAt": "2026-10-10T01:00:00.000Z",
+  "character": {
+    "v": 3,
+    "step": 0,
+    "level": 3,
+    "species": "Dwarf",
+    "speciesChoice": {},
+    "speciesAbility": "",
+    "humanFeat": "",
+    "background": "Entertainer",
+    "bgMode": "2-1",
+    "bgAssign": {
+      "two": "cha",
+      "one": "dex"
+    },
+    "bgEquip": "A",
+    "cls": "Bard",
+    "classChoice": {},
+    "subclass": "College of Glamour",
+    "subChoice": {},
+    "abilityMethod": "pointbuy",
+    "assign": {
+      "str": "",
+      "dex": "",
+      "con": "",
+      "int": "",
+      "wis": "",
+      "cha": ""
+    },
+    "pointBuy": {
+      "str": 8,
+      "dex": 14,
+      "con": 14,
+      "int": 8,
+      "wis": 12,
+      "cha": 15
+    },
+    "skillPicks": {
+      "class": [
+        "Persuasion",
+        "Deception",
+        "Intimidation"
+      ]
+    },
+    "expertise": {
+      "class": [
+        "Performance",
+        "Persuasion"
+      ]
+    },
+    "hpMode": "average",
+    "equipChoice": "A",
+    "armor": "Leather Armor",
+    "shield": false,
+    "extraWeapons": [],
+    "bought": [],
+    "cantrips": [
+      "Vicious Mockery",
+      "Minor Illusion"
+    ],
+    "prepared": [
+      "Healing Word",
+      "Cure Wounds",
+      "Dissonant Whispers",
+      "Heroism",
+      "Thunderwave",
+      "Shatter"
+    ],
+    "name": "Karne Blackbeard",
+    "alignment": "Chaotic Good",
+    "pronouns": "he/him",
+    "appearance": "Wild-eyed and black-bearded, with round tinted spectacles, a studded leather coat, and an electric-blue lute he plays like it owes him money.",
+    "trait": "The Prince of Darkness of the deep holds. A dwarven heavy-metal frontman who turns every tavern into a stadium and every fight into an encore.",
+    "ideal": "Freedom. The music belongs to the crowd, not to the clan elders or the temple.",
+    "bond": "My old band scattered after a cursed tour. I will find them and play one last show together.",
+    "flaw": "Legend says I once bit the head off a cave bat on stage. I neither confirm nor deny it, and I keep doing reckless things to live up to it."
+  }
+}

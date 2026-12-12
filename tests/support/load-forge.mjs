@@ -13,11 +13,15 @@ export function loadForge(html = readFileSync(PAGE, 'utf8')) {
   return { D: context.RF_DATA, APP: context.RF_APP };
 }
 
+// The fixtures captured against the 2bcbcbb baseline. A fixture added later
+// (Silas Crane) has no baseline digest, so it sets "baseline": false and is
+// left out here; its own tests read it directly.
 export function loadFixtures() {
   return readdirSync(FIXTURES)
     .filter((f) => f.endsWith('.json') && !f.startsWith('baseline'))
     .sort()
-    .map((f) => JSON.parse(readFileSync(new URL(f, FIXTURES), 'utf8')));
+    .map((f) => JSON.parse(readFileSync(new URL(f, FIXTURES), 'utf8')))
+    .filter((fx) => fx.baseline !== false);
 }
 
 export function readBaseline() {
