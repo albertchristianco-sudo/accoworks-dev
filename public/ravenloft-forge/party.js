@@ -348,6 +348,27 @@
       bar.querySelectorAll('[data-party-loaded]').forEach(function (n) { n.hidden = false; });
       renderFeats();
       showDirty();
+      mountLevelUp();
+    }
+
+    /* The level-up screen (levelup.js) is loaded here, on party sheets only,
+       so the Forge page keeps its one script tag. */
+    var levelUpScript = null;
+    function mountLevelUp() {
+      function go() {
+        if (!window.RF_LEVELUP || !state.loaded) return;
+        window.RF_LEVELUP.mount({
+          slug: slug, role: state.role, sheet: state.saved, APP: APP, D: window.RF_DATA, bar: bar,
+          call: function (method, path, body) { return call(method, path, getPin(), body); },
+          reload: reload
+        });
+      }
+      if (window.RF_LEVELUP) { go(); return; }
+      if (!levelUpScript) {
+        levelUpScript = el('script', { src: new URL('levelup.js', BASE).href });
+        levelUpScript.addEventListener('load', go);
+        document.head.appendChild(levelUpScript);
+      }
     }
 
     /* The sheet arrived but the Forge cannot read it: keep what was on the
