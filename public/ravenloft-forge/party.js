@@ -289,6 +289,287 @@
     document.head.appendChild(el('link', { rel: 'stylesheet', media: 'screen', href: new URL('party/sheet.css', BASE).href }));
   }
 
+  /* ================= Live panel (HP, slots, rests) =================
+     Shared by the Forge's party sheet and the play-sheet hub
+     (party/sheet/). ctx: { slug, canWrite, name(), ready(), maxima(),
+     say(text, warn), newer(version) -> true once handled, magicHost? }.
+     Without canWrite the values show and the controls stay hidden (the
+     server refuses those writes anyway). magicHost, when given, takes the
+     spell slot block instead of the panel. */
+  function livePanel(ctx) {
+    var slug = ctx.slug, canWrite = ctx.canWrite !== false;
+    var root, status, meter, hpEl, tempEl, amountIn, deathEl, slotsEl, hdEl, countIn, rollsIn, liveMsg, longBtn, longWhy;
+    var live = null, clock = 0, timer = 0, stopped = false, started = false, busy = 0, newerShown = 0;
+    var controls = [];
+
+    function max() { return ctx.maxima(); }
+    function note(text, warn) { liveMsg.textContent = text || ''; liveMsg.className = 'live-msg' + (warn ? ' warn' : ' muted'); liveMsg.hidden = !text; }
+    function pips(box, total, used) {
+      var p = el('span', { class: 'pips', 'aria-hidden': 'true' });
+      for (var i = 0; i < total; i++) p.appendChild(el('span', { class: 'pip' + (i < total - used ? ' on' : '') }));
+      box.appendChild(p);
+    }
+    function slotRow(key, label, total) {
+      var used = Math.min(total, (live.slotsUsed && live.slotsUsed[key]) || 0);
+      var row = el('div', { class: 'row', 'data-live-slot': key });
+      row.appendChild(el('span', { class: 'lbl' }, label));
+      pips(row, total, used);
+      row.appendChild(el('span', { class: 'left', 'data-live-left': '' }, (total - used) + ' of ' + total + ' left'));
+      if (canWrite) {
+        var use = el('button', { type: 'button', 'data-live-use': key }, 'Use');
+        use.disabled = used >= total;
+        use.addEventListener('click', function () { send({ op: 'slot_use', level: key }); });
+        var back = el('button', { type: 'button', class: 'ghost', 'data-live-restore': key }, 'Restore');
+        back.disabled = used <= 0;
+        back.addEventListener('click', function () { send({ op: 'slot_restore', level: key }); });
+        var actions = el('div', { class: 'slot-actions', role: 'group', 'aria-label': label });
+        actions.appendChild(use);
+        actions.appendChild(back);
+        row.appendChild(actions);
+      }
+      slotsEl.appendChild(row);
+    }
+    function render() {
+      if (!root) return;
+      var m = max();
+      root.hidden = !(ctx.ready() && live && m);
+      if (root.hidden) return;
+      var hp = health(m.hp, live);
+      hpEl.textContent = hp.value + ' HP';
+      status.textContent = hp.label;
+      meter.value = hp.percent;
+      meter.setAttribute('data-health', hp.label);
+      tempEl.textContent = live.tempHp ? '+' + live.tempHp + ' temp' : '';
+      tempEl.hidden = !live.tempHp;
+      deathEl.querySelector('[data-live-ds="s"]').textContent = 'Successes ' + live.deathSaves.successes + ' of 3';
+      deathEl.querySelector('[data-live-ds="f"]').textContent = 'Failures ' + live.deathSaves.failures + ' of 3';
+      slotsEl.textContent = '';
+      Object.keys(m.slots).sort().forEach(function (k) { slotRow(k, 'Level ' + k + ' slots', m.slots[k]); });
+      if (m.pact) slotRow('pact', 'Pact Magic (level ' + m.pact.level + ')', m.pact.slots);
+      slotsEl.parentNode.hidden = !slotsEl.firstChild;
+      var hdUsed = Math.min(m.hitDice, live.hitDiceUsed), left = m.hitDice - hdUsed;
+      hdEl.textContent = 'Hit dice: ' + left + ' of ' + m.hitDice + ' d' + m.die + ' left';
+      countIn.max = String(left);
+      if (Number(countIn.value) > left) countIn.value = String(left);
+      // A Long Rest needs at least 1 HP (the server refuses it too).
+      var down = live.hpDamage >= m.hp;
+      longBtn.disabled = down;
+      longWhy.hidden = !down || !canWrite;
+    }
+    function take(l) {
+      if (!l) return;
+      if (!live || l.rev >= live.rev) live = l;
+      render();
+    }
+
+    function stop(text) {
+      stopped = true;
+      clearTimeout(timer);
+      if (!text) return;
+      if (root && !root.hidden) note(text, true); else ctx.say(text, true);
+    }
+    function failText(r) {
+      if (r.status === 503) return 'Live play is not set up on the party server yet. The sheet itself still works.';
+      return errorText(r, slug);
+    }
+    function send(body) {
+      var m = max();
+      if (!m || !live || !canWrite) return;
+      if (body.op === 'damage' || body.op === 'heal' || body.op === 'hitdie' || body.op === 'short_rest' || body.op === 'long_rest') body.maxHp = m.hp;
+      if (body.op === 'hitdie' || body.op === 'short_rest') body.con = m.con;
+      if (body.op === 'slot_use') body.max = body.level === 'pact' ? m.pact.slots : m.slots[body.level];
+      busy++;
+      note('');
+      return call('POST', 'c/' + slug + '/live', body).then(function (r) {
+        busy--;
+        if (r.status === 200) { take(r.data.live); return; }
+        if (r.status === 409) { take(r.data.live); note((r.data && r.data.error) || 'Not changed.', true); return; }
+        if (r.status === 403 || r.status === 503) { stop(failText(r)); return; }
+        note(failText(r), true);
+      }, function () { busy--; note('Not sent. ' + errorText({ status: 0 }), true); });
+    }
+    function amount() {
+      var n = Number(amountIn.value);
+      if (!amountIn.value || !isFinite(n) || Math.floor(n) !== n || n < 0 || n > 9999) { note('Type a whole number first.', true); amountIn.focus(); return null; }
+      return n;
+    }
+    function shortRest() {
+      var count = Number(countIn.value || 0);
+      if (Math.floor(count) !== count || count < 0) { note('Hit dice to spend must be a whole number.', true); return; }
+      var body = { op: 'short_rest', count: count };
+      var text = rollsIn.value.trim();
+      if (text) {
+        var rolls = text.split(/[\s,]+/).map(Number);
+        if (rolls.length !== count || rolls.some(function (x) { return !isFinite(x) || Math.floor(x) !== x; })) {
+          note('Give one roll per hit die (' + count + '), or leave Rolls empty to use the average.', true);
+          return;
+        }
+        body.rolls = rolls;
+      }
+      send(body);
+      rollsIn.value = '';
+      countIn.value = '0';
+    }
+
+    function schedule() {
+      clearTimeout(timer);
+      if (stopped) return;
+      timer = setTimeout(poll, document.hidden ? POLL_HIDDEN_MS : POLL_VISIBLE_MS);
+    }
+    function poll() {
+      if (stopped) return;
+      if (busy) { schedule(); return; }
+      call('GET', 'poll?since=' + clock, undefined, true).then(function (r) {
+        if (r.status === 503) { stop(failText(r)); return; }
+        if (r.status === 200) {
+          clock = Math.max(clock, r.data.clock || 0);
+          (r.data.live || []).forEach(function (x) { if (x.slug === slug) take(x); });
+          (r.data.sheets || []).forEach(function (x) {
+            if (x.slug !== slug || x.sheetVersion === newerShown) return;
+            if (ctx.newer(x.sheetVersion)) newerShown = x.sheetVersion;
+          });
+        }
+        schedule();
+      }, function () { schedule(); });
+    }
+    function refresh() {
+      call('GET', 'c/' + slug + '/live').then(function (r) {
+        if (r.status !== 200) { stop(failText(r)); return; }
+        clock = Math.max(clock, r.data.clock || 0);
+        live = null; take(r.data.live);
+        stopped = false;
+        schedule();
+      }, function () { stop('Live updates unavailable. Press Reload to retry.'); });
+    }
+    function control(n) { controls.push(n); return n; }
+
+    function build() {
+      root = el('section', { class: 'party-table noprint', 'aria-label': 'Table: hit points, slots and rests', 'data-party-table': '' });
+      root.hidden = true;
+      var vitality = el('div', { class: 'vitality' });
+      var recovery = el('div', { class: 'recovery' });
+      root.appendChild(vitality);
+      root.appendChild(recovery);
+      vitality.appendChild(el('h2', {}, 'Hit points'));
+
+      var hpRow = el('div', { class: 'row' });
+      hpEl = el('span', { class: 'hp', 'data-live-hp': '', 'aria-live': 'polite' });
+      tempEl = el('span', { class: 'temp', 'data-live-temp': '' });
+      hpRow.appendChild(hpEl); hpRow.appendChild(tempEl);
+      status = el('span', { class: 'condition' });
+      hpRow.appendChild(status);
+      vitality.appendChild(hpRow);
+      meter = el('progress', { max: '100', 'aria-label': 'Hit points remaining' });
+      vitality.appendChild(meter);
+
+      var amtRow = control(el('div', { class: 'row' }));
+      amountIn = el('input', { type: 'number', min: '0', max: '9999', step: '1', inputmode: 'numeric', 'aria-label': 'Amount', placeholder: 'Amount', 'data-live-amount': '' });
+      amtRow.appendChild(amountIn);
+      [['damage', 'Damage', ''], ['heal', 'Heal', ''], ['temp', 'Set temp HP', 'ghost']].forEach(function (b) {
+        var btn = el('button', { type: 'button', 'data-live': b[0] }, b[1]);
+        if (b[2]) btn.className = b[2];
+        btn.addEventListener('click', function () {
+          var n = amount();
+          if (n === null) return;
+          if (b[0] !== 'temp' && n < 1) { note('Type an amount of 1 or more.', true); return; }
+          send({ op: b[0], amount: n });
+          amountIn.value = '';
+        });
+        amtRow.appendChild(btn);
+      });
+      vitality.appendChild(amtRow);
+
+      deathEl = el('div', { class: 'row', 'data-live-death': '' });
+      deathEl.appendChild(el('span', { class: 'lbl' }, 'Death saves'));
+      deathEl.appendChild(el('span', { class: 'left', 'data-live-ds': 's' }));
+      deathEl.appendChild(el('span', { class: 'left', 'data-live-ds': 'f' }));
+      [['success', '+ Success'], ['failure', '+ Failure']].forEach(function (b) {
+        var btn = control(el('button', { type: 'button', class: 'ghost', 'data-live-death-add': b[0] }, b[1]));
+        btn.addEventListener('click', function () { send({ op: 'death_save', result: b[0] }); });
+        deathEl.appendChild(btn);
+      });
+      var clear = control(el('button', { type: 'button', class: 'ghost', 'data-live-death-clear': '' }, 'Clear'));
+      clear.addEventListener('click', function () { send({ op: 'death_clear' }); });
+      deathEl.appendChild(clear);
+      vitality.appendChild(deathEl);
+
+      slotsEl = el('div', { class: 'slots', 'data-live-slots': '' });
+      var magic = el('section', { class: 'magic' });
+      magic.appendChild(el('h2', {}, 'Spell slots'));
+      magic.appendChild(slotsEl);
+      if (ctx.magicHost) { magic.hidden = true; ctx.magicHost.appendChild(magic); } else recovery.appendChild(magic);
+      recovery.appendChild(el('h2', {}, 'Rest & recovery'));
+
+      hdEl = el('div', { class: 'row', 'data-live-hd': '' });
+      recovery.appendChild(hdEl);
+
+      var rest = control(el('div', { class: 'row rest' }));
+      var cl = el('label', {}, 'Hit dice to spend ');
+      countIn = el('input', { type: 'number', min: '0', step: '1', value: '0', inputmode: 'numeric', 'data-live-count': '' });
+      cl.appendChild(countIn);
+      var rl = el('label', {}, 'Rolls ');
+      rollsIn = el('input', { type: 'text', class: 'rolls', placeholder: 'average', inputmode: 'numeric', 'data-live-rolls': '' });
+      rl.appendChild(rollsIn);
+      var sr = el('button', { type: 'button', 'data-live-short': '' }, 'Short Rest');
+      sr.addEventListener('click', shortRest);
+      var lr = longBtn = el('button', { type: 'button', 'data-live-long': '', 'aria-describedby': 'party-long-why' }, 'Long Rest');
+      lr.addEventListener('click', function () {
+        if (!window.confirm('Long Rest for ' + ctx.name() + '? All HP, spell slots and hit dice come back; temp HP and death saves clear.')) return;
+        send({ op: 'long_rest' });
+      });
+      var restActions = el('div', { class: 'rest-actions' });
+      restActions.appendChild(sr);
+      restActions.appendChild(lr);
+      [cl, rl, restActions].forEach(function (n) { rest.appendChild(n); });
+      recovery.appendChild(rest);
+      longWhy = el('p', { class: 'muted', id: 'party-long-why', 'data-live-long-why': '' }, 'Long Rest needs at least 1 HP. Heal first; a Short Rest or hit dice still work at 0 HP.');
+      longWhy.hidden = true;
+      recovery.appendChild(longWhy);
+
+      liveMsg = el('p', { class: 'live-msg muted', role: 'status', 'aria-live': 'polite', 'data-live-msg': '' });
+      liveMsg.hidden = true;
+      root.appendChild(liveMsg);
+      if (!canWrite) controls.forEach(function (n) { n.hidden = true; });
+      return root;
+    }
+
+    document.addEventListener('visibilitychange', function () {
+      if (!started || stopped) return;
+      if (!document.hidden) poll(); else schedule();
+    });
+
+    return {
+      build: build,
+      sheetChanged: render,
+      start: function () {
+        started = true;
+        refresh();
+      },
+      stop: function () { stop(''); }
+    };
+  }
+  window.RF_PARTY_LIVE = livePanel;
+
+  /* The Forge engine (RF_DATA + RF_APP) from the Forge page's own inline
+     scripts, for pages other than the Forge (the table and the hub).
+     Resolves to RF_APP, or null when it cannot load. The Forge only boots
+     its editor where #steps exists, so nothing else runs. */
+  var engine = null;
+  function loadEngine() {
+    if (window.RF_APP) return Promise.resolve(window.RF_APP);
+    if (engine) return engine;
+    engine = fetch(new URL('./', BASE).href, { cache: 'no-store' }).then(function (res) { return res.text(); }).then(function (html) {
+      var code = [], re = /<script>([\s\S]*?)<\/script>/g, m;
+      while ((m = re.exec(html))) code.push(m[1]);
+      var s = document.createElement('script');
+      s.textContent = code.join('\n;\n');
+      document.head.appendChild(s);
+      return window.RF_APP || null;
+    }).catch(function () { return null; });
+    return engine;
+  }
+  window.RF_PARTY_ENGINE = loadEngine;
+
   /* ================= Forge page: ?c=<slug> ================= */
 
   function forgePage(slug) {
@@ -534,259 +815,21 @@
       }, function () { btn.disabled = false; say(errorText({ status: 0 }), true); });
     }
 
-    var table = tablePanel();
-
-    /* ---------- Table panel: live play state ---------- */
-    function tablePanel() {
-      var root, status, meter, hpEl, tempEl, amountIn, deathEl, slotsEl, hdEl, countIn, rollsIn, liveMsg, longBtn, longWhy;
-      var live = null, clock = 0, timer = 0, stopped = false, started = false, busy = 0, newerShown = 0;
-
-      function max() {
+    var table = livePanel({
+      slug: slug, canWrite: true,
+      name: function () { return state.name; },
+      ready: function () { return state.loaded; },
+      maxima: function () {
         if (!state.saved) return null;
         try { return liveMaxima(APP.compute(state.saved)); } catch (e) { return null; }
+      },
+      say: say,
+      newer: function (v) {
+        if (v <= state.version) return false;
+        say('Someone saved a newer version of ' + state.name + ' (version ' + v + '). Press Reload to get it.', true);
+        return true;
       }
-      function note(text, warn) { liveMsg.textContent = text || ''; liveMsg.className = 'live-msg' + (warn ? ' warn' : ' muted'); liveMsg.hidden = !text; }
-      function pips(box, total, used) {
-        var p = el('span', { class: 'pips', 'aria-hidden': 'true' });
-        for (var i = 0; i < total; i++) p.appendChild(el('span', { class: 'pip' + (i < total - used ? ' on' : '') }));
-        box.appendChild(p);
-      }
-      function slotRow(key, label, total) {
-        var used = Math.min(total, (live.slotsUsed && live.slotsUsed[key]) || 0);
-        var row = el('div', { class: 'row', 'data-live-slot': key });
-        row.appendChild(el('span', { class: 'lbl' }, label));
-        pips(row, total, used);
-        row.appendChild(el('span', { class: 'left', 'data-live-left': '' }, (total - used) + ' of ' + total + ' left'));
-        var use = el('button', { type: 'button', 'data-live-use': key }, 'Use');
-        use.disabled = used >= total;
-        use.addEventListener('click', function () { send({ op: 'slot_use', level: key }); });
-        var back = el('button', { type: 'button', class: 'ghost', 'data-live-restore': key }, 'Restore');
-        back.disabled = used <= 0;
-        back.addEventListener('click', function () { send({ op: 'slot_restore', level: key }); });
-        var actions = el('div', { class: 'slot-actions', role: 'group', 'aria-label': label });
-        actions.appendChild(use);
-        actions.appendChild(back);
-        row.appendChild(actions);
-        slotsEl.appendChild(row);
-      }
-      function render() {
-        if (!root) return;
-        var m = max();
-        root.hidden = !(state.loaded && live && m);
-        if (root.hidden) return;
-        var hp = health(m.hp, live);
-        hpEl.textContent = hp.value + ' HP';
-        status.textContent = hp.label;
-        meter.value = hp.percent;
-        meter.setAttribute('data-health', hp.label);
-        tempEl.textContent = live.tempHp ? '+' + live.tempHp + ' temp' : '';
-        tempEl.hidden = !live.tempHp;
-        deathEl.querySelector('[data-live-ds="s"]').textContent = 'Successes ' + live.deathSaves.successes + ' of 3';
-        deathEl.querySelector('[data-live-ds="f"]').textContent = 'Failures ' + live.deathSaves.failures + ' of 3';
-        slotsEl.textContent = '';
-        Object.keys(m.slots).sort().forEach(function (k) { slotRow(k, 'Level ' + k + ' slots', m.slots[k]); });
-        if (m.pact) slotRow('pact', 'Pact Magic (level ' + m.pact.level + ')', m.pact.slots);
-        slotsEl.parentNode.hidden = !slotsEl.firstChild;
-        var hdUsed = Math.min(m.hitDice, live.hitDiceUsed), left = m.hitDice - hdUsed;
-        hdEl.textContent = 'Hit dice: ' + left + ' of ' + m.hitDice + ' d' + m.die + ' left';
-        countIn.max = String(left);
-        if (Number(countIn.value) > left) countIn.value = String(left);
-        // A Long Rest needs at least 1 HP (the server refuses it too).
-        var down = live.hpDamage >= m.hp;
-        longBtn.disabled = down;
-        longWhy.hidden = !down;
-      }
-      function take(l) {
-        if (!l) return;
-        if (!live || l.rev >= live.rev) live = l;
-        render();
-      }
-
-      function stop(text) {
-        stopped = true;
-        clearTimeout(timer);
-        if (!text) return;
-        if (root && !root.hidden) note(text, true); else say(text, true);
-      }
-      function failText(r) {
-        if (r.status === 503) return 'Live play is not set up on the party server yet. The sheet itself still works.';
-        return errorText(r, slug);
-      }
-      function send(body) {
-        var m = max();
-        if (!m || !live) return;
-        if (body.op === 'damage' || body.op === 'heal' || body.op === 'hitdie' || body.op === 'short_rest' || body.op === 'long_rest') body.maxHp = m.hp;
-        if (body.op === 'hitdie' || body.op === 'short_rest') body.con = m.con;
-        if (body.op === 'slot_use') body.max = body.level === 'pact' ? m.pact.slots : m.slots[body.level];
-        busy++;
-        note('');
-        return call('POST', 'c/' + slug + '/live', body).then(function (r) {
-          busy--;
-          if (r.status === 200) { take(r.data.live); return; }
-          if (r.status === 409) { take(r.data.live); note((r.data && r.data.error) || 'Not changed.', true); return; }
-          if (r.status === 403 || r.status === 503) { stop(failText(r)); return; }
-          note(failText(r), true);
-        }, function () { busy--; note('Not sent. ' + errorText({ status: 0 }), true); });
-      }
-      function amount() {
-        var n = Number(amountIn.value);
-        if (!amountIn.value || !isFinite(n) || Math.floor(n) !== n || n < 0 || n > 9999) { note('Type a whole number first.', true); amountIn.focus(); return null; }
-        return n;
-      }
-      function shortRest() {
-        var count = Number(countIn.value || 0);
-        if (Math.floor(count) !== count || count < 0) { note('Hit dice to spend must be a whole number.', true); return; }
-        var body = { op: 'short_rest', count: count };
-        var text = rollsIn.value.trim();
-        if (text) {
-          var rolls = text.split(/[\s,]+/).map(Number);
-          if (rolls.length !== count || rolls.some(function (x) { return !isFinite(x) || Math.floor(x) !== x; })) {
-            note('Give one roll per hit die (' + count + '), or leave Rolls empty to use the average.', true);
-            return;
-          }
-          body.rolls = rolls;
-        }
-        send(body);
-        rollsIn.value = '';
-        countIn.value = '0';
-      }
-
-      function schedule() {
-        clearTimeout(timer);
-        if (stopped) return;
-        timer = setTimeout(poll, document.hidden ? POLL_HIDDEN_MS : POLL_VISIBLE_MS);
-      }
-      function poll() {
-        if (stopped) return;
-        if (busy) { schedule(); return; }
-        call('GET', 'poll?since=' + clock, undefined, true).then(function (r) {
-          if (r.status === 503) { stop(failText(r)); return; }
-          if (r.status === 200) {
-            clock = Math.max(clock, r.data.clock || 0);
-            (r.data.live || []).forEach(function (x) { if (x.slug === slug) take(x); });
-            (r.data.sheets || []).forEach(function (x) {
-              if (x.slug !== slug || x.sheetVersion <= state.version || x.sheetVersion === newerShown) return;
-              newerShown = x.sheetVersion;
-              say('Someone saved a newer version of ' + state.name + ' (version ' + x.sheetVersion + '). Press Reload to get it.', true);
-            });
-          }
-          schedule();
-        }, function () { schedule(); });
-      }
-      function refresh() {
-        call('GET', 'c/' + slug + '/live').then(function (r) {
-          if (r.status !== 200) { stop(failText(r)); return; }
-          clock = Math.max(clock, r.data.clock || 0);
-          live = null; take(r.data.live);
-          stopped = false;
-          schedule();
-        }, function () { stop('Live updates unavailable. Press Reload to retry.'); });
-      }
-
-      function build() {
-        root = el('section', { class: 'party-table noprint', 'aria-label': 'Table: hit points, slots and rests', 'data-party-table': '' });
-        root.hidden = true;
-        var vitality = el('div', { class: 'vitality' });
-        var recovery = el('div', { class: 'recovery' });
-        root.appendChild(vitality);
-        root.appendChild(recovery);
-        vitality.appendChild(el('h2', {}, 'Hit points'));
-
-        var hpRow = el('div', { class: 'row' });
-        hpEl = el('span', { class: 'hp', 'data-live-hp': '', 'aria-live': 'polite' });
-        tempEl = el('span', { class: 'temp', 'data-live-temp': '' });
-        hpRow.appendChild(hpEl); hpRow.appendChild(tempEl);
-        status = el('span', { class: 'condition' });
-        hpRow.appendChild(status);
-        vitality.appendChild(hpRow);
-        meter = el('progress', { max: '100', 'aria-label': 'Hit points remaining' });
-        vitality.appendChild(meter);
-
-        var amtRow = el('div', { class: 'row' });
-        amountIn = el('input', { type: 'number', min: '0', max: '9999', step: '1', inputmode: 'numeric', 'aria-label': 'Amount', placeholder: 'Amount', 'data-live-amount': '' });
-        amtRow.appendChild(amountIn);
-        [['damage', 'Damage', ''], ['heal', 'Heal', ''], ['temp', 'Set temp HP', 'ghost']].forEach(function (b) {
-          var btn = el('button', { type: 'button', 'data-live': b[0] }, b[1]);
-          if (b[2]) btn.className = b[2];
-          btn.addEventListener('click', function () {
-            var n = amount();
-            if (n === null) return;
-            if (b[0] !== 'temp' && n < 1) { note('Type an amount of 1 or more.', true); return; }
-            send({ op: b[0], amount: n });
-            amountIn.value = '';
-          });
-          amtRow.appendChild(btn);
-        });
-        vitality.appendChild(amtRow);
-
-        deathEl = el('div', { class: 'row', 'data-live-death': '' });
-        deathEl.appendChild(el('span', { class: 'lbl' }, 'Death saves'));
-        deathEl.appendChild(el('span', { class: 'left', 'data-live-ds': 's' }));
-        deathEl.appendChild(el('span', { class: 'left', 'data-live-ds': 'f' }));
-        [['success', '+ Success'], ['failure', '+ Failure']].forEach(function (b) {
-          var btn = el('button', { type: 'button', class: 'ghost', 'data-live-death-add': b[0] }, b[1]);
-          btn.addEventListener('click', function () { send({ op: 'death_save', result: b[0] }); });
-          deathEl.appendChild(btn);
-        });
-        var clear = el('button', { type: 'button', class: 'ghost', 'data-live-death-clear': '' }, 'Clear');
-        clear.addEventListener('click', function () { send({ op: 'death_clear' }); });
-        deathEl.appendChild(clear);
-        vitality.appendChild(deathEl);
-
-        slotsEl = el('div', { class: 'slots', 'data-live-slots': '' });
-        var magic = el('section', { class: 'magic' });
-        magic.appendChild(el('h2', {}, 'Spell slots'));
-        magic.appendChild(slotsEl);
-        recovery.appendChild(magic);
-        recovery.appendChild(el('h2', {}, 'Rest & recovery'));
-
-        hdEl = el('div', { class: 'row', 'data-live-hd': '' });
-        recovery.appendChild(hdEl);
-
-        var rest = el('div', { class: 'row rest' });
-        var cl = el('label', {}, 'Hit dice to spend ');
-        countIn = el('input', { type: 'number', min: '0', step: '1', value: '0', inputmode: 'numeric', 'data-live-count': '' });
-        cl.appendChild(countIn);
-        var rl = el('label', {}, 'Rolls ');
-        rollsIn = el('input', { type: 'text', class: 'rolls', placeholder: 'average', inputmode: 'numeric', 'data-live-rolls': '' });
-        rl.appendChild(rollsIn);
-        var sr = el('button', { type: 'button', 'data-live-short': '' }, 'Short Rest');
-        sr.addEventListener('click', shortRest);
-        var lr = longBtn = el('button', { type: 'button', 'data-live-long': '', 'aria-describedby': 'party-long-why' }, 'Long Rest');
-        lr.addEventListener('click', function () {
-          if (!window.confirm('Long Rest for ' + state.name + '? All HP, spell slots and hit dice come back; temp HP and death saves clear.')) return;
-          send({ op: 'long_rest' });
-        });
-        var restActions = el('div', { class: 'rest-actions' });
-        restActions.appendChild(sr);
-        restActions.appendChild(lr);
-        [cl, rl, restActions].forEach(function (n) { rest.appendChild(n); });
-        recovery.appendChild(rest);
-        longWhy = el('p', { class: 'muted', id: 'party-long-why', 'data-live-long-why': '' }, 'Long Rest needs at least 1 HP. Heal first; a Short Rest or hit dice still work at 0 HP.');
-        longWhy.hidden = true;
-        recovery.appendChild(longWhy);
-
-        liveMsg = el('p', { class: 'live-msg muted', role: 'status', 'aria-live': 'polite', 'data-live-msg': '' });
-        liveMsg.hidden = true;
-        root.appendChild(liveMsg);
-        return root;
-      }
-
-      document.addEventListener('visibilitychange', function () {
-        if (!started || stopped) return;
-        if (!document.hidden) poll(); else schedule();
-      });
-
-      return {
-        build: build,
-        sheetChanged: render,
-        start: function () {
-          started = true;
-          refresh();
-        },
-        stop: function () { stop(''); }
-      };
-    }
+    });
 
     function build() {
       addStyle();
@@ -801,6 +844,7 @@
       var switchBtn = el('button', { type: 'button', class: 'ghost', 'data-switch': '' }, 'Switch / log out');
       var roster = el('a', { href: 'party/', class: 'party-meta' }, 'Party roster');
       var dashboard = el('a', { href: 'party/table/', class: 'party-meta' }, 'Table');
+      var playSheet = el('a', { href: 'party/sheet/?c=' + encodeURIComponent(slug), class: 'party-meta', 'data-party-hub': '' }, 'Play sheet');
       [saveBtn, reloadBtn].forEach(function (b) { b.hidden = true; });
 
       var choiceAlert = el('p', { class: 'party-msg warn', role: 'alert', 'data-choice-changed': '' },
@@ -812,7 +856,7 @@
       featsEl = el('div', { class: 'party-feats', 'data-party-feats': '' });
       featsEl.hidden = true;
 
-      [titleEl, metaEl, roster, dashboard, el('span', { class: 'spacer' }), dirtyEl, saveBtn, reloadBtn, switchBtn, choiceAlert, msg, featsEl].forEach(function (n) { bar.appendChild(n); });
+      [titleEl, metaEl, roster, dashboard, playSheet, el('span', { class: 'spacer' }), dirtyEl, saveBtn, reloadBtn, switchBtn, choiceAlert, msg, featsEl].forEach(function (n) { bar.appendChild(n); });
       var toolbar = document.querySelector('.toolbar');
       toolbar.parentNode.insertBefore(bar, toolbar);
       reference = el('div', { class: 'party-reference noprint' });

@@ -7,7 +7,6 @@
 
   var SCRIPT = document.currentScript;
   var BASE = SCRIPT && SCRIPT.src ? SCRIPT.src : location.href;
-  var FORGE = new URL('./', BASE).href;
   var access = window.RF_PARTY_ACCESS;
   if (!access.actor) { location.replace(new URL('party/', BASE).href); return; }
   access.watch();
@@ -19,12 +18,11 @@
   var rows = {};
   document.querySelectorAll('article[data-slug]').forEach(function (card) {
     var slug = card.getAttribute('data-slug');
-    if (!access.canEdit(slug)) card.querySelector('a').removeAttribute('href');
     card.prepend(window.RF_PARTY_PORTRAIT(slug));
     rows[slug] = { card: card, max: null, version: null, live: null };
   });
 
-  var role = '', init = null, timer = 0, engine = null;
+  var role = '', init = null, timer = 0;
   var busy = false, initOff = false, retry = $('[data-retry]');
 
   function say(text, warn) { msg.textContent = text || ''; msg.className = warn ? 'warn' : 'muted'; }
@@ -36,19 +34,8 @@
   }
 
   /* The Forge engine (RF_DATA + RF_APP), from the Forge page's own inline
-     scripts. Without it the table still shows damage taken. */
-  function loadEngine() {
-    if (engine) return engine;
-    engine = fetch(FORGE, { cache: 'no-store' }).then(function (res) { return res.text(); }).then(function (html) {
-      var code = [], re = /<script>([\s\S]*?)<\/script>/g, m;
-      while ((m = re.exec(html))) code.push(m[1]);
-      var s = document.createElement('script');
-      s.textContent = code.join('\n;\n');
-      document.head.appendChild(s);
-      return window.RF_APP || null;
-    }).catch(function () { return null; });
-    return engine;
-  }
+     scripts (party.js loads it). Without it the table still shows damage taken. */
+  function loadEngine() { return window.RF_PARTY_ENGINE(); }
   function sheetStats(APP, sheet) {
     try {
       var r = APP.parseImport(JSON.stringify(window.RF_PARTY_CLEAN(sheet)));
