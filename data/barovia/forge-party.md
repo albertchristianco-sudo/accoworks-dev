@@ -13,6 +13,15 @@
   Unselected visitors and mismatched links go to the roster first.
   `?solo` opens the separate local builder. Party saves, loads and resets
   leave that browser's solo character alone.
+- **Play sheet (hub)** — `/party/sheet/?c=<slug>` (`party/sheet/index.html`,
+  `party-sheet.js`, `party/hub.css`). Roster cards and the table's
+  **Open sheet** land here. It is the whole sheet for play: stats, abilities
+  and saves, skills, live HP and rests, attacks, spells with slots, features
+  and gear, all from the saved sheet through the Forge's own `compute()`.
+  Build choices are shown locked. The character and the DM get every control,
+  the level-up badge and a secondary **Open in builder** link; another
+  character reads it without controls. The live controls are party.js's
+  shared panel (`RF_PARTY_LIVE`), the same one the builder shows.
 - **API:** `functions/api/forge/[[path]].js`. It is mounted again at
   `functions/ravenloft-forge/api/forge/[[path]].js` for forge.accoworks.dev
   (see Routing).
@@ -214,3 +223,5 @@ instead of `--remote`.
 4. `node scripts/forge-live-acceptance.mjs http://127.0.0.1:8788`
    (on a freshly seeded D1), then
    `node scripts/forge-party-acceptance.mjs http://127.0.0.1:8788`
+5. On another freshly seeded D1: `node scripts/forge-hub-acceptance.mjs
+   http://127.0.0.1:8788 [shots-dir]` (the hub at 375px for all six and the DM).
