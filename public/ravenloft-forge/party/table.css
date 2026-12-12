@@ -75,6 +75,7 @@ footer{grid-column:1/-1; gap:18px; margin:0}
 .session button{margin-left:auto}
 article a[href]{text-decoration:underline; text-decoration-thickness:1px; text-decoration-color:#88765b}
 article a[href]:hover{text-decoration-color:currentColor}
+article .open-sheet{grid-column:1/-1; justify-self:start; display:inline-flex; align-items:center; min-height:44px; color:var(--gold); font-size:16px}
 @media(min-width:990px) and (max-height:815px){
   header{padding:15px 0}
   h1{font-size:48px}
