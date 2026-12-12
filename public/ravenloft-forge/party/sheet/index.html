@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Play sheet · Character Forge</title>
+<meta name="description" content="A Barovia party character's live play sheet.">
+<style>
+@font-face{
+  font-family:"Inter Variable"; font-style:normal; font-display:swap; font-weight:100 900;
+  src:url("../../fonts/inter-latin-opsz-normal.woff2") format("woff2-variations"),
+      url("../../fonts/inter-latin-opsz-normal.woff2") format("woff2");
+}
+:root{
+  color-scheme: dark;
+  --gutter:clamp(16px, 4vw, 56px);
+  --font:"Inter Variable", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Helvetica, Arial, sans-serif;
+}
+*, *::before, *::after{box-sizing:border-box}
+[hidden]{display:none !important}
+</style>
+<link rel="stylesheet" href="../hub.css">
+</head>
+<body data-hub-page>
+<div class="wrap">
+  <header class="hub-head">
+    <span data-hub-portrait></span>
+    <div class="hub-title">
+      <span class="caption" data-hub-level>Play sheet</span>
+      <h1 data-hub-name>Character</h1>
+      <dl class="locked" data-hub-locked aria-label="Build choices, locked on the play sheet"></dl>
+    </div>
+  </header>
+
+  <nav class="hub-bar" data-hub-bar aria-label="Party">
+    <span class="who" data-actor></span>
+    <a href="../">Party roster</a>
+    <a href="../table/">Table</a>
+    <span class="spacer"></span>
+    <a class="secondary" data-hub-builder href="../../" hidden>Open in builder</a>
+    <button type="button" class="ghost" data-switch>Switch / log out</button>
+  </nav>
+  <p class="readonly" data-hub-readonly hidden></p>
+  <p class="pending" data-hub-feats role="status" hidden></p>
+  <p data-hub-msg class="muted" role="status" aria-live="polite"></p>
+  <button type="button" data-hub-retry hidden>Retry</button>
+  <div class="choices" data-hub-choices hidden></div>
+  <noscript><p>Turn on JavaScript to open the play sheet.</p></noscript>
+
+  <main data-hub hidden>
+    <dl class="hub-stats" data-hub-stats aria-label="Key stats"></dl>
+
+    <nav class="jump" aria-label="Sections">
+      <a href="#hp">HP</a><a href="#abilities">Abilities</a><a href="#attacks">Attacks</a><a href="#spells">Spells</a>
+      <a href="#skills">Skills</a><a href="#features">Features</a><a href="#gear">Gear</a>
+    </nav>
+
+    <div class="hub-grid">
+      <div id="hp" class="hub-live" data-hub-live></div>
+
+      <section id="abilities" class="hub-sec" aria-labelledby="h-abilities">
+        <h2 id="h-abilities">Abilities &amp; saving throws</h2>
+        <div class="hub-abilities" data-hub-abilities></div>
+        <p class="muted small">◆ Proficient</p>
+      </section>
+
+      <section id="attacks" class="hub-sec" aria-labelledby="h-attacks">
+        <h2 id="h-attacks">Attacks</h2>
+        <div data-hub-attacks></div>
+      </section>
+
+      <section id="spells" class="hub-sec" aria-labelledby="h-spells">
+        <h2 id="h-spells">Spells</h2>
+        <div class="hub-slots party-table" data-hub-slots></div>
+        <div data-hub-spells></div>
+      </section>
+
+      <section id="skills" class="hub-sec" aria-labelledby="h-skills">
+        <h2 id="h-skills">Skills &amp; proficiencies</h2>
+        <div data-hub-skills></div>
+      </section>
+
+      <section id="features" class="hub-sec" aria-labelledby="h-features">
+        <h2 id="h-features">Features &amp; traits</h2>
+        <div data-hub-features></div>
+      </section>
+
+      <section id="gear" class="hub-sec" aria-labelledby="h-gear" data-hub-gear-section>
+        <h2 id="h-gear">Inventory &amp; gear</h2>
+        <div data-hub-gear></div>
+        <p class="gear-msg" data-hub-gear-msg role="status" aria-live="polite"></p>
+        <div class="gear-forms" data-hub-gear-forms hidden></div>
+        <div data-hub-log-box></div>
+      </section>
+    </div>
+    <footer class="muted small">Values come from the saved sheet. HP and slots update every few seconds.</footer>
+  </main>
+</div>
+<script src="../../party.js" defer></script>
+<script src="../../party-sheet.js" defer></script>
+</body>
+</html>

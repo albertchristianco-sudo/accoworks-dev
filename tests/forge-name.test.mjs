@@ -85,7 +85,8 @@ test('an explicit character link without a selection goes to the roster without 
   const location = { hostname: 'forge.accoworks.dev', replace(url) { destination = url; } };
   const link = party({}, { ...location, search: '?c=Silas' });
   assert.equal(link.RF_PARTY?.active, true);
-  assert.equal(destination, 'https://example.org/ravenloft-forge/party/?character=silas-crane');
+  // Choosing Silas on the roster then returns to the builder link, not the play sheet.
+  assert.equal(destination, 'https://example.org/ravenloft-forge/party/?character=silas-crane&to=builder');
 });
 
 test('only a remembered DM or roster slug enables edits, and stale tabs refuse writes before fetch', async () => {

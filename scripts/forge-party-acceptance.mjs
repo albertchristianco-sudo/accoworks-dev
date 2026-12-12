@@ -41,8 +41,14 @@ async function openSheet(page, actor) {
     await page.click('[data-login-dm]');
     await page.waitForSelector('[data-dm]');
   }
-  await page.click('[data-slug="kaelen-nightshade"] a');
+  await toBuilder(page);
   await page.waitForSelector('[data-party-save]:not([hidden])');
+}
+// Roster and table cards open the play-sheet hub; this run edits in the builder.
+async function toBuilder(page) {
+  await page.click('[data-slug="kaelen-nightshade"] a');
+  await page.waitForURL(/\/party\/sheet\/\?c=kaelen-nightshade/);
+  await page.goto(`${BASE}/ravenloft-forge/?c=kaelen-nightshade`);
 }
 const state = (page) => page.evaluate(() => window.RF_APP.getState());
 const api = (page, method, path, actor, body) => page.evaluate(async ([m, p, k, b]) => {
@@ -212,7 +218,7 @@ try {
     await route.fulfill({ response: res, json: data });
   });
   await F.page.goto(ROSTER);
-  await F.page.click('[data-slug="kaelen-nightshade"] a');
+  await toBuilder(F.page);
   await F.page.waitForSelector('.party-msg:has-text("could not be read")');
   assert.ok(await F.page.isVisible('[data-party-reload]'), 'Reload stays reachable');
   assert.ok(!(await F.page.isVisible('[data-party-save]')), 'no Save for a sheet that was not read');

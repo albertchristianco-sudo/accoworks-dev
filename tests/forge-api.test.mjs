@@ -102,10 +102,10 @@ test('the roster is exactly the six current characters, with no Mortimer', async
   assert.ok(!r.text.includes('Mortimer'));
 });
 
-test('the roster page links exactly the six party sheets', async () => {
+test('the roster page links exactly the six party sheets (their play-sheet hubs)', async () => {
   const { readFileSync } = await import('node:fs');
   const html = readFileSync(new URL('../public/ravenloft-forge/party/index.html', import.meta.url), 'utf8');
-  const links = [...html.matchAll(/href="\.\.\/\?c=([a-z0-9-]+)"/g)].map((m) => m[1]);
+  const links = [...html.matchAll(/href="sheet\/\?c=([a-z0-9-]+)"/g)].map((m) => m[1]);
   assert.deepEqual(links, ROSTER);
 });
 

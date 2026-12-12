@@ -13,6 +13,30 @@
   Unselected visitors and mismatched links go to the roster first.
   `?solo` opens the separate local builder. Party saves, loads and resets
   leave that browser's solo character alone.
+- **Play sheet (hub)** — `/party/sheet/?c=<slug>` (`party/sheet/index.html`,
+  `party-sheet.js`, `party/hub.css`). Roster cards and the table's
+  **Open sheet** land here. It is the whole sheet for play: stats, abilities
+  and saves, skills, live HP and rests, attacks, spells with slots, features
+  and gear, all from the saved sheet through the Forge's own `compute()`.
+  Build choices are shown locked. The character and the DM get every control,
+  the level-up badge and a secondary **Open in builder** link; another
+  character reads it without controls. The live controls are party.js's
+  shared panel (`RF_PARTY_LIVE`), the same one the builder shows.
+- **Loot and coin** — The hub's Gear section adds and removes items (name,
+  quantity, note), adds or spends coin in PP, GP, EP, SP and CP (never below
+  zero), marks starting gear used up, and keeps a loot log of the last 30
+  changes (who, what, when, why). It is stored on the sheet as
+  `sheet.inventory`, owned by the server like a feat's status: only
+  `POST /api/forge/c/:slug/inventory` writes it (the character or the DM),
+  every change is a new sheet version (history and poll as usual), a sheet
+  save can never set it and always keeps the stored one, and a builder save
+  from an older copy still goes through when the versions since changed only
+  the inventory. The purse starts as the builder's starting coin and is
+  stored from the first coin change (bounded to what a starting package
+  gives, and logged). Loot changes have their own rate budget (120 per 10
+  minutes per address), apart from sheet saves. Every loot change also
+  writes a history row, so a restore (below) brings back that version's
+  inventory too. No migration.
 - **API:** `functions/api/forge/[[path]].js`. It is mounted again at
   `functions/ravenloft-forge/api/forge/[[path]].js` for forge.accoworks.dev
   (see Routing).
@@ -214,3 +238,5 @@ instead of `--remote`.
 4. `node scripts/forge-live-acceptance.mjs http://127.0.0.1:8788`
    (on a freshly seeded D1), then
    `node scripts/forge-party-acceptance.mjs http://127.0.0.1:8788`
+5. On another freshly seeded D1: `node scripts/forge-hub-acceptance.mjs
+   http://127.0.0.1:8788 [shots-dir]` (the hub at 375px for all six and the DM).

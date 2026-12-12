@@ -5,6 +5,8 @@
 //   GET  /api/forge/c/:slug                -> { slug, sheet, sheetVersion, feats[], role }
 //   PUT  /api/forge/c/:slug/sheet          body { sheet, expectedVersion }  character or DM
 //        -> { sheetVersion, feats[] } | 409 { sheetVersion } when expectedVersion is stale
+//   POST /api/forge/c/:slug/inventory      body { op, ... }  character or DM: loot, coin, used-up starting gear
+//        -> { sheetVersion, inventory } (see the inventory section; sheet saves keep it)
 //   POST /api/forge/c/:slug/feat/:slot     body { status, signature }     DM only
 //        (signature: the 64-hex-digit one from the loaded feats[])
 //        -> { feat } | 409 when the choice is no longer the one the DM saw
@@ -46,6 +48,9 @@ export const LIMITS = {
   // Table play: a round of combat is a burst of damage, slots and heals, and
   // a whole table often shares one address.
   liveWrites: { max: 300, windowSeconds: 10 * 60 },
+  // Loot, coin and used-up gear (POST inventory): its own budget, so a busy
+  // looting session at one address never blocks sheet saves or level-ups.
+  inventoryWrites: { max: 120, windowSeconds: 10 * 60 },
 };
 
 // Hit die per class (CLASSES[cls].hd in index.html; tests/forge-live.test.mjs
@@ -194,6 +199,7 @@ function route(seg) {
   if (seg.length === 2) return { name: 'character', slug: seg[1], methods: ['GET'] };
   if (seg.length === 3 && seg[2] === 'live') return { name: 'live', slug: seg[1], methods: ['GET', 'POST'] };
   if (seg.length === 3 && seg[2] === 'sheet') return { name: 'sheet', slug: seg[1], methods: ['PUT'] };
+  if (seg.length === 3 && seg[2] === 'inventory') return { name: 'inventory', slug: seg[1], methods: ['POST'] };
   if (seg.length === 4 && seg[2] === 'feat' && SLOT_RE.test(seg[3])) return { name: 'feat', slug: seg[1], slot: seg[3], methods: ['POST'] };
   if (seg.length === 3 && seg[2] === 'levelup') return { name: 'levelup', slug: seg[1], methods: ['GET'] };
   if (seg.length === 4 && seg[2] === 'levelup' && SLOT_RE.test(seg[3])) return { name: 'levelup-pick', slug: seg[1], slot: seg[3], methods: ['POST'] };
@@ -521,17 +527,45 @@ async function putSheet(DB, role, slug, request) {
   const problem = sheetProblem(body.sheet);
   if (problem) return fail(400, problem);
 
-  const sheet = storable(body.sheet);
-  const sheetJson = JSON.stringify(sheet);
-  if (enc.encode(sheetJson).length > LIMITS.maxBodyBytes) return fail(413, 'Request too large.');
-  const at = nowIso();
+  const fresh = storable(body.sheet);
+  if (enc.encode(JSON.stringify(fresh)).length > LIMITS.maxBodyBytes) return fail(413, 'Request too large.');
+  // A loot or coin change can land between the read and the swap below;
+  // then the save is checked again against the newer sheet (a few times).
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const done = await saveSheetOnce(DB, role, slug, body, structuredClone(fresh));
+    if (done) return done;
+  }
+  const now = await DB.prepare('SELECT sheet_version FROM characters WHERE slug = ?1').bind(slug).first();
+  return fail(409, 'Someone saved this character after you opened it.', {}, { sheetVersion: now ? now.sheet_version : null });
+}
 
+// One try: a Response, or null when the compare-and-swap missed and the
+// save should be checked again.
+async function saveSheetOnce(DB, role, slug, body, sheet) {
+  const at = nowIso();
   const cur = await DB.prepare('SELECT id, sheet_version, sheet_json FROM characters WHERE slug = ?1').bind(slug).first();
   if (!cur) return fail(404, 'No such character.');
-  const id = cur.id, version = body.expectedVersion + 1;
+  const id = cur.id, from = cur.sheet_version, version = from + 1;
   const stale = () => DB.prepare('SELECT sheet_version FROM characters WHERE id = ?1').bind(id).first()
     .then((now) => fail(409, 'Someone saved this character after you opened it.', {}, { sheetVersion: now.sheet_version }));
-  if (cur.sheet_version !== body.expectedVersion) return stale();
+  if (from !== body.expectedVersion) {
+    // Loot and coin changes (POST inventory) bump the version too. A save
+    // from an older copy still goes through when every version since that
+    // copy changed nothing but the inventory, which the save keeps (below).
+    if (body.expectedVersion > from) return stale();
+    const then = await DB.prepare('SELECT sheet_json FROM sheet_versions WHERE character_id = ?1 AND version = ?2')
+      .bind(id, body.expectedVersion).first();
+    const was = then && withoutInventory(then.sheet_json);
+    if (!was || was !== withoutInventory(cur.sheet_json)) return stale();
+  }
+  // The inventory is the server's: a save keeps the stored one (it has its
+  // own size budget, so it never makes a save too large), and records that
+  // the sheet itself changed at this version.
+  try {
+    const kept = JSON.parse(cur.sheet_json).inventory;
+    if (isObj(kept)) sheet.inventory = { ...kept, base: version };
+  } catch { /* nothing to keep */ }
+  const sheetJson = JSON.stringify(sheet);
   // Players spend improvements on the level-up screen, and the DM approves
   // them there; a save by a character (not the DM) may not change them. The compare-and-swap
   // below makes sure the stored sheet this was checked against is the one
@@ -557,7 +591,7 @@ async function putSheet(DB, role, slug, request) {
     DB.prepare(
       `UPDATE characters SET sheet_json = ?1, name = ?2, sheet_version = sheet_version + 1, updated_at = ?3
        WHERE id = ?4 AND sheet_version = ?5 RETURNING sheet_version`,
-    ).bind(sheetJson, sheet.name.trim(), at, id, body.expectedVersion),
+    ).bind(sheetJson, sheet.name.trim(), at, id, from),
     DB.prepare(`INSERT INTO sheet_versions (character_id, version, sheet_json, saved_by, created_at)
       SELECT ?1, ?2, ?4, ?5, ?3 WHERE ${ours}
       ON CONFLICT(character_id, version) DO NOTHING`).bind(id, version, at, sheetJson, role),
@@ -575,7 +609,7 @@ async function putSheet(DB, role, slug, request) {
          signature = excluded.signature, updated_at = excluded.updated_at`,
     ).bind(id, version, at, sheetJson, c.slot, c.level, c.kind, c.featName, c.signature, c.link, c.why)),
   ]);
-  if (!(results[0].results || []).length) return stale();
+  if (!(results[0].results || []).length) return null;
   return json({ slug, sheetVersion: version, updatedAt: at, feats: (await featRows(DB, id)).map(featOut) });
 }
 
@@ -874,11 +908,13 @@ async function decideLevelUp(DB, slug, slot, request) {
   const old = isObj(sheet.featNotes[slot]) ? sheet.featNotes[slot] : {};
   if (p.mode === 'feat') sheet.featNotes[slot] = { link: p.link, why: typeof old.why === 'string' ? old.why : '', status: 'pending' };
   else delete sheet.featNotes[slot];
-  const problem = sheetProblem(sheet);
+  const { inventory: _inventory, ...checked } = sheet;
+  const problem = sheetProblem(checked);
   if (problem) return fail(409, 'This pick cannot be written onto the sheet: ' + problem);
   const stored = storable(sheet);
-  const sheetJson = JSON.stringify(stored);
   const id = ctx.row.id, from = ctx.row.sheet_version, version = from + 1;
+  if (isObj(stored.inventory)) stored.inventory = { ...stored.inventory, base: version };
+  const sheetJson = JSON.stringify(stored);
   const choices = await featChoicesOf(stored);
   const mine = choices.find((c) => c.slot === slot);
   if (!mine) return fail(409, 'This pick cannot be written onto the sheet.');
@@ -992,7 +1028,9 @@ async function getPoll(DB, url) {
   // Every character's row in one statement: the six sheet versions (so a
   // page can tell a newer sheet was saved) and the live rows newer than since.
   const { results } = await DB.prepare(
-    `SELECT c.slug, c.sheet_version, l.* FROM characters c LEFT JOIN live_state l ON l.character_id = c.id ORDER BY c.slug`,
+    `SELECT c.slug, c.sheet_version, l.*,
+            CASE WHEN json_valid(c.sheet_json) THEN json_extract(c.sheet_json, '$.inventory.base') END AS edit_version
+     FROM characters c LEFT JOIN live_state l ON l.character_id = c.id ORDER BY c.slug`,
   ).all();
   const from = Number(since);
   let clock = 0;
@@ -1003,7 +1041,15 @@ async function getPoll(DB, url) {
       if (r.rev > from) live.push({ slug: r.slug, ...liveOut(r) });
     }
   }
-  return json({ clock, live, sheets: results.map((r) => ({ slug: r.slug, sheetVersion: r.sheet_version })) });
+  // editVersion: the last version that changed the sheet itself (loot and
+  // coin changes bump sheetVersion only), so a builder can ignore the rest.
+  return json({
+    clock, live,
+    sheets: results.map((r) => ({
+      slug: r.slug, sheetVersion: r.sheet_version,
+      editVersion: Number.isInteger(r.edit_version) && r.edit_version <= r.sheet_version ? r.edit_version : r.sheet_version,
+    })),
+  });
 }
 
 const wholeIn = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
@@ -1141,6 +1187,258 @@ async function postLive(DB, slug, request) {
   return fail(409, stale ? 'Someone changed this character at the table after you loaded it.' : plan.refused || 'Not changed.', {}, { live: now });
 }
 
+/* ---------- inventory: loot, rewards and coin (the play-sheet hub) ---------- */
+
+// Stored on the sheet as sheet.inventory, owned by the server like a feat's
+// status: only POST /c/:slug/inventory writes it, a sheet save (PUT) can
+// never set it and always carries the stored one over, and the builder's
+// hydrate() drops it, so no builder save can wipe it. Every change bumps
+// sheet_version (and writes history), so other pages pick it up from the
+// poll like any save.
+//   { items: [{ id, name, qty, note }], next, coins: null | { pp, gp, ep, sp, cp },
+//     used: ['class:<item>' | 'bg:<item>'], log: [{ at, by, text, reason }] (newest first),
+//     base: the last version that changed the sheet itself, not the inventory }
+// coins stays null until the first coin change, which seeds it from the
+// starting coin the page computes from the sheet (start, bounded to what a
+// starting package can give, and logged). The inventory has its own size
+// budget (INVENTORY_BYTES), apart from the sheet's.
+export const INVENTORY_LIMITS = {
+  items: 60, name: 60, note: 80, reason: 80, qty: 9999, used: 60, log: 30,
+  coinOp: 99999, coinMax: 999999,
+};
+// The most coin a starting package and background give (Fighter C 155 GP + 50).
+const START_MAX = { pp: 0, gp: 300, ep: 0, sp: 9, cp: 9 };
+export const INVENTORY_BYTES = 32 * 1024;
+export const DENOMS = ['pp', 'gp', 'ep', 'sp', 'cp'];
+const ITEM_ID_RE = /^i\d{1,6}$/;
+const PKG_ITEM_RE = /^(class|bg):(.+)$/s;
+const CONTROL_RE = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
+const INVENTORY_OPS = {
+  item_add: ['op', 'name', 'qty', 'note', 'reason'],
+  item_qty: ['op', 'id', 'delta', 'reason'],
+  item_remove: ['op', 'id', 'expectedQty', 'reason'],
+  coin: ['op', 'change', 'coins', 'start', 'reason'],
+  pkg_used: ['op', 'item', 'used', 'reason'],
+};
+
+// One line of text: whitespace runs become one space, no control
+// characters, at most max long, never an Object.prototype name.
+function lineOf(v, max, label, required) {
+  if (v === undefined || v === null || v === '') {
+    return required ? { error: `${label} is required.` } : { value: '' };
+  }
+  if (typeof v !== 'string' || v.length > max * 4) return { error: `${label} must be text of at most ${max} characters.` };
+  if (CONTROL_RE.test(v.replace(/[\t\n\r]/g, ' '))) return { error: `${label} holds a character that is not allowed.` };
+  const t = v.replace(/\s+/g, ' ').trim();
+  if (!t) return required ? { error: `${label} is required.` } : { value: '' };
+  if (t.length > max) return { error: `${label} must be at most ${max} characters.` };
+  if (isProtoName(t)) return { error: `${label} cannot be that name.` };
+  return { value: t };
+}
+function coinsOf(v, max, label) {
+  if (!isObj(v) || !onlyKeys(v, DENOMS)) return { error: `${label} must name only pp, gp, ep, sp and cp.` };
+  const out = {};
+  for (const d of DENOMS) {
+    const n = v[d] ?? 0;
+    const top = typeof max === 'number' ? max : max[d];
+    if (!wholeIn(n, 0, top)) return { error: `${label}: ${d} must be a whole number from 0 to ${top}.` };
+    out[d] = n;
+  }
+  return { value: out };
+}
+const coinText = (c) => DENOMS.filter((d) => c[d]).map((d) => `${c[d]} ${d.toUpperCase()}`).join(', ');
+
+// The request, checked: unknown ops and keys, wrong types, lengths and
+// bounds are refused before anything is read.
+export function parseInventoryOp(body) {
+  if (!isObj(body) || typeof body.op !== 'string' || !Object.prototype.hasOwnProperty.call(INVENTORY_OPS, body.op)) {
+    return { error: 'Unknown inventory change.' };
+  }
+  if (!onlyKeys(body, INVENTORY_OPS[body.op])) return { error: 'The request has a field this change does not use.' };
+  const L = INVENTORY_LIMITS;
+  const reason = lineOf(body.reason, L.reason, 'The reason', false);
+  if (reason.error) return reason;
+  const op = { op: body.op, reason: reason.value };
+  if (body.op === 'item_add') {
+    const name = lineOf(body.name, L.name, 'The item name', true);
+    if (name.error) return name;
+    const note = lineOf(body.note, L.note, 'The note', false);
+    if (note.error) return note;
+    const qty = body.qty === undefined ? 1 : body.qty;
+    if (!wholeIn(qty, 1, L.qty)) return { error: `Quantity must be a whole number from 1 to ${L.qty}.` };
+    return { op: { ...op, name: name.value, note: note.value, qty } };
+  }
+  if (body.op === 'item_qty' || body.op === 'item_remove') {
+    if (typeof body.id !== 'string' || !ITEM_ID_RE.test(body.id)) return { error: 'Unknown item.' };
+    // A change by (not to) a number, so two players' changes add up; a
+    // removal names the quantity the player saw.
+    if (body.op === 'item_qty') {
+      if (!wholeIn(body.delta, -L.qty, L.qty) || body.delta === 0) return { error: `delta must be a whole number from -${L.qty} to ${L.qty}, not 0.` };
+      return { op: { ...op, id: body.id, delta: body.delta } };
+    }
+    if (!wholeIn(body.expectedQty, 1, L.qty)) return { error: 'expectedQty must be the quantity shown.' };
+    return { op: { ...op, id: body.id, expectedQty: body.expectedQty } };
+  }
+  if (body.op === 'coin') {
+    if (body.change !== 'add' && body.change !== 'spend') return { error: 'change must be add or spend.' };
+    const coins = coinsOf(body.coins, L.coinOp, 'Coins');
+    if (coins.error) return coins;
+    if (!DENOMS.some((d) => coins.value[d] > 0)) return { error: 'Give an amount of at least 1.' };
+    let start = null;
+    if (body.start !== undefined) {
+      const s = coinsOf(body.start, START_MAX, 'Starting coin');
+      if (s.error) return s;
+      start = s.value;
+    }
+    return { op: { ...op, change: body.change, coins: coins.value, start } };
+  }
+  // pkg_used
+  const m = typeof body.item === 'string' ? PKG_ITEM_RE.exec(body.item) : null;
+  if (!m) return { error: 'Unknown starting gear item.' };
+  const item = lineOf(m[2], 120, 'The starting gear item', true);
+  if (item.error) return item;
+  if (typeof body.used !== 'boolean') return { error: 'used must be true or false.' };
+  return { op: { ...op, item: `${m[1]}:${item.value}`, used: body.used } };
+}
+
+// The stored inventory, defensively: anything malformed reads as empty.
+export function inventoryIn(v) {
+  const inv = { items: [], next: 1, coins: null, used: [], log: [] };
+  if (!isObj(v)) return inv;
+  if (Array.isArray(v.items)) {
+    inv.items = v.items.filter((x) => isObj(x) && typeof x.id === 'string' && ITEM_ID_RE.test(x.id) &&
+      typeof x.name === 'string' && wholeIn(x.qty, 1, INVENTORY_LIMITS.qty) && (x.note === undefined || typeof x.note === 'string'))
+      .slice(0, INVENTORY_LIMITS.items).map((x) => ({ id: x.id, name: x.name, qty: x.qty, note: x.note || '' }));
+  }
+  if (wholeIn(v.next, 1, 999999)) inv.next = v.next;
+  if (wholeIn(v.base, 1, Number.MAX_SAFE_INTEGER)) inv.base = v.base;
+  for (const x of inv.items) inv.next = Math.max(inv.next, Number(x.id.slice(1)) + 1);
+  if (v.coins !== null && v.coins !== undefined) {
+    const c = coinsOf(v.coins, INVENTORY_LIMITS.coinMax, 'coins');
+    if (!c.error) inv.coins = c.value;
+  }
+  if (Array.isArray(v.used)) inv.used = v.used.filter((x) => typeof x === 'string' && PKG_ITEM_RE.test(x)).slice(0, INVENTORY_LIMITS.used);
+  if (Array.isArray(v.log)) {
+    inv.log = v.log.filter((x) => isObj(x) && typeof x.at === 'string' && typeof x.by === 'string' && typeof x.text === 'string')
+      .slice(0, INVENTORY_LIMITS.log).map((x) => ({ at: x.at, by: x.by, text: x.text, reason: typeof x.reason === 'string' ? x.reason : '' }));
+  }
+  return inv;
+}
+
+const sameName = (a, b) => a.toLowerCase() === b.toLowerCase();
+const pkgLabel = (key) => key.replace(/^class:/, '').replace(/^bg:/, '') + (key.startsWith('class:') ? ' (class gear)' : ' (background gear)');
+
+// Applies one checked change to a copy. { inv } or { error, status }.
+export function applyInventoryOp(stored, op, by, at) {
+  const inv = structuredClone(stored), L = INVENTORY_LIMITS;
+  let text;
+  if (op.op === 'item_add') {
+    const same = inv.items.find((x) => sameName(x.name, op.name));
+    if (same) {
+      if (same.qty + op.qty > L.qty) return { error: `${same.name} would go past ${L.qty}.`, status: 409 };
+      same.qty += op.qty;
+      if (op.note && !same.note) same.note = op.note;
+    } else {
+      if (inv.items.length >= L.items) return { error: `The pack is full: at most ${L.items} added items. Remove one first.`, status: 409 };
+      inv.items.push({ id: 'i' + inv.next, name: op.name, qty: op.qty, note: op.note });
+      inv.next += 1;
+    }
+    text = `Added ${op.qty} ${op.name}`;
+  } else if (op.op === 'item_qty' || op.op === 'item_remove') {
+    const i = inv.items.findIndex((x) => x.id === op.id);
+    if (i === -1) return { error: 'That item is no longer in the pack. Reload.', status: 409 };
+    const it = inv.items[i];
+    if (op.op === 'item_remove') {
+      if (it.qty !== op.expectedQty) return { error: `${it.name} changed to ${it.qty} since you looked. Check it, then remove it again.`, status: 409 };
+      inv.items.splice(i, 1);
+      text = `Removed ${it.qty} ${it.name}`;
+    } else {
+      const next = it.qty + op.delta;
+      if (next < 1) return { error: `${it.name} would drop below 1. Remove it instead.`, status: 409 };
+      if (next > L.qty) return { error: `${it.name} would go past ${L.qty}.`, status: 409 };
+      text = `${it.name}: ${it.qty} to ${next}`;
+      it.qty = next;
+    }
+  } else if (op.op === 'coin') {
+    let seeded = '';
+    if (!inv.coins) {
+      if (!op.start) return { error: 'The first coin change needs the starting coin.', status: 400 };
+      inv.coins = { ...op.start };
+      seeded = ` (purse started at ${coinText(op.start) || '0 GP'})`;
+    }
+    for (const d of DENOMS) {
+      const next = inv.coins[d] + (op.change === 'add' ? op.coins[d] : -op.coins[d]);
+      if (next < 0) return { error: `Not enough ${d.toUpperCase()}: there ${inv.coins[d] === 1 ? 'is' : 'are'} ${inv.coins[d]}.`, status: 409 };
+      if (next > L.coinMax) return { error: `${d.toUpperCase()} would go past ${L.coinMax}.`, status: 409 };
+    }
+    for (const d of DENOMS) inv.coins[d] += op.change === 'add' ? op.coins[d] : -op.coins[d];
+    text = `${op.change === 'add' ? 'Added' : 'Spent'} ${coinText(op.coins)}${seeded}`;
+  } else {
+    const has = inv.used.includes(op.item);
+    if (has === op.used) return { error: 'Not changed.', status: 409 };
+    if (op.used) {
+      if (inv.used.length >= L.used) return { error: `At most ${L.used} starting items can be marked used up.`, status: 409 };
+      inv.used.push(op.item);
+    } else inv.used = inv.used.filter((x) => x !== op.item);
+    text = `${op.used ? 'Used up' : 'Back in the pack'}: ${pkgLabel(op.item)}`;
+  }
+  inv.log.unshift({ at, by, text: text.slice(0, 200), reason: op.reason });
+  inv.log = inv.log.slice(0, L.log);
+  return { inv };
+}
+
+async function postInventory(DB, role, actor, slug, request) {
+  const { body, error } = await readBody(request);
+  if (error) return error;
+  const parsed = parseInventoryOp(body);
+  if (parsed.error) return fail(400, parsed.error);
+  const by = role === 'dm' ? 'dm' : actor;
+  // Read, apply, compare-and-swap on sheet_version. A save or another change
+  // in between makes the swap miss; the change is then applied again to the
+  // newer sheet, so two players' loot adds up and nothing is lost.
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const cur = await DB.prepare('SELECT id, sheet_version, sheet_json FROM characters WHERE slug = ?1').bind(slug).first();
+    if (!cur) return fail(404, 'No such character.');
+    let sheet;
+    try { sheet = JSON.parse(cur.sheet_json); } catch { return fail(409, 'This sheet cannot be read. Ask the DM to restore an earlier version.'); }
+    if (!isObj(sheet)) return fail(409, 'This sheet cannot be read. Ask the DM to restore an earlier version.');
+    const before = inventoryIn(sheet.inventory);
+    const at = nowIso();
+    const done = applyInventoryOp(before, parsed.op, by, at);
+    if (done.error) return fail(done.status, done.error, {}, { inventory: before, sheetVersion: cur.sheet_version });
+    // The sheet itself last changed at base: an inventory change keeps it.
+    done.inv.base = before.base || cur.sheet_version;
+    // Only growth is refused past the budget, so removing always works.
+    const size = enc.encode(JSON.stringify(done.inv)).length;
+    if (size > INVENTORY_BYTES && size > enc.encode(JSON.stringify(before)).length) {
+      return fail(409, 'The pack has no room for more. Remove something first.', {}, { inventory: before, sheetVersion: cur.sheet_version });
+    }
+    sheet.inventory = done.inv;
+    const sheetJson = JSON.stringify(sheet);
+    const version = cur.sheet_version + 1;
+    const ours = 'EXISTS (SELECT 1 FROM characters WHERE id = ?1 AND sheet_version = ?2 AND updated_at = ?3 AND sheet_json = ?4)';
+    const [upd] = await DB.batch([
+      DB.prepare(`UPDATE characters SET sheet_json = ?1, sheet_version = sheet_version + 1, updated_at = ?2
+        WHERE id = ?3 AND sheet_version = ?4 RETURNING sheet_version`).bind(sheetJson, at, cur.id, cur.sheet_version),
+      DB.prepare(`INSERT INTO sheet_versions (character_id, version, sheet_json, saved_by, created_at)
+        SELECT ?1, ?2, ?4, ?5, ?3 WHERE ${ours}
+        ON CONFLICT(character_id, version) DO NOTHING`).bind(cur.id, version, at, sheetJson, role),
+    ]);
+    if ((upd.results || []).length) return json({ slug, sheetVersion: version, inventory: done.inv });
+  }
+  return fail(409, 'This sheet kept changing. Try again.');
+}
+
+// The stored sheet as JSON text without its inventory, to tell whether
+// anything but loot and coin changed between two versions.
+function withoutInventory(sheetJson) {
+  try {
+    const s = JSON.parse(sheetJson);
+    if (isObj(s)) delete s.inventory;
+    return JSON.stringify(s);
+  } catch { return null; }
+}
+
 /* ---------- initiative (migrations/0003_initiative.sql) ---------- */
 
 // One row (id 1): the party's current fight. Only the DM changes it.
@@ -1221,7 +1519,8 @@ export async function onRequest(context) {
 
     const who = await clientKey(request);
     const [bucket, limit] = request.method === 'GET' ? ['read', LIMITS.reads]
-      : r.name === 'live' || r.name === 'initiative' ? ['live', LIMITS.liveWrites] : ['write', LIMITS.writes];
+      : r.name === 'live' || r.name === 'initiative' ? ['live', LIMITS.liveWrites]
+      : r.name === 'inventory' ? ['inventory', LIMITS.inventoryWrites] : ['write', LIMITS.writes];
     const used = await hit(DB, bucket, who, limit.windowSeconds);
     if (used && used.count > limit.max) return tooMany(used.reset_at - nowSec());
 
@@ -1240,6 +1539,7 @@ export async function onRequest(context) {
     if (r.name === 'levelup-pick') return await levelUpGuard(() => postLevelUpPick(DB, r.slug, r.slot, request));
     if (r.name === 'levelup-decide') return await levelUpGuard(() => decideLevelUp(DB, r.slug, r.slot, request));
     if (r.name === 'sheet') return await putSheet(DB, role, r.slug, request);
+    if (r.name === 'inventory') return await postInventory(DB, role, actor, r.slug, request);
     return await postFeat(DB, r.slug, r.slot, request);
   } catch (err) {
     console.error('forge api: request failed', err && err.message);
