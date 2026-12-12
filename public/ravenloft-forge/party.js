@@ -1,19 +1,13 @@
 /* Character Forge: party mode for the Barovia table.
-   Loaded by the Forge page and the party roster. It does nothing on the Forge
-   page unless the address has ?c=<slug>, so solo use is unchanged.
-
-   With ?c=<slug> the sheet comes from the party server (api/forge) after the
-   party PIN (or the DM PIN) is entered, instead of from this browser's
-   storage. The Forge's own save() and load() hand over to window.RF_PARTY in
-   that mode, so the solo character in localStorage is never touched.
+   The public root opens the local builder. The party starts at /party/.
+   Shared sheets use ?c=<slug> and the Forge's own
+   save() and load() hand over to window.RF_PARTY, leaving solo data intact.
    "Save to party" sends the sheet with the version it was loaded at; if
    someone saved in between, the server answers 409 and nothing is
    overwritten.
 
-   The PIN is kept in sessionStorage (this tab only) and sent as
-   Authorization: Bearer. The feat step's own Status field is locked here:
-   the server owns each choice's status (featNotes[slot].status and
-   featNoteFor), and only the DM PIN can change it, from the panel below.
+   Players select one character on the roster. Anyone can select DM.
+   Feat status remains server-owned and only the DM choice can change it.
    A decision carries the signature (a SHA-256 hash, sent back exactly as
    loaded) of the choice the DM was shown; if the
    player has changed it since, the server answers 409 and nothing changes.
@@ -22,7 +16,7 @@
 
    ?c= also takes a name: "Kaelen", "kaelen nightshade", "SILAS" or
    "doctor_silas_crane" open the party sheet (resolveCharacter() below, against
-   the static ROSTER, so no PIN is needed to resolve it). A name that is not
+   the static ROSTER). A name that is not
    a party character leaves the solo Forge exactly as it is; a name that fits
    more than one character shows a chooser instead of guessing.
 
@@ -32,7 +26,7 @@
    own compute() (liveMaxima()) and go with each operation. Every change is
    an operation the server applies atomically, so two players' damage adds
    up. Other browsers pick changes up by polling (about every 3 s while the
-   tab is visible, 15 s while hidden; polling stops on 401/403/503). All text
+   tab is visible, 15 s while hidden; polling stops on 503). All text
    goes in with textContent. */
 (function () {
   'use strict';
@@ -40,13 +34,13 @@
   var SCRIPT = document.currentScript;
   var BASE = SCRIPT && SCRIPT.src ? SCRIPT.src : location.href;
   var API = new URL('api/forge/', BASE).href;
-  var PIN_KEY = 'forge-party-pin';
+  var ACTOR_KEY = 'forge-party-actor';
   var SLUG_RE = /^[a-z0-9-]{1,40}$/;
   var STATUS_LABEL = { pending: 'Pending DM approval', approved: 'DM approved', rejected: 'Rejected by the DM' };
   var POLL_VISIBLE_MS = 3000, POLL_HIDDEN_MS = 15000;
 
   /* The party, as the roster page and the seed list it (tests check all
-     three agree). Names only: no sheet leaves the server without a PIN. */
+     three agree). Names only. The API supplies the current sheet details. */
   var ROSTER = [
     { slug: 'karne-blackbeard', name: 'Karne Blackbeard' },
     { slug: 'baldwin-eisenstrom', name: 'Baldwin Eisenstrom' },
@@ -167,16 +161,52 @@
     return [hero, checks];
   }
 
-  function getPin() { try { return sessionStorage.getItem(PIN_KEY) || ''; } catch (e) { return ''; } }
-  function setPin(p) { try { if (p) sessionStorage.setItem(PIN_KEY, p); else sessionStorage.removeItem(PIN_KEY); } catch (e) { /* private mode */ } }
+  // A public device choice, never a credential. Keep each page tied to the choice
+  // it opened with so an old tab cannot inherit a different player's writes.
+  function readActor() {
+    var value;
+    try { value = localStorage.getItem(ACTOR_KEY); } catch (e) { return ''; }
+    return value === 'dm' || ROSTER.some(function (c) { return c.slug === value; }) ? value : '';
+  }
 
-  function call(method, path, pin, body) {
-    var init = { method: method, headers: { authorization: 'Bearer ' + pin }, cache: 'no-store' };
+  var actor = readActor();
+  var selected = ROSTER.find(function (c) { return c.slug === actor; });
+  var landing = new URL('party/', BASE).href;
+
+  function canEdit(slug) { return actor === 'dm' || (!!actor && actor === slug); }
+
+  function watchChoice(onChange) {
+    function check() {
+      var changed = actor !== readActor();
+      if (onChange) onChange(changed);
+      else if (changed) location.replace(landing);
+    }
+    window.addEventListener('storage', check);
+    window.addEventListener('pageshow', check);
+  }
+
+  function logout() {
+    try { if (actor === readActor()) localStorage.removeItem(ACTOR_KEY); } catch (e) { /* storage disabled */ }
+    location.replace(landing);
+  }
+
+  function call(method, path, body, background) {
+    if (method !== 'GET' && (!actor || actor !== readActor())) {
+      return Promise.resolve({ status: 403, data: { error: 'Your selection changed. Reopen the party roster.' } });
+    }
+    var init = { method: method, headers: {}, cache: 'no-store' };
+    if (actor) init.headers['x-forge-actor'] = actor;
+    if (background) init.headers['x-forge-poll'] = '1';
     if (body !== undefined) { init.headers['content-type'] = 'application/json'; init.body = JSON.stringify(body); }
     return fetch(API + path, init).then(function (res) {
       return res.json().catch(function () { return {}; }).then(function (data) { return { status: res.status, data: data }; });
     });
   }
+
+  window.RF_PARTY_ACCESS = {
+    actor: actor, name: selected ? selected.name : actor === 'dm' ? 'Dungeon Master' : '',
+    canEdit: canEdit, watch: watchChoice, logout: logout, call: call
+  };
 
   /* A sheet from the server is someone else's input: the Forge writes the
      rolled scores, point-buy values and assignments into its markup as
@@ -215,8 +245,7 @@
   }
 
   function errorText(r, what) {
-    if (r.status === 401) return 'That PIN is not right.';
-    if (r.status === 403) return 'Only the DM can do that.';
+    if (r.status === 403) return (r.data && r.data.error) || 'This action needs a different selection.';
     if (r.status === 404) return 'There is no party character called "' + what + '".';
     if (r.status === 429) return 'Too many tries from this connection. Wait a few minutes and try again.';
     if (r.status === 503) return 'The party sheets are not set up on the server yet.';
@@ -232,8 +261,6 @@
     '.party-bar .party-msg{flex:1 1 100%; margin:0; font-size:14px}' +
     '.party-bar .party-msg.warn{color:var(--ink); font-weight:600}' +
     '.party-bar .party-dirty{color:var(--ink); font-size:14px; font-weight:600}' +
-    '.party-pin{display:flex; flex-wrap:wrap; gap:10px; align-items:flex-end; flex:1 1 100%}' +
-    '.party-pin .field{margin:0; min-width:min(260px, 100%)}' +
     '.party-feats{flex:1 1 100%; display:grid; gap:8px; margin-top:4px}' +
     '.party-feat{display:flex; flex-wrap:wrap; gap:8px 12px; align-items:center; background:var(--paper); border-radius:var(--r-inner); padding:10px 14px}' +
     '.party-feat .what{flex:1 1 240px}' +
@@ -266,7 +293,7 @@
 
   function forgePage(slug) {
     var APP = window.RF_APP;
-    var state = { loaded: false, version: 0, role: '', feats: [], baseline: '', name: slug, saved: null };
+    var state = { loaded: false, saving: false, version: 0, role: '', feats: [], baseline: '', name: slug, saved: null };
 
     /* The Forge calls changed() from save(), on every redraw and keystroke. */
     window.RF_PARTY = { active: true, slug: slug, changed: function () { if (state.loaded) showDirty(); } };
@@ -344,20 +371,18 @@
       titleEl.textContent = 'Character Forge';
       metaEl.textContent = 'Party sheet, version ' + state.version + (state.role === 'dm' ? ' · DM' : '');
       document.body.classList.remove('party-locked');
-      bar.querySelector('.party-pin').hidden = true;
       bar.querySelectorAll('[data-party-loaded]').forEach(function (n) { n.hidden = false; });
       renderFeats();
       showDirty();
     }
 
     /* The sheet arrived but the Forge cannot read it: keep what was on the
-       page, say so, and leave Reload and Forget PIN within reach. The DM can
+       page, say so, and leave Reload and Switch within reach. The DM can
        restore an earlier version (data/barovia/forge-party.md). */
     function unreadable(detail) {
       say('This party sheet could not be read' + (detail ? ': ' + detail + (/[.!?]$/.test(detail) ? '' : '.') : '.') +
         ' Press Reload to try again. If it keeps failing, ask the DM to restore an earlier version.', true);
-      bar.querySelector('.party-pin').hidden = true;
-      bar.querySelectorAll('[data-party-reload], [data-party-lock]').forEach(function (n) { n.hidden = false; });
+      bar.querySelector('[data-party-reload]').hidden = false;
     }
 
     function apply(data) {
@@ -385,27 +410,26 @@
       return true;
     }
 
-    function open(pin) {
+    function openSheet() {
       say('Opening the party sheet…');
-      return call('GET', 'c/' + slug, pin).then(function (r) {
+      return call('GET', 'c/' + slug).then(function (r) {
         if (r.status !== 200) {
-          if (r.status === 401) setPin('');
+          bar.querySelector('[data-party-reload]').hidden = false;
           say(errorText(r, slug), true);
           return;
         }
-        setPin(pin);
         if (apply(r.data)) { say(''); table.start(); }
-      }, function () { say(errorText({ status: 0 }), true); });
+      }, function () { bar.querySelector('[data-party-reload]').hidden = false; say(errorText({ status: 0 }), true); });
     }
 
     function save() {
-      var pin = getPin();
-      if (!pin) { say('Enter the PIN again to save.', true); return; }
+      state.saving = true;
       saveBtn.disabled = true;
       say('Saving…');
       var sheet = APP.getState();
-      call('PUT', 'c/' + slug + '/sheet', pin, { sheet: sheet, expectedVersion: state.version }).then(function (r) {
-        saveBtn.disabled = false;
+      call('PUT', 'c/' + slug + '/sheet', { sheet: sheet, expectedVersion: state.version }).then(function (r) {
+        state.saving = false;
+        saveBtn.disabled = actor !== readActor();
         if (r.status === 200) {
           state.version = r.data.sheetVersion;
           state.feats = r.data.feats || [];
@@ -423,20 +447,22 @@
           return;
         }
         say('Not saved. ' + errorText(r, slug), true);
-      }, function () { saveBtn.disabled = false; say('Not saved. ' + errorText({ status: 0 }), true); });
+      }, function () {
+        state.saving = false;
+        saveBtn.disabled = actor !== readActor();
+        say('Not saved. ' + errorText({ status: 0 }), true);
+      });
     }
 
     function reload() {
       if (isDirty() && !window.confirm('Reload ' + state.name + ' from the party? Your unsaved changes here will be lost.')) return;
-      var pin = getPin();
-      if (!pin) { location.reload(); return; }
-      open(pin);
+      openSheet();
     }
 
     function decide(f, status, btn) {
       var slot = f.slot;
       btn.disabled = true;
-      call('POST', 'c/' + slug + '/feat/' + slot, getPin(), { status: status, signature: f.signature }).then(function (r) {
+      call('POST', 'c/' + slug + '/feat/' + slot, { status: status, signature: f.signature }).then(function (r) {
         btn.disabled = false;
         if (r.status === 409) {
           say('Not changed. The player changed this choice after you opened it. Press Reload to see it, then decide again.', true);
@@ -458,7 +484,7 @@
     /* ---------- Table panel: live play state ---------- */
     function tablePanel() {
       var root, status, meter, hpEl, tempEl, amountIn, deathEl, slotsEl, hdEl, countIn, rollsIn, liveMsg, longBtn, longWhy;
-      var live = null, info = null, clock = 0, token = '', timer = 0, stopped = false, started = false, busy = 0, newerShown = 0;
+      var live = null, clock = 0, timer = 0, stopped = false, started = false, busy = 0, newerShown = 0;
 
       function max() {
         if (!state.saved) return null;
@@ -534,18 +560,16 @@
       function send(body) {
         var m = max();
         if (!m || !live) return;
-        var pin = getPin();
-        if (!pin) { note('Enter the PIN again (Forget PIN, then open the sheet).', true); return; }
         if (body.op === 'damage' || body.op === 'heal' || body.op === 'hitdie' || body.op === 'short_rest' || body.op === 'long_rest') body.maxHp = m.hp;
         if (body.op === 'hitdie' || body.op === 'short_rest') body.con = m.con;
         if (body.op === 'slot_use') body.max = body.level === 'pact' ? m.pact.slots : m.slots[body.level];
         busy++;
         note('');
-        return call('POST', 'c/' + slug + '/live', pin, body).then(function (r) {
+        return call('POST', 'c/' + slug + '/live', body).then(function (r) {
           busy--;
           if (r.status === 200) { take(r.data.live); return; }
           if (r.status === 409) { take(r.data.live); note((r.data && r.data.error) || 'Not changed.', true); return; }
-          if (r.status === 401 || r.status === 403 || r.status === 503) { stop(failText(r)); return; }
+          if (r.status === 403 || r.status === 503) { stop(failText(r)); return; }
           note(failText(r), true);
         }, function () { busy--; note('Not sent. ' + errorText({ status: 0 }), true); });
       }
@@ -572,9 +596,6 @@
         countIn.value = '0';
       }
 
-      /* Polling: a poll token (from GET live) so a poll costs the server no
-         PIN check. A 401 gets one fresh token with the PIN; 401/403 again,
-         or 503, stops polling. */
       function schedule() {
         clearTimeout(timer);
         if (stopped) return;
@@ -583,10 +604,7 @@
       function poll() {
         if (stopped) return;
         if (busy) { schedule(); return; }
-        fetch(API + 'poll?since=' + clock, { headers: { 'x-forge-poll': token }, cache: 'no-store' }).then(function (res) {
-          return res.json().catch(function () { return {}; }).then(function (data) { return { status: res.status, data: data }; });
-        }).then(function (r) {
-          if (r.status === 401) { refresh(true); return; }
+        call('GET', 'poll?since=' + clock, undefined, true).then(function (r) {
           if (r.status === 503) { stop(failText(r)); return; }
           if (r.status === 200) {
             clock = Math.max(clock, r.data.clock || 0);
@@ -600,20 +618,14 @@
           schedule();
         }, function () { schedule(); });
       }
-      function refresh(fromPoll) {
-        var pin = getPin();
-        if (!pin) { stop('Enter the PIN again to keep the table up to date.'); return; }
-        call('GET', 'c/' + slug + '/live', pin).then(function (r) {
-          if (r.status !== 200) {
-            if (r.status === 401 || r.status === 403 || r.status === 503) { stop(failText(r)); return; }
-            if (fromPoll) schedule();
-            return;
-          }
-          info = r.data; token = r.data.pollToken || ''; clock = Math.max(clock, r.data.clock || 0);
+      function refresh() {
+        call('GET', 'c/' + slug + '/live').then(function (r) {
+          if (r.status !== 200) { stop(failText(r)); return; }
+          clock = Math.max(clock, r.data.clock || 0);
           live = null; take(r.data.live);
           stopped = false;
           schedule();
-        }, function () { if (fromPoll) schedule(); });
+        }, function () { stop('Live updates unavailable. Press Reload to retry.'); });
       }
 
       function build() {
@@ -714,9 +726,8 @@
         build: build,
         sheetChanged: render,
         start: function () {
-          if (started && !stopped) { refresh(false); return; }
           started = true;
-          refresh(false);
+          refresh();
         },
         stop: function () { stop(''); }
       };
@@ -732,31 +743,36 @@
       dirtyEl.hidden = true;
       saveBtn = el('button', { type: 'button', class: 'primary', 'data-party-save': '', 'data-party-loaded': '' }, 'Save to party');
       var reloadBtn = el('button', { type: 'button', 'data-party-reload': '', 'data-party-loaded': '' }, 'Reload');
-      var lockBtn = el('button', { type: 'button', class: 'ghost', 'data-party-lock': '', 'data-party-loaded': '' }, 'Forget PIN');
+      var switchBtn = el('button', { type: 'button', class: 'ghost', 'data-switch': '' }, 'Switch / log out');
       var roster = el('a', { href: 'party/', class: 'party-meta' }, 'Party roster');
       var dashboard = el('a', { href: 'party/table/', class: 'party-meta' }, 'Table');
-      [saveBtn, reloadBtn, lockBtn].forEach(function (b) { b.hidden = true; });
+      [saveBtn, reloadBtn].forEach(function (b) { b.hidden = true; });
 
-      var form = el('form', { class: 'party-pin', autocomplete: 'off' });
-      var field = el('div', { class: 'field' });
-      field.appendChild(el('label', { for: 'party-pin-input' }, 'Party PIN (the DM enters the DM PIN)'));
-      var input = el('input', { type: 'password', id: 'party-pin-input', autocomplete: 'current-password', required: '' });
-      field.appendChild(input);
-      form.appendChild(field);
-      form.appendChild(el('button', { type: 'submit', class: 'primary' }, 'Open sheet'));
-      form.addEventListener('submit', function (e) { e.preventDefault(); if (input.value) open(input.value); });
-
+      var choiceAlert = el('p', { class: 'party-msg warn', role: 'alert', 'data-choice-changed': '' },
+        'Your selection changed in another tab. Your edits are still here. Select ' + window.RF_PARTY_ACCESS.name +
+        ' again in that tab to save, or export JSON to keep a copy.');
+      choiceAlert.hidden = true;
       msg = el('p', { class: 'party-msg muted', role: 'status', 'aria-live': 'polite' });
       msg.hidden = true;
       featsEl = el('div', { class: 'party-feats', 'data-party-feats': '' });
       featsEl.hidden = true;
 
-      [titleEl, metaEl, roster, dashboard, el('span', { class: 'spacer' }), dirtyEl, saveBtn, reloadBtn, lockBtn, form, msg, featsEl].forEach(function (n) { bar.appendChild(n); });
+      [titleEl, metaEl, roster, dashboard, el('span', { class: 'spacer' }), dirtyEl, saveBtn, reloadBtn, switchBtn, choiceAlert, msg, featsEl].forEach(function (n) { bar.appendChild(n); });
       var toolbar = document.querySelector('.toolbar');
       toolbar.parentNode.insertBefore(bar, toolbar);
       reference = el('div', { class: 'party-reference noprint' });
       toolbar.parentNode.insertBefore(reference, toolbar);
-      toolbar.parentNode.insertBefore(table.build(), toolbar);
+      var panel = table.build();
+      toolbar.parentNode.insertBefore(panel, toolbar);
+      // Mobile browsers may skip beforeunload. Keep dirty sheets available
+      // for export and resume edits if the same role is selected again.
+      watchChoice(function (changed) {
+        if (changed && !isDirty()) { location.replace(landing); return; }
+        choiceAlert.hidden = !changed;
+        saveBtn.disabled = changed || state.saving;
+        reloadBtn.disabled = changed;
+        panel.inert = featsEl.inert = changed;
+      });
       toolbar.parentNode.insertBefore(el('h2', { class: 'editor-title noprint' }, 'Character editor'), toolbar);
 
       // The solo builder scrolls to the page top after changing steps. In party
@@ -769,9 +785,9 @@
 
       saveBtn.addEventListener('click', save);
       reloadBtn.addEventListener('click', reload);
-      lockBtn.addEventListener('click', function () {
-        if (isDirty() && !window.confirm('Forget the PIN? Your unsaved changes here will be lost.')) return;
-        state.loaded = false; table.stop(); setPin(''); location.reload();
+      switchBtn.addEventListener('click', function () {
+        if (isDirty() && !window.confirm('Switch or log out? Your unsaved changes here will be lost.')) return;
+        state.loaded = false; table.stop(); logout();
       });
       window.addEventListener('beforeunload', function (e) { if (isDirty()) { e.preventDefault(); e.returnValue = ''; } });
 
@@ -780,8 +796,7 @@
       var steps = document.getElementById('steps');
       if (steps) new MutationObserver(lockStatusFields).observe(steps, { childList: true, subtree: true });
 
-      var pin = getPin();
-      if (pin) open(pin); else input.focus();
+      openSheet();
     }
 
     /* After the Forge's own boot, which also waits for DOMContentLoaded. */
@@ -792,19 +807,58 @@
   /* ================= Roster page ================= */
 
   function rosterPage(list) {
-    var pin = getPin();
-    if (!pin) return;
-    call('GET', 'party', pin).then(function (r) {
+    watchChoice();
+    var message = document.querySelector('[data-choice-message]');
+    var login = document.querySelector('[data-login-dm]');
+    var session = document.querySelector('[data-session]');
+    var requested = new URLSearchParams(location.search).get('character');
+
+    function choose(value, href) {
+      if (actor !== readActor()) { location.reload(); return; }
+      try {
+        localStorage.setItem(ACTOR_KEY, value);
+      } catch (e) {
+        message.textContent = 'Allow site storage in this browser to choose a character or the DM.';
+        return;
+      }
+      location.assign(href);
+    }
+
+    if (actor) {
+      login.hidden = true;
+      session.hidden = false;
+      message.textContent = selected
+        ? 'Playing as ' + selected.name + '. Switch to choose another character or the DM.'
+        : 'Dungeon Master · Open a sheet to edit it or review feat choices.';
+      session.querySelector('button').addEventListener('click', logout);
+    } else {
+      login.addEventListener('click', function () { choose('dm', 'table/'); });
+    }
+    list.querySelectorAll('[data-slug]').forEach(function (item) {
+      var slug = item.getAttribute('data-slug'), link = item.querySelector('a');
+      if (actor && !canEdit(slug)) { item.hidden = true; return; }
+      link.prepend(portrait(slug));
+      if (!actor) {
+        if (slug === requested) link.setAttribute('aria-current', 'true');
+        link.addEventListener('click', function (event) {
+          event.preventDefault();
+          choose(slug, link.href);
+        });
+      }
+    });
+    call('GET', 'party').then(function (r) {
       if (r.status !== 200) return;
       r.data.characters.forEach(function (c) {
+        if (!SLUG_RE.test(c.slug)) return;
         var meta = list.querySelector('[data-slug="' + c.slug + '"] [data-roster-meta]');
         if (!meta) return;
-        var line = 'Level ' + c.level + ' ' + c.cls + (c.subclass ? ' (' + c.subclass + ')' : '');
+        var line = 'Level ' + c.level + ' ' + c.cls + (c.subclass ? ' · ' + c.subclass : '');
         if (c.pendingChoices) line += ' · ' + c.pendingChoices + ' waiting for the DM';
         meta.textContent = line;
       });
     }, function () { /* the static list still works */ });
   }
+
 
   /* ?c= named more than one party character: offer them, load none. */
   function choosePage(slugs) {
@@ -827,12 +881,23 @@
     else document.addEventListener('DOMContentLoaded', show);
   }
 
+  function redirectFromBuilder(url) {
+    // The builder autosaves on its first render, even while a navigation
+    // is pending. Leave the solo character untouched during the redirect.
+    window.RF_PARTY = { active: true, changed: function () {} };
+    location.replace(url);
+  }
+
   var asked = new URLSearchParams(location.search).get('c') || '';
   var roster = document.querySelector('[data-party-roster]');
   if (roster) rosterPage(roster);
   else if (asked && window.RF_APP) {
     var found = resolveCharacter(asked, ROSTER);
     if (found && found.slug && SLUG_RE.test(found.slug)) {
+      if (!canEdit(found.slug)) {
+        redirectFromBuilder(landing + '?character=' + found.slug);
+        return;
+      }
       /* Show the canonical slug in the address bar. */
       if (found.slug !== asked && window.history && history.replaceState) {
         try {

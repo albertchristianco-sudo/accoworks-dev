@@ -1,6 +1,5 @@
 // The Barovia party API (functions/api/forge/[[path]].js) against an
-// in-memory D1 that runs the real migrations and the real seed SQL. The PINs
-// below are test values only; production PINs live in Pages secrets.
+// in-memory D1 that runs the real migrations and the real seed SQL.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -9,21 +8,21 @@ import { onRequest as onRequestForgeHost } from '../functions/ravenloft-forge/ap
 import { buildSeedSQL, ROSTER } from '../scripts/forge-seed.mjs';
 import { createD1 } from './support/d1-fake.mjs';
 
-const PARTY = 'test-party-pin-4821';
-const DM = 'test-dm-pin-9917';
+const PLAYER = 'kaelen-nightshade';
+const DM = 'dm';
 
 function setup(overrides = {}) {
   const DB = createD1();
   DB.raw.exec(buildSeedSQL());
-  return { DB, FORGE_PARTY_PIN: PARTY, FORGE_DM_PIN: DM, ...overrides };
+  return { DB, ...overrides };
 }
 
 let ipCounter = 0;
 const freshIp = () => `203.0.113.${(ipCounter++ % 250) + 1}`;
 
-async function call(env, method, path, { pin, body, raw, ip = freshIp(), headers = {}, handler = onRequest, base = '/api/forge' } = {}) {
+async function call(env, method, path, { actor, body, raw, ip = freshIp(), headers = {}, handler = onRequest, base = '/api/forge' } = {}) {
   const h = { 'cf-connecting-ip': ip, ...headers };
-  if (pin !== undefined) h.authorization = `Bearer ${pin}`;
+  if (actor !== undefined) h['x-forge-actor'] = actor;
   let payload;
   if (raw !== undefined) payload = raw;
   else if (body !== undefined) payload = JSON.stringify(body);
@@ -37,15 +36,15 @@ async function call(env, method, path, { pin, body, raw, ip = freshIp(), headers
 }
 
 // Kaelen at level 4 with a feat at the level 4 improvement and a reason.
-async function levelUpKaelen(env, { feat = 'War Caster', why = 'He keeps casting with a blade in hand.', status = 'pending', pin = PARTY, version } = {}) {
-  const got = await call(env, 'GET', '/c/kaelen-nightshade', { pin });
+async function levelUpKaelen(env, { feat = 'War Caster', why = 'He keeps casting with a blade in hand.', status = 'pending', actor = PLAYER, version } = {}) {
+  const got = await call(env, 'GET', '/c/kaelen-nightshade', { actor });
   const sheet = got.json.sheet;
   sheet.level = 4;
   sheet.asiMode = 'feat';
   sheet.asiFeat = feat;
   sheet.featNotes = { asi: { link: 'https://5e.tools/feats.html#war%20caster_xphb', why, status } };
   return call(env, 'PUT', '/c/kaelen-nightshade/sheet', {
-    pin, body: { sheet, expectedVersion: version ?? got.json.sheetVersion },
+    actor, body: { sheet, expectedVersion: version ?? got.json.sheetVersion },
   });
 }
 
@@ -53,48 +52,40 @@ async function levelUpKaelen(env, { feat = 'War Caster', why = 'He keeps casting
 // loaded (as party.js does): the server refuses it if the choice changed.
 async function dmDecide(env, status, { slot = 'asi', slug = 'kaelen-nightshade', signature } = {}) {
   if (signature === undefined) {
-    const got = await call(env, 'GET', '/c/' + slug, { pin: DM });
+    const got = await call(env, 'GET', '/c/' + slug, { actor: DM });
     signature = (got.json.feats.find((f) => f.slot === slot) || {}).signature;
   }
-  return call(env, 'POST', `/c/${slug}/feat/${slot}`, { pin: DM, body: { status, signature } });
+  return call(env, 'POST', `/c/${slug}/feat/${slot}`, { actor: DM, body: { status, signature } });
 }
 
-test('health answers without a PIN, so the routing can be checked from outside', async () => {
+test('health answers publicly, so the routing can be checked from outside', async () => {
   const env = setup();
   const r = await call(env, 'GET', '/health');
   assert.equal(r.status, 200);
   assert.deepEqual(r.json, { ok: true });
 });
 
-test('every party route needs a PIN: none gives 401', async () => {
-  const env = setup();
-  for (const [method, path, body] of [
-    ['GET', '/party'], ['GET', '/c/kaelen-nightshade'],
-    ['PUT', '/c/kaelen-nightshade/sheet', { sheet: {}, expectedVersion: 1 }],
-    ['POST', '/c/kaelen-nightshade/feat/asi', { status: 'approved' }],
-  ]) {
-    const r = await call(env, method, path, { body });
-    assert.equal(r.status, 401, `${method} ${path}`);
-    assert.equal(r.headers.get('cache-control'), 'no-store');
-    assert.equal(r.headers.get('www-authenticate'), 'Bearer');
+test('public reads and scoped writes work on both Forge mounts without configuration', async () => {
+  for (const [handler, base] of [[onRequest, '/api/forge'], [onRequestForgeHost, '/ravenloft-forge/api/forge']]) {
+    const env = setup();
+    const send = (method, path, actor, body) => call(env, method, path, { actor, body, handler, base });
+    const path = '/c/' + PLAYER;
+    const got = await send('GET', path);
+    assert.equal(got.status, 200);
+    assert.equal(got.headers.get('cache-control'), 'no-store');
+    const body = { expectedVersion: 1, sheet: got.json.sheet };
+    for (const actor of [undefined, 'party', 'silas-crane', 'DM', 'dm,kaelen-nightshade', 'x'.repeat(300)]) {
+      const refused = await send('PUT', path + '/sheet', actor, body);
+      assert.equal(refused.status, 403);
+      assert.equal(refused.headers.get('cache-control'), 'no-store');
+    }
+    assert.equal((await send('PUT', path + '/sheet', PLAYER, body)).status, 200);
+    assert.equal((await send('PUT', path + '/sheet', DM, { ...body, expectedVersion: 2 })).status, 200);
   }
 });
 
-test('a wrong PIN gives 401 and is never echoed back', async () => {
-  const env = setup();
-  for (const pin of ['nope', PARTY + 'x', PARTY.slice(0, -1), '', DM.toUpperCase()]) {
-    const r = await call(env, 'GET', '/party', { pin });
-    assert.equal(r.status, 401, `pin ${JSON.stringify(pin)}`);
-    if (pin) assert.ok(!r.text.includes(pin));
-  }
-});
-
-test('the server refuses to run when either PIN is not configured, or both are the same', async () => {
-  for (const env of [setup({ FORGE_PARTY_PIN: '' }), setup({ FORGE_DM_PIN: undefined }), setup({ FORGE_DM_PIN: PARTY })]) {
-    const r = await call(env, 'GET', '/party', { pin: PARTY });
-    assert.equal(r.status, 503);
-    assert.ok(!r.text.includes(PARTY));
-  }
+test('a missing database binding still returns 503', async () => {
+  assert.equal((await call({}, 'GET', '/party')).status, 503);
 });
 
 test('the roster is exactly the six current characters, with no Mortimer', async () => {
@@ -102,7 +93,7 @@ test('the roster is exactly the six current characters, with no Mortimer', async
     'baldwin-eisenstrom', 'eldrad-eldradsson', 'erwin-eisenstrom', 'kaelen-nightshade', 'karne-blackbeard', 'silas-crane',
   ]);
   const env = setup();
-  const r = await call(env, 'GET', '/party', { pin: PARTY });
+  const r = await call(env, 'GET', '/party', { actor: PLAYER });
   assert.equal(r.status, 200);
   assert.equal(r.json.role, 'party');
   const first = r.json.characters.map((c) => c.name.replace(/^Doctor /, '').split(' ')[0]).sort();
@@ -118,9 +109,9 @@ test('the roster page links exactly the six party sheets', async () => {
   assert.deepEqual(links, ROSTER);
 });
 
-test('the party PIN reads a sheet as a Forge v3 state', async () => {
+test('a player reads a sheet as a Forge v3 state', async () => {
   const env = setup();
-  const r = await call(env, 'GET', '/c/kaelen-nightshade', { pin: PARTY });
+  const r = await call(env, 'GET', '/c/kaelen-nightshade', { actor: PLAYER });
   assert.equal(r.status, 200);
   assert.equal(r.headers.get('cache-control'), 'no-store');
   assert.equal(r.json.slug, 'kaelen-nightshade');
@@ -135,27 +126,27 @@ test('the party PIN reads a sheet as a Forge v3 state', async () => {
 test('an unknown or malformed character is 404, not a crash', async () => {
   const env = setup();
   for (const slug of ['mortimer-vale', 'KAELEN', 'a%20b', 'x'.repeat(80)]) {
-    const r = await call(env, 'GET', '/c/' + slug, { pin: PARTY });
+    const r = await call(env, 'GET', '/c/' + slug, { actor: PLAYER });
     assert.equal(r.status, 404, slug);
   }
-  assert.equal((await call(env, 'GET', '/nothing-here', { pin: PARTY })).status, 404);
+  assert.equal((await call(env, 'GET', '/nothing-here', { actor: PLAYER })).status, 404);
 });
 
 test('wrong methods are 405', async () => {
   const env = setup();
-  assert.equal((await call(env, 'DELETE', '/c/kaelen-nightshade', { pin: DM })).status, 405);
-  assert.equal((await call(env, 'GET', '/c/kaelen-nightshade/sheet', { pin: DM })).status, 405);
-  assert.equal((await call(env, 'PUT', '/party', { pin: DM })).status, 405);
+  assert.equal((await call(env, 'DELETE', '/c/kaelen-nightshade', { actor: DM })).status, 405);
+  assert.equal((await call(env, 'GET', '/c/kaelen-nightshade/sheet', { actor: DM })).status, 405);
+  assert.equal((await call(env, 'PUT', '/party', { actor: DM })).status, 405);
 });
 
-test('the party PIN levels Kaelen to 4 with a feat: saved, versioned, feat pending', async () => {
+test('a player levels Kaelen to 4 with a feat: saved, versioned, feat pending', async () => {
   const env = setup();
   const put = await levelUpKaelen(env);
   assert.equal(put.status, 200, put.text);
   assert.equal(put.json.sheetVersion, 2);
   assert.deepEqual(put.json.feats.map((f) => [f.slot, f.kind, f.featName, f.status]), [['asi', 'feat', 'War Caster', 'pending']]);
 
-  const got = await call(env, 'GET', '/c/kaelen-nightshade', { pin: PARTY });
+  const got = await call(env, 'GET', '/c/kaelen-nightshade', { actor: PLAYER });
   assert.equal(got.json.sheet.level, 4);
   assert.equal(got.json.sheet.asiFeat, 'War Caster');
   assert.equal(got.json.sheetVersion, 2);
@@ -169,9 +160,9 @@ test('the party PIN levels Kaelen to 4 with a feat: saved, versioned, feat pendi
 
 test('an ability score improvement is recorded as kind asi', async () => {
   const env = setup();
-  const got = await call(env, 'GET', '/c/kaelen-nightshade', { pin: PARTY });
+  const got = await call(env, 'GET', '/c/kaelen-nightshade', { actor: PLAYER });
   const sheet = { ...got.json.sheet, level: 4, asiMode: 'plus1plus1', asiBumpA: 'cha', asiBumpB: 'con' };
-  const put = await call(env, 'PUT', '/c/kaelen-nightshade/sheet', { pin: PARTY, body: { sheet, expectedVersion: 1 } });
+  const put = await call(env, 'PUT', '/c/kaelen-nightshade/sheet', { actor: PLAYER, body: { sheet, expectedVersion: 1 } });
   assert.equal(put.status, 200, put.text);
   assert.deepEqual(put.json.feats.map((f) => [f.slot, f.kind, f.featName, f.status]), [['asi', 'asi', '+1 CHA, +1 CON', 'pending']]);
 });
@@ -183,41 +174,41 @@ test('a party save cannot approve its own feat: the status is forced back to pen
   assert.equal(put.json.feats[0].status, 'pending');
   const stored = env.DB.raw.prepare("SELECT sheet_json FROM characters WHERE slug = 'kaelen-nightshade'").get();
   assert.ok(!stored.sheet_json.includes('approved'), 'no approved status is stored in the sheet');
-  const got = await call(env, 'GET', '/c/kaelen-nightshade', { pin: PARTY });
+  const got = await call(env, 'GET', '/c/kaelen-nightshade', { actor: PLAYER });
   assert.equal(got.json.sheet.featNotes.asi.status, 'pending');
 });
 
 test('featNoteFor (the approved feat name) is server-owned: a spoofed one is dropped, a DM approval sets it', async () => {
   const env = setup();
-  const got = await call(env, 'GET', '/c/kaelen-nightshade', { pin: PARTY });
+  const got = await call(env, 'GET', '/c/kaelen-nightshade', { actor: PLAYER });
   const sheet = {
     ...got.json.sheet, level: 4, asiMode: 'feat', asiFeat: 'War Caster',
     featNotes: { asi: { link: '', why: 'Blade and Hex.', status: 'approved' } }, featNoteFor: { asi: 'War Caster' },
   };
-  const put = await call(env, 'PUT', '/c/kaelen-nightshade/sheet', { pin: PARTY, body: { sheet, expectedVersion: 1 } });
+  const put = await call(env, 'PUT', '/c/kaelen-nightshade/sheet', { actor: PLAYER, body: { sheet, expectedVersion: 1 } });
   assert.equal(put.status, 200);
   const stored = env.DB.raw.prepare("SELECT sheet_json FROM characters WHERE slug = 'kaelen-nightshade'").get();
   assert.ok(!('featNoteFor' in JSON.parse(stored.sheet_json)));
-  let read = await call(env, 'GET', '/c/kaelen-nightshade', { pin: PARTY });
+  let read = await call(env, 'GET', '/c/kaelen-nightshade', { actor: PLAYER });
   assert.equal(read.json.sheet.featNoteFor, undefined);
   assert.equal(read.json.sheet.featNotes.asi.status, 'pending');
 
   await dmDecide(env, 'approved');
-  read = await call(env, 'GET', '/c/kaelen-nightshade', { pin: PARTY });
+  read = await call(env, 'GET', '/c/kaelen-nightshade', { actor: PLAYER });
   assert.deepEqual(read.json.sheet.featNoteFor, { asi: 'War Caster' });
   assert.equal(read.json.sheet.featNotes.asi.status, 'approved');
 });
 
-test('the party PIN trying to approve a feat gets 403 and changes nothing', async () => {
+test('a player trying to approve a feat gets 403 and changes nothing', async () => {
   const env = setup();
   await levelUpKaelen(env);
-  const r = await call(env, 'POST', '/c/kaelen-nightshade/feat/asi', { pin: PARTY, body: { status: 'approved' } });
+  const r = await call(env, 'POST', '/c/kaelen-nightshade/feat/asi', { actor: PLAYER, body: { status: 'approved' } });
   assert.equal(r.status, 403);
-  const got = await call(env, 'GET', '/c/kaelen-nightshade', { pin: PARTY });
+  const got = await call(env, 'GET', '/c/kaelen-nightshade', { actor: PLAYER });
   assert.equal(got.json.feats[0].status, 'pending');
 });
 
-test('the DM PIN approves a feat; the sheet then reads approved, without a version bump', async () => {
+test('the DM approves a feat; the sheet then reads approved, without a version bump', async () => {
   const env = setup();
   await levelUpKaelen(env);
   const r = await dmDecide(env, 'approved');
@@ -225,12 +216,12 @@ test('the DM PIN approves a feat; the sheet then reads approved, without a versi
   assert.equal(r.json.feat.status, 'approved');
   assert.ok(r.json.feat.decidedAt);
 
-  const got = await call(env, 'GET', '/c/kaelen-nightshade', { pin: PARTY });
+  const got = await call(env, 'GET', '/c/kaelen-nightshade', { actor: PLAYER });
   assert.equal(got.json.feats[0].status, 'approved');
   assert.equal(got.json.sheet.featNotes.asi.status, 'approved');
   assert.equal(got.json.sheetVersion, 2, 'approval does not make an open player page stale');
 
-  const party = await call(env, 'GET', '/party', { pin: DM });
+  const party = await call(env, 'GET', '/party', { actor: DM });
   assert.equal(party.json.role, 'dm');
 });
 
@@ -242,9 +233,9 @@ test('the DM can reject, and can set a decision back to pending', async () => {
     assert.equal(r.status, 200);
     assert.equal(r.json.feat.status, status);
   }
-  const bad = await call(env, 'POST', '/c/kaelen-nightshade/feat/asi', { pin: DM, body: { status: 'maybe' } });
+  const bad = await call(env, 'POST', '/c/kaelen-nightshade/feat/asi', { actor: DM, body: { status: 'maybe' } });
   assert.equal(bad.status, 400);
-  const none = await call(env, 'POST', '/c/kaelen-nightshade/feat/asi8', { pin: DM, body: { status: 'approved', signature: 'a'.repeat(64) } });
+  const none = await call(env, 'POST', '/c/kaelen-nightshade/feat/asi8', { actor: DM, body: { status: 'approved', signature: 'a'.repeat(64) } });
   assert.equal(none.status, 404);
 });
 
@@ -268,9 +259,9 @@ test('an approved feat stays approved when the player edits the note, and resets
 test('dropping back below level 4 removes the feat choice', async () => {
   const env = setup();
   await levelUpKaelen(env);
-  const got = await call(env, 'GET', '/c/kaelen-nightshade', { pin: PARTY });
+  const got = await call(env, 'GET', '/c/kaelen-nightshade', { actor: PLAYER });
   const sheet = { ...got.json.sheet, level: 3, asiMode: '', asiFeat: '', featNotes: {} };
-  const put = await call(env, 'PUT', '/c/kaelen-nightshade/sheet', { pin: PARTY, body: { sheet, expectedVersion: got.json.sheetVersion } });
+  const put = await call(env, 'PUT', '/c/kaelen-nightshade/sheet', { actor: PLAYER, body: { sheet, expectedVersion: got.json.sheetVersion } });
   assert.equal(put.status, 200);
   assert.deepEqual(put.json.feats, []);
 });
@@ -282,21 +273,21 @@ test('a stale expectedVersion gets 409 and the newer sheet is kept', async () =>
   const stale = await levelUpKaelen(env, { version: 1, feat: 'Lucky' });
   assert.equal(stale.status, 409);
   assert.equal(stale.json.sheetVersion, 2);
-  const got = await call(env, 'GET', '/c/kaelen-nightshade', { pin: PARTY });
+  const got = await call(env, 'GET', '/c/kaelen-nightshade', { actor: PLAYER });
   assert.equal(got.json.sheet.asiFeat, 'War Caster');
   assert.equal(got.json.sheetVersion, 2);
 });
 
 test('a save without a numeric expectedVersion is refused', async () => {
   const env = setup();
-  const got = await call(env, 'GET', '/c/kaelen-nightshade', { pin: PARTY });
-  const r = await call(env, 'PUT', '/c/kaelen-nightshade/sheet', { pin: PARTY, body: { sheet: got.json.sheet } });
+  const got = await call(env, 'GET', '/c/kaelen-nightshade', { actor: PLAYER });
+  const r = await call(env, 'PUT', '/c/kaelen-nightshade/sheet', { actor: PLAYER, body: { sheet: got.json.sheet } });
   assert.equal(r.status, 400);
 });
 
 test('only a Forge v3 character is accepted as a sheet', async () => {
   const env = setup();
-  const got = await call(env, 'GET', '/c/kaelen-nightshade', { pin: PARTY });
+  const got = await call(env, 'GET', '/c/kaelen-nightshade', { actor: PLAYER });
   const base = got.json.sheet;
   const bad = [
     ['not json', { raw: '{nope' }],
@@ -309,45 +300,47 @@ test('only a Forge v3 character is accepted as a sheet', async () => {
     ['script link', { body: { sheet: { ...base, level: 4, asiMode: 'feat', asiFeat: 'Lucky', featNotes: { asi: { link: 'javascript:alert(1)', why: 'x' } } }, expectedVersion: 1 } }],
   ];
   for (const [label, opts] of bad) {
-    const r = await call(env, 'PUT', '/c/kaelen-nightshade/sheet', { pin: PARTY, ...opts });
+    const r = await call(env, 'PUT', '/c/kaelen-nightshade/sheet', { actor: PLAYER, ...opts });
     assert.equal(r.status, 400, label);
   }
-  const after = await call(env, 'GET', '/c/kaelen-nightshade', { pin: PARTY });
+  const after = await call(env, 'GET', '/c/kaelen-nightshade', { actor: PLAYER });
   assert.equal(after.json.sheetVersion, 1);
 });
 
 test('a body over the cap is refused with 413, by header or by size', async () => {
   const env = setup();
-  const got = await call(env, 'GET', '/c/kaelen-nightshade', { pin: PARTY });
+  const got = await call(env, 'GET', '/c/kaelen-nightshade', { actor: PLAYER });
   const huge = { sheet: { ...got.json.sheet, appearance: 'x'.repeat(LIMITS.maxBodyBytes) }, expectedVersion: 1 };
-  const r = await call(env, 'PUT', '/c/kaelen-nightshade/sheet', { pin: PARTY, body: huge });
+  const r = await call(env, 'PUT', '/c/kaelen-nightshade/sheet', { actor: PLAYER, body: huge });
   assert.equal(r.status, 413);
   const declared = await call(env, 'PUT', '/c/kaelen-nightshade/sheet', {
-    pin: PARTY, raw: '{}', headers: { 'content-length': String(LIMITS.maxBodyBytes + 1) },
+    actor: PLAYER, raw: '{}', headers: { 'content-length': String(LIMITS.maxBodyBytes + 1) },
   });
   assert.equal(declared.status, 413);
 });
 
-test('repeated wrong PINs from one address are rate limited, even if the right PIN follows', async () => {
+test('ordinary public reads are still limited per address and IPv6 /64', async () => {
   const env = setup();
-  const ip = '198.51.100.7';
-  for (let i = 0; i < LIMITS.failedAuth.max; i++) {
-    assert.equal((await call(env, 'GET', '/party', { pin: 'guess' + i, ip })).status, 401);
+  const read = (ip) => call(env, 'GET', '/party', { ip });
+  for (let i = 0; i < LIMITS.reads.max; i++) {
+    assert.equal((await read('2001:db8:aa:bb::' + (i + 1).toString(16))).status, 200);
   }
-  const locked = await call(env, 'GET', '/party', { pin: PARTY, ip });
-  assert.equal(locked.status, 429);
-  assert.ok(locked.headers.get('retry-after'));
-  assert.equal((await call(env, 'GET', '/party', { pin: PARTY, ip: '198.51.100.8' })).status, 200, 'another address is unaffected');
+  for (const ip of ['2001:db8:aa:bb:ffff:1:2:3', '2001:0db8:00aa:00bb:0000:0000:0000:0099']) {
+    const limited = await read(ip);
+    assert.equal(limited.status, 429);
+    assert.ok(Number(limited.headers.get('retry-after')) > 0);
+  }
+  assert.equal((await read('2001:db8:aa:cc::1')).status, 200);
 });
 
 test('saves are rate limited per address', async () => {
   const env = setup();
   const ip = '198.51.100.9';
-  const got = await call(env, 'GET', '/c/kaelen-nightshade', { pin: PARTY, ip });
+  const got = await call(env, 'GET', '/c/kaelen-nightshade', { actor: PLAYER, ip });
   let version = got.json.sheetVersion;
   let last;
   for (let i = 0; i <= LIMITS.writes.max; i++) {
-    last = await call(env, 'PUT', '/c/kaelen-nightshade/sheet', { pin: PARTY, ip, body: { sheet: got.json.sheet, expectedVersion: version } });
+    last = await call(env, 'PUT', '/c/kaelen-nightshade/sheet', { actor: PLAYER, ip, body: { sheet: got.json.sheet, expectedVersion: version } });
     if (last.status !== 200) break;
     version = last.json.sheetVersion;
   }
@@ -357,7 +350,7 @@ test('saves are rate limited per address', async () => {
 
 test('the forge.accoworks.dev rewrite path reaches the same API', async () => {
   const env = setup();
-  const r = await call(env, 'GET', '/party', { pin: PARTY, handler: onRequestForgeHost, base: '/ravenloft-forge/api/forge' });
+  const r = await call(env, 'GET', '/party', { actor: PLAYER, handler: onRequestForgeHost, base: '/ravenloft-forge/api/forge' });
   assert.equal(r.status, 200);
   assert.equal(r.json.characters.length, 6);
 });
@@ -366,16 +359,16 @@ test('the seed never overwrites a sheet that is already in the database', async 
   const env = setup();
   await levelUpKaelen(env);
   env.DB.raw.exec(buildSeedSQL());
-  const got = await call(env, 'GET', '/c/kaelen-nightshade', { pin: PARTY });
+  const got = await call(env, 'GET', '/c/kaelen-nightshade', { actor: PLAYER });
   assert.equal(got.json.sheet.level, 4);
   assert.equal(got.json.sheetVersion, 2);
 });
 
 /* ---------- review round 1 ---------- */
 
-const kaelen = async (env) => (await call(env, 'GET', '/c/kaelen-nightshade', { pin: PARTY })).json;
+const kaelen = async (env) => (await call(env, 'GET', '/c/kaelen-nightshade', { actor: PLAYER })).json;
 const putKaelen = (env, sheet, expectedVersion = 1, opts = {}) =>
-  call(env, 'PUT', '/c/kaelen-nightshade/sheet', { pin: PARTY, body: { sheet, expectedVersion }, ...opts });
+  call(env, 'PUT', '/c/kaelen-nightshade/sheet', { actor: PLAYER, body: { sheet, expectedVersion }, ...opts });
 
 test('a sheet with HTML in rolls or hpRolls is refused with 400 (stored XSS)', async () => {
   const env = setup();
@@ -434,8 +427,8 @@ test('the shapes the Forge itself produces are still accepted', async () => {
 test('every seeded party sheet saves back unchanged', async () => {
   const env = setup();
   for (const slug of ROSTER) {
-    const got = await call(env, 'GET', '/c/' + slug, { pin: PARTY });
-    const put = await call(env, 'PUT', `/c/${slug}/sheet`, { pin: PARTY, body: { sheet: got.json.sheet, expectedVersion: 1 } });
+    const got = await call(env, 'GET', '/c/' + slug, { actor: PLAYER });
+    const put = await call(env, 'PUT', `/c/${slug}/sheet`, { actor: slug, body: { sheet: got.json.sheet, expectedVersion: 1 } });
     assert.equal(put.status, 200, `${slug}: ${put.text}`);
   }
 });
@@ -462,57 +455,6 @@ test("a save drops the builder's step, so it never moves anyone else's page", as
   const stored = JSON.parse(env.DB.raw.prepare("SELECT sheet_json FROM characters WHERE slug = 'kaelen-nightshade'").get().sheet_json);
   assert.ok(!('step' in stored));
   assert.ok(!('step' in (await kaelen(env)).sheet));
-});
-
-test('a missing or oversized PIN is 401 without touching D1', async () => {
-  let touched = 0;
-  const env = setup();
-  const real = env.DB;
-  env.DB = { ...real, prepare(sql) { touched++; return real.prepare(sql); }, batch(s) { touched++; return real.batch(s); } };
-  for (const pin of [undefined, '', 'x'.repeat(300)]) {
-    const r = await call(env, 'GET', '/party', { pin });
-    assert.equal(r.status, 401, `pin length ${pin && pin.length}`);
-  }
-  assert.equal(touched, 0, 'no D1 call before the PIN is known to be well formed');
-});
-
-test('a parallel burst of wrong PINs from one address tests at most the limit', async () => {
-  const env = setup();
-  const ip = '198.51.100.40';
-  const burst = await Promise.all(Array.from({ length: 40 }, (_, i) => call(env, 'GET', '/party', { pin: 'burst' + i, ip })));
-  const tested = burst.filter((r) => r.status === 401).length;
-  assert.ok(tested <= LIMITS.failedAuth.max, `${tested} PINs were tested, limit ${LIMITS.failedAuth.max}`);
-  assert.equal(burst.filter((r) => r.status === 429).length, 40 - tested);
-});
-
-test('IPv6 addresses share one wrong-PIN bucket per /64', async () => {
-  const env = setup();
-  for (let i = 0; i < LIMITS.failedAuth.max; i++) {
-    const r = await call(env, 'GET', '/party', { pin: 'v6-' + i, ip: `2001:db8:aa:bb::${(i + 1).toString(16)}` });
-    assert.equal(r.status, 401);
-  }
-  const rotated = await call(env, 'GET', '/party', { pin: 'v6-next', ip: '2001:db8:aa:bb:ffff:1:2:3' });
-  assert.equal(rotated.status, 429, 'another address in the same /64 is still locked');
-  const expanded = await call(env, 'GET', '/party', { pin: 'v6-next', ip: '2001:0db8:00aa:00bb:0000:0000:0000:0099' });
-  assert.equal(expanded.status, 429, 'the same /64 written out in full');
-  const other = await call(env, 'GET', '/party', { pin: PARTY, ip: '2001:db8:aa:cc::1' });
-  assert.equal(other.status, 200, 'a different /64 is unaffected');
-});
-
-test('many wrong PINs across addresses raise a global alarm; a correct PIN still works', async () => {
-  const env = setup();
-  const { alarm, perAddressUnderAlarm } = LIMITS.failedAuthGlobal;
-  assert.ok(perAddressUnderAlarm < LIMITS.failedAuth.max);
-  for (let i = 0; i < alarm; i++) {
-    await call(env, 'GET', '/party', { pin: 'spray' + i, ip: `192.0.2.${(i % 200) + 1}` });
-  }
-  const ip = '198.51.100.77';
-  const tries = [];
-  for (let i = 0; i < LIMITS.failedAuth.max; i++) tries.push((await call(env, 'GET', '/party', { pin: 'late' + i, ip })).status);
-  assert.equal(tries.filter((s) => s === 401).length, perAddressUnderAlarm, `under the alarm a fresh address gets ${perAddressUnderAlarm} guess(es): ${tries}`);
-  const party = await call(env, 'GET', '/party', { pin: PARTY, ip: '198.51.100.78' });
-  assert.equal(party.status, 200, 'the party PIN from a clean address still works');
-  for (let i = 0; i < 5; i++) assert.equal((await call(env, 'GET', '/party', { pin: DM, ip: '198.51.100.79' })).status, 200, 'and keeps working');
 });
 
 test('a failed save changes nothing: the sheet, its history and its feat choices move together', async () => {
@@ -579,13 +521,13 @@ test('party.js cleans a loaded sheet before the Forge hydrates it: numbers only,
 /* ---------- review round 2 ---------- */
 
 // Kaelen at level 4 with a patch on top (a feat, its options, ...).
-async function saveKaelen(env, patch, pin = PARTY) {
-  const got = await call(env, 'GET', '/c/kaelen-nightshade', { pin });
+async function saveKaelen(env, patch, actor = PLAYER) {
+  const got = await call(env, 'GET', '/c/kaelen-nightshade', { actor });
   const sheet = { ...got.json.sheet, level: 4, ...patch };
-  return call(env, 'PUT', '/c/kaelen-nightshade/sheet', { pin, body: { sheet, expectedVersion: got.json.sheetVersion } });
+  return call(env, 'PUT', '/c/kaelen-nightshade/sheet', { actor, body: { sheet, expectedVersion: got.json.sheetVersion } });
 }
-const featAt = async (env, slot = 'asi', pin = PARTY) =>
-  (await call(env, 'GET', '/c/kaelen-nightshade', { pin })).json.feats.find((f) => f.slot === slot);
+const featAt = async (env, slot = 'asi', actor = PLAYER) =>
+  (await call(env, 'GET', '/c/kaelen-nightshade', { actor })).json.feats.find((f) => f.slot === slot);
 
 // The Forge engine and party.js's cleaner, as the browser runs them.
 async function engine() {
@@ -639,10 +581,10 @@ test('round 2: the DM approves only the choice they saw; a changed choice gives 
   assert.equal(sheet.featNoteFor, undefined);
 
   // Without a signature the decision is refused outright (no old clients: unreleased).
-  const bare = await call(env, 'POST', '/c/kaelen-nightshade/feat/asi', { pin: DM, body: { status: 'approved' } });
+  const bare = await call(env, 'POST', '/c/kaelen-nightshade/feat/asi', { actor: DM, body: { status: 'approved' } });
   assert.equal(bare.status, 400);
   for (const signature of ['', 7, null, ['x']]) {
-    const r = await call(env, 'POST', '/c/kaelen-nightshade/feat/asi', { pin: DM, body: { status: 'approved', signature } });
+    const r = await call(env, 'POST', '/c/kaelen-nightshade/feat/asi', { actor: DM, body: { status: 'approved', signature } });
     assert.equal(r.status, 400, JSON.stringify(signature));
   }
   assert.equal((await featAt(env)).status, 'pending');
@@ -776,7 +718,7 @@ test('round 2: every shape the server accepts loads in the Forge engine without 
   const { run } = await engine();
   const env = setup();
   const sheets = [];
-  for (const slug of ROSTER) sheets.push([slug, slug, (await call(env, 'GET', '/c/' + slug, { pin: PARTY })).json.sheet]);
+  for (const slug of ROSTER) sheets.push([slug, slug, (await call(env, 'GET', '/c/' + slug, { actor: PLAYER })).json.sheet]);
   for (const fx of loadFixtures()) sheets.push(['fixture ' + fx.slug, 'kaelen-nightshade', fx.sheet]);
   const silas = JSON.parse(readFileSync(new URL('./fixtures/character-forge/silas-crane.json', import.meta.url), 'utf8'));
   sheets.push(['fixture silas-crane', 'silas-crane', silas.sheet]);
@@ -795,10 +737,10 @@ test('round 2: every shape the server accepts loads in the Forge engine without 
   for (const [label, patch] of shaped) sheets.push([label, 'kaelen-nightshade', { ...k, ...patch }]);
 
   for (const [label, slug, sheet] of sheets) {
-    const cur = (await call(env, 'GET', '/c/' + slug, { pin: PARTY })).json;
-    const put = await call(env, 'PUT', `/c/${slug}/sheet`, { pin: PARTY, body: { sheet, expectedVersion: cur.sheetVersion } });
+    const cur = (await call(env, 'GET', '/c/' + slug, { actor: PLAYER })).json;
+    const put = await call(env, 'PUT', `/c/${slug}/sheet`, { actor: slug, body: { sheet, expectedVersion: cur.sheetVersion } });
     assert.equal(put.status, 200, `${label}: ${put.text}`);
-    const stored = (await call(env, 'GET', '/c/' + slug, { pin: PARTY })).json.sheet;
+    const stored = (await call(env, 'GET', '/c/' + slug, { actor: PLAYER })).json.sheet;
     assert.doesNotThrow(() => run(stored), `${label} loads in the engine`);
   }
 });
@@ -828,30 +770,6 @@ test('round 2: malformed nested values are either refused or load in the engine 
     }
   }
   assert.ok(refused > 0 && accepted > 0, `refused ${refused}, accepted ${accepted}`);
-});
-
-test('round 2: a refused (429) PIN check does not count toward the global alarm', async () => {
-  const env = setup();
-  const { alarm } = LIMITS.failedAuthGlobal;
-  const ip = '198.51.100.90';
-  for (let i = 0; i < alarm + 20; i++) await call(env, 'GET', '/party', { pin: 'hammer' + i, ip });
-  const other = '198.51.100.91';
-  const tries = [];
-  for (let i = 0; i < LIMITS.failedAuth.max; i++) tries.push((await call(env, 'GET', '/party', { pin: 'other' + i, ip: other })).status);
-  assert.equal(tries.filter((s) => s === 401).length, LIMITS.failedAuth.max, `another address keeps its full allowance: ${tries}`);
-  assert.equal((await call(env, 'GET', '/party', { pin: 'again', ip })).status, 429, 'the hammering address is still locked');
-});
-
-test('round 2: PINs shorter than 8 characters are refused with 503 and a clear message', async () => {
-  for (const env of [setup({ FORGE_PARTY_PIN: '1234567' }), setup({ FORGE_DM_PIN: 'short' })]) {
-    const pin = env.FORGE_PARTY_PIN.length < 8 ? env.FORGE_PARTY_PIN : env.FORGE_DM_PIN;
-    const r = await call(env, 'GET', '/party', { pin });
-    assert.equal(r.status, 503);
-    assert.match(r.json.error, /at least 8 characters/);
-    assert.ok(!r.text.includes(pin));
-  }
-  const ok = setup({ FORGE_PARTY_PIN: '12345678', FORGE_DM_PIN: 'abcdefgh' });
-  assert.equal((await call(ok, 'GET', '/party', { pin: '12345678' })).status, 200);
 });
 
 test('round 2: two saves of the same version in the same millisecond give one 200 and one 409, never 500', async (t) => {
@@ -957,11 +875,11 @@ const PROTO_NAMES = Object.getOwnPropertyNames(Object.prototype);
 // A save of the given sheet, then the stored sheet through the engine:
 // 'refused' (400), 'ok' (loads) or the engine's error.
 async function saveAndLoad(env, run, slug, sheet) {
-  const cur = (await call(env, 'GET', '/c/' + slug, { pin: PARTY })).json;
-  const r = await call(env, 'PUT', `/c/${slug}/sheet`, { pin: PARTY, body: { sheet, expectedVersion: cur.sheetVersion } });
+  const cur = (await call(env, 'GET', '/c/' + slug, { actor: PLAYER })).json;
+  const r = await call(env, 'PUT', `/c/${slug}/sheet`, { actor: slug, body: { sheet, expectedVersion: cur.sheetVersion } });
   if (r.status === 400) return 'refused';
   assert.equal(r.status, 200, r.text);
-  const stored = (await call(env, 'GET', '/c/' + slug, { pin: PARTY })).json.sheet;
+  const stored = (await call(env, 'GET', '/c/' + slug, { actor: PLAYER })).json.sheet;
   try { run(stored); return 'ok'; } catch (e) { return 'THROWS ' + String(e && e.message).slice(0, 80); }
 }
 
@@ -996,7 +914,7 @@ test('round 3: Object.prototype names as feat, list, choice or map names are ref
 test('round 3: speciesAbility must be blank or an ability (Elf lineage casting reads it)', async () => {
   const { run } = await engine();
   const env = setup();
-  const eldrad = (await call(env, 'GET', '/c/eldrad-eldradsson', { pin: PARTY })).json.sheet;
+  const eldrad = (await call(env, 'GET', '/c/eldrad-eldradsson', { actor: PLAYER })).json.sheet;
   // The engine does throw on it, so it must never be stored.
   assert.throws(() => run({ ...eldrad, speciesAbility: 'Bogus' }));
   for (const speciesAbility of ['Bogus', 'toString', 'STR', ' int']) {
@@ -1034,7 +952,7 @@ test('round 3: a seeded fuzz over name fields: every save is refused or loads in
   const subclassesOf = Object.fromEntries(Object.entries(D.CLASSES).map(([n, c]) => [n, Object.keys(c.subclasses || {})]));
   const slugs = ['kaelen-nightshade', 'eldrad-eldradsson', 'karne-blackbeard'];
   const bases = {};
-  for (const slug of slugs) bases[slug] = (await call(env, 'GET', '/c/' + slug, { pin: PARTY })).json.sheet;
+  for (const slug of slugs) bases[slug] = (await call(env, 'GET', '/c/' + slug, { actor: PLAYER })).json.sheet;
   const seen = { refused: 0, ok: 0 }, throws = [];
   for (let i = 0; i < 400; i++) {
     const slug = pick(slugs);
@@ -1070,7 +988,7 @@ test('round 3: a feat signature is a fixed-length hash, so a long choice can sti
   assert.equal(d.status, 200, d.text);
   assert.equal(d.json.feat.status, 'rejected');
   // A signature that is not a hash is refused.
-  const bad = await call(env, 'POST', '/c/kaelen-nightshade/feat/asi', { pin: DM, body: { status: 'approved', signature: 'feat:{}' } });
+  const bad = await call(env, 'POST', '/c/kaelen-nightshade/feat/asi', { actor: DM, body: { status: 'approved', signature: 'feat:{}' } });
   assert.equal(bad.status, 400);
   // party.js sends back exactly what it loaded.
   const { readFileSync } = await import('node:fs');
@@ -1081,30 +999,19 @@ test('round 3: a missing mi or skillPicks signs the same as an empty one', async
   const { readFileSync } = await import('node:fs');
   const env = setup();
   const karne = JSON.parse(readFileSync(new URL('../data/barovia/karne-blackbeard.json', import.meta.url), 'utf8'));
-  const seeded = (await call(env, 'GET', '/c/karne-blackbeard', { pin: PARTY })).json;
+  const seeded = (await call(env, 'GET', '/c/karne-blackbeard', { actor: PLAYER })).json;
   assert.equal(karne.mi, undefined, 'the Karne file has no mi');
   const sheet = { ...seeded.sheet, level: 4, asiMode: 'feat', asiFeat: 'Magic Initiate (Wizard)' };
   delete sheet.mi;
-  const first = await call(env, 'PUT', '/c/karne-blackbeard/sheet', { pin: PARTY, body: { sheet, expectedVersion: seeded.sheetVersion } });
+  const first = await call(env, 'PUT', '/c/karne-blackbeard/sheet', { actor: 'karne-blackbeard', body: { sheet, expectedVersion: seeded.sheetVersion } });
   assert.equal(first.status, 200, first.text);
   assert.equal((await dmDecide(env, 'approved', { slug: 'karne-blackbeard' })).status, 200);
-  const again = await call(env, 'PUT', '/c/karne-blackbeard/sheet', { pin: PARTY, body: { sheet: { ...sheet, mi: {} }, expectedVersion: first.json.sheetVersion } });
+  const again = await call(env, 'PUT', '/c/karne-blackbeard/sheet', { actor: 'karne-blackbeard', body: { sheet: { ...sheet, mi: {} }, expectedVersion: first.json.sheetVersion } });
   assert.equal(again.status, 200, again.text);
   assert.equal(again.json.feats[0].status, 'approved', 'mi: {} is the same choice as no mi');
   const noPicks = { ...sheet, mi: {} };
   delete noPicks.skillPicks;
-  const third = await call(env, 'PUT', '/c/karne-blackbeard/sheet', { pin: PARTY, body: { sheet: noPicks, expectedVersion: again.json.sheetVersion } });
+  const third = await call(env, 'PUT', '/c/karne-blackbeard/sheet', { actor: 'karne-blackbeard', body: { sheet: noPicks, expectedVersion: again.json.sheetVersion } });
   assert.equal(third.status, 200, third.text);
   assert.equal(third.json.feats[0].status, 'approved', 'no skillPicks is the same choice as empty Skilled picks');
-});
-
-test('round 3: a PIN secret with spaces or a newline at either end is refused with 503', async () => {
-  for (const over of [{ FORGE_PARTY_PIN: '1234567 ' }, { FORGE_DM_PIN: 'abcdefgh\n' }, { FORGE_PARTY_PIN: ' 12345678' }]) {
-    const env = setup(over);
-    const pin = (over.FORGE_PARTY_PIN || over.FORGE_DM_PIN).trim();
-    const r = await call(env, 'GET', '/party', { pin });
-    assert.equal(r.status, 503, JSON.stringify(over));
-    assert.match(r.json.error, /space/);
-    assert.ok(!r.text.includes(pin));
-  }
 });

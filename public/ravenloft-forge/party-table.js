@@ -1,7 +1,5 @@
 /* Barovia table (party/table/): every character's HP and the initiative
-   order, read through the live state API with the party PIN, then kept up
-   to date with the poll token (no PIN check per poll). Only the DM PIN can
-   change initiative; the server enforces it. Names are written with
+   order. Only the DM choice can change initiative. Names are written with
    textContent only. Max HP comes from the Forge engine's compute(), loaded
    from the Forge page itself, exactly as party sheets compute it. */
 (function () {
@@ -9,39 +7,30 @@
 
   var SCRIPT = document.currentScript;
   var BASE = SCRIPT && SCRIPT.src ? SCRIPT.src : location.href;
-  var API = new URL('api/forge/', BASE).href;
   var FORGE = new URL('./', BASE).href;
-  var PIN_KEY = 'forge-party-pin';
+  var access = window.RF_PARTY_ACCESS;
+  if (!access.actor) { location.replace(new URL('party/', BASE).href); return; }
+  access.watch();
+  var call = access.call;
   var POLL_VISIBLE_MS = 3000, POLL_HIDDEN_MS = 15000;
 
   var $ = function (s) { return document.querySelector(s); };
-  var msg = $('[data-msg]'), form = $('[data-pin-form]'), input = $('#table-pin'), main = $('[data-table]');
+  var msg = $('[data-msg]'), main = $('[data-table]');
   var rows = {};
   document.querySelectorAll('article[data-slug]').forEach(function (card) {
     var slug = card.getAttribute('data-slug');
+    if (!access.canEdit(slug)) card.querySelector('a').removeAttribute('href');
     card.prepend(window.RF_PARTY_PORTRAIT(slug));
     rows[slug] = { card: card, max: null, version: null, live: null };
   });
 
-  var pin = '', token = '', role = '', init = null, timer = 0, engine = null;
+  var role = '', init = null, timer = 0, engine = null;
   var busy = false, initOff = false, retry = $('[data-retry]');
 
-  function getPin() { try { return sessionStorage.getItem(PIN_KEY) || ''; } catch (e) { return ''; } }
-  function setPin(p) { try { if (p) sessionStorage.setItem(PIN_KEY, p); else sessionStorage.removeItem(PIN_KEY); } catch (e) { /* private mode */ } }
   function say(text, warn) { msg.textContent = text || ''; msg.className = warn ? 'warn' : 'muted'; }
 
-  function call(method, path, opts) {
-    var h = {};
-    if (opts.token) h['x-forge-poll'] = opts.token; else h.authorization = 'Bearer ' + pin;
-    var init2 = { method: method, headers: h, cache: 'no-store' };
-    if (opts.body !== undefined) { h['content-type'] = 'application/json'; init2.body = JSON.stringify(opts.body); }
-    return fetch(API + path, init2).then(function (res) {
-      return res.json().catch(function () { return {}; }).then(function (data) { return { status: res.status, data: data }; });
-    });
-  }
   function errorText(r) {
-    if (r.status === 401) return 'That PIN is not right.';
-    if (r.status === 403) return 'Only the DM can do that.';
+    if (r.status === 403) return r.data.error || 'Only the DM can do that.';
     if (r.status === 429) return 'Too many tries from this connection. Wait a few minutes.';
     return (r.data && r.data.error) || 'The party server did not answer.';
   }
@@ -72,7 +61,7 @@
   }
   function loadSheet(slug) {
     if (rows[slug].loading) return rows[slug].loading;
-    rows[slug].loading = Promise.all([loadEngine(), call('GET', 'c/' + slug, {})]).then(function (x) {
+    rows[slug].loading = Promise.all([loadEngine(), call('GET', 'c/' + slug)]).then(function (x) {
       var APP = x[0], r = x[1];
       if (r.status !== 200) return;
       rows[slug].version = r.data.sheetVersion;
@@ -132,9 +121,8 @@
   function send(next) {
     if (busy) return Promise.resolve(false);
     setBusy(true);
-    return call('POST', 'initiative', { body: next }).then(function (r) {
+    return call('POST', 'initiative', next).then(function (r) {
       setBusy(false);
-      if (r.status === 401) { lockOut(errorText(r)); return false; }
       if (r.status !== 200) { say(errorText(r), true); return false; }
       say('');
       init = r.data.initiative;
@@ -143,20 +131,9 @@
     }, function () { setBusy(false); say('Not sent. Check the connection.', true); return false; });
   }
 
-  /* A refused PIN or token: stop polling and ask for the PIN again, so a
-     stale PIN never keeps counting as a wrong one. */
-  function lockOut(text) {
-    clearTimeout(timer);
-    pin = ''; token = '';
-    setPin('');
-    form.hidden = false; main.hidden = true; retry.hidden = true;
-    say(text, true);
-  }
-  /* open() failed for another reason (429, 5xx, network): PIN form + Retry. */
   function cannotOpen(text) {
     clearTimeout(timer);
-    token = '';
-    form.hidden = false; main.hidden = true; retry.hidden = !pin;
+    main.hidden = true; retry.hidden = false;
     say(text, true);
   }
 
@@ -165,11 +142,10 @@
     timer = setTimeout(poll, document.hidden ? POLL_HIDDEN_MS : POLL_VISIBLE_MS);
   }
   function poll() {
-    if (!token) return;
+    if (main.hidden) return;
     var skip = Promise.resolve({ status: 0 });
-    Promise.all([call('GET', 'poll?since=0', { token: token }), initOff ? skip : call('GET', 'initiative', { token: token })]).then(function (x) {
+    Promise.all([call('GET', 'poll?since=0', undefined, true), initOff ? skip : call('GET', 'initiative', undefined, true)]).then(function (x) {
       var p = x[0], i = x[1];
-      if (p.status === 401 || p.status === 403 || i.status === 401 || i.status === 403) { lockOut('Enter the PIN again.'); return false; }
       if (p.status === 503) { clearTimeout(timer); say(errorText(p), true); return false; }
       if (i.status === 503) initOff = true;
       if (p.status === 200) {
@@ -185,26 +161,24 @@
       if (i.status === 200 && !busy && (!init || i.data.initiative.rev !== init.rev)) { init = i.data.initiative; renderInit(); }
       say(p.status === 200 && (i.status === 200 || i.status === 0) ? '' : errorText(p.status === 200 ? i : p), true);
       return true;
-    }, function () { say('Lost the connection; retrying.', true); return true; }).then(function (again) { if (again && token) schedule(); });
+    }, function () { say('Lost the connection; retrying.', true); return true; }).then(function (again) { if (again && !main.hidden) schedule(); });
   }
 
   function open() {
     clearTimeout(timer);
     retry.hidden = true; initOff = false;
     say('Opening the table…');
-    return call('GET', 'initiative', {}).then(function (r) {
-      /* Initiative not set up (503): HP still shows, through the live route's token. */
+    return call('GET', 'initiative').then(function (r) {
+      /* Initiative not set up (503): HP still shows, through the live route. */
       if (r.status !== 503) return r;
       initOff = true;
-      return call('GET', 'c/' + Object.keys(rows)[0] + '/live', {}).then(function (l) {
-        return l.status !== 200 ? l : { status: 200, data: { role: '', pollToken: l.data.pollToken, initiative: { round: 1, turn: 0, order: [], rev: -1 } } };
+      return call('GET', 'c/' + Object.keys(rows)[0] + '/live').then(function (l) {
+        return l.status !== 200 ? l : { status: 200, data: { role: '', initiative: { round: 1, turn: 0, order: [], rev: -1 } } };
       });
     }).then(function (r) {
-      if (r.status === 401 || r.status === 403) { lockOut(errorText(r)); return; }
       if (r.status !== 200) { cannotOpen(errorText(r)); return; }
-      setPin(pin);
-      form.hidden = true; main.hidden = false;
-      role = r.data.role; token = r.data.pollToken; init = r.data.initiative;
+      main.hidden = false;
+      role = r.data.role; init = r.data.initiative;
       $('[data-setup]').open = !init.order.length;
       renderInit();
       Object.keys(rows).forEach(loadSheet);
@@ -212,10 +186,10 @@
     }, function () { cannotOpen('The party server did not answer.'); });
   }
 
-  form.addEventListener('submit', function (e) { e.preventDefault(); if (input.value) { pin = input.value; open(); } });
-  retry.addEventListener('click', function () { if (pin) open(); });
-  $('[data-forget]').addEventListener('click', function () { setPin(''); location.reload(); });
-  document.addEventListener('visibilitychange', function () { if (token && !document.hidden) poll(); });
+  retry.addEventListener('click', open);
+  $('[data-actor]').textContent = access.name;
+  $('[data-switch]').addEventListener('click', access.logout);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) poll(); });
 
   $('[data-next]').addEventListener('click', function () {
     if (!init.order.length) return;
@@ -247,6 +221,5 @@
     if (window.confirm('Clear the whole initiative order?')) send({ round: 1, turn: 0, order: [] });
   });
 
-  pin = getPin();
-  if (pin) open(); else { form.hidden = false; input.focus(); }
+  open();
 })();
