@@ -1,3 +1,5 @@
+import { progressFor, applyProgress, progressChanged, supports } from '../../../src/lib/forge-progress.js';
+
 // Pages Function: the Barovia party's shared Character Forge sheets.
 //
 //   GET  /api/forge/health                 -> { ok }                      public
@@ -65,7 +67,7 @@ const SLOT_RE = /^asi\d{0,2}$/;
 const STATUSES = ['pending', 'approved', 'rejected'];
 const ASI_MODES = ['plus2', 'plus1plus1', 'feat'];
 const ABILITY_RE = /^(str|dex|con|int|wis|cha)$/;
-const MAX_LEVEL = 6;
+const MAX_LEVEL = 20;
 const ABILITIES = ['str', 'dex', 'con', 'int', 'wis', 'cha'];
 const MAX_FEAT_NAME = 120;
 
@@ -202,8 +204,8 @@ function route(seg) {
   if (seg.length === 3 && seg[2] === 'inventory') return { name: 'inventory', slug: seg[1], methods: ['POST'] };
   if (seg.length === 4 && seg[2] === 'feat' && SLOT_RE.test(seg[3])) return { name: 'feat', slug: seg[1], slot: seg[3], methods: ['POST'] };
   if (seg.length === 3 && seg[2] === 'levelup') return { name: 'levelup', slug: seg[1], methods: ['GET'] };
-  if (seg.length === 4 && seg[2] === 'levelup' && SLOT_RE.test(seg[3])) return { name: 'levelup-pick', slug: seg[1], slot: seg[3], methods: ['POST'] };
-  if (seg.length === 5 && seg[2] === 'levelup' && SLOT_RE.test(seg[3]) && seg[4] === 'decide') {
+  if (seg.length === 4 && seg[2] === 'levelup' && (seg[3] === 'progress' || SLOT_RE.test(seg[3]))) return { name: 'levelup-pick', slug: seg[1], slot: seg[3], methods: ['POST'] };
+  if (seg.length === 5 && seg[2] === 'levelup' && (seg[3] === 'progress' || SLOT_RE.test(seg[3])) && seg[4] === 'decide') {
     return { name: 'levelup-decide', slug: seg[1], slot: seg[3], methods: ['POST'] };
   }
   return null;
@@ -263,6 +265,7 @@ function sheetProblem(sheet) {
   if (sheet.v !== 3) return 'The sheet must be a Character Forge v3 state.';
   const level = Number(sheet.level);
   if (!Number.isInteger(level) || level < 1 || level > MAX_LEVEL) return `The level must be 1 to ${MAX_LEVEL}.`;
+  if (level > 6 && !supports(sheet)) return 'This path supports levels 1 to 6.';
   if (typeof sheet.name !== 'string' || !sheet.name.trim() || sheet.name.length > 120) return 'The character needs a name.';
   const shapeProblem = sheetShapeProblem(sheet, level);
   if (shapeProblem) return shapeProblem;
@@ -287,7 +290,7 @@ function sheetShapeProblem(sheet, level) {
   for (const [k, val] of Object.entries(sheet)) {
     if (val === undefined) continue;
     if (!PROSE_FIELDS.includes(k) && protoNameIn(val)) return `The sheet field ${k} holds a name the Forge cannot use.`;
-    let want = SHEET_SHAPE[k];
+    let want = k === 'arcanum' ? 'array' : SHEET_SHAPE[k];
     if (!want && LATER_SLOT_FIELD_RE.test(k)) want = k.endsWith('FeatOpts') ? 'object' : 'string';
     if (!want && (k === 'featNotes' || k === 'featNoteFor')) want = 'object';
     if (!want) return `The sheet has a field the Forge does not know (${k.slice(0, 40)}).`;
@@ -486,7 +489,7 @@ async function readBody(request) {
 
 async function getParty(DB, role) {
   const { results } = await DB.prepare(
-    `SELECT c.slug, c.name, c.sheet_json, c.sheet_version, c.updated_at,
+    `SELECT c.*,
             (SELECT COUNT(*) FROM feat_choices f WHERE f.character_id = c.id AND f.status = 'pending') AS pending
      FROM characters c ORDER BY c.name`,
   ).all();
@@ -504,7 +507,9 @@ async function getParty(DB, role) {
       `SELECT c.slug, COUNT(*) AS n FROM level_picks p JOIN characters c ON c.id = p.character_id WHERE p.status = 'pending' GROUP BY c.slug`,
     ).all();
     const n = Object.fromEntries(lp.map((x) => [x.slug, x.n]));
-    for (const c of characters) c.pendingLevelUps = n[c.slug] || 0;
+    for (const [i, c] of characters.entries()) {
+      c.pendingLevelUps = (n[c.slug] || 0) + Number(JSON.parse(results[i].progress_pick || '{}').status === 'pending');
+    }
   } catch (err) {
     if (!LEVELUP_MISSING_RE.test(String(err && err.message))) throw err;
   }
@@ -573,6 +578,7 @@ async function saveSheetOnce(DB, role, slug, body, sheet) {
   if (role === 'party' && (await levelUpReady(DB))) {
     let stored = {};
     try { stored = JSON.parse(cur.sheet_json); } catch { /* every field reads as blank */ }
+    if (progressChanged(stored, sheet)) return fail(400, 'Use Level up to send your level and spell choices to the DM.');
     if (improvementFieldsChanged(stored, sheet)) {
       return fail(400, 'Ability Score Increases and feats are chosen with the Level up button on your sheet, and the DM approves them there. Press Reload to undo the change here.');
     }
@@ -824,13 +830,65 @@ async function getLevelUp(DB, role, slug) {
   const ctx = await levelUpContext(DB, slug);
   if (!ctx) return fail(404, 'No such character.');
   const { sheet, slots, picks } = ctx;
+  const progress = ctx.row.progress_pick == null ? null : progressFor(sheet);
+  const previous = JSON.parse(ctx.row.progress_pick || '{}');
+  const progressPick = ['pending','rejected'].includes(previous.status) ? previous : null;
   const scores = {};
   for (const s of slots) scores[s.slot] = scoresWithout(sheet, s.slot);
   return json({
     slug, role, level: Number(sheet.level), sheetVersion: ctx.row.sheet_version, maxScore: MAX_SCORE,
     slots: slots.map((s) => ({ ...s, pick: pickOut(picks.find((p) => p.slot === s.slot)) })),
-    scores,
+    scores, progress, progressPick,
   });
+}
+
+// One outstanding proposal per hero. The old JSON is also the compare-and-swap
+// token, so a racing replacement or decision cannot overwrite a newer pick.
+async function postProgress(DB, slug, decision, request) {
+  const { body, error } = await readBody(request);
+  if (error) return error;
+  const ctx = await levelUpContext(DB, slug);
+  if (!ctx) return fail(404, 'No such character.');
+  const { row, sheet } = ctx;
+  if (row.progress_pick == null) return fail(503, 'Progression needs migration 0005.');
+  const old = JSON.parse(row.progress_pick);
+  const stale = () => fail(409, 'The sheet or pick changed. Reload and check the choices again.');
+  let pick, next;
+  if (decision) {
+    if (!isObj(body) || !['approved','rejected'].includes(body.status) || !Number.isSafeInteger(body.rev)) return fail(400, 'Choose a decision and revision.');
+    if (old.status !== 'pending' || old.rev !== body.rev) return stale();
+    pick = { ...old, status: body.status };
+    if (body.status === 'approved') {
+      next = applyProgress(sheet, old.choices);
+      if (!next || sheet.cls !== old.cls || sheet.subclass !== old.subclass || sheet.level !== old.from) return stale();
+    }
+  } else {
+    if (!isObj(body) || !applyProgress(sheet, body)) return fail(400, 'Choose exactly the available options for this level.');
+    pick = { rev: (old.rev || 0) + 1, status: 'pending', choices: body, from: sheet.level, cls: sheet.cls, subclass: sheet.subclass };
+  }
+  const encoded = JSON.stringify(pick);
+  if (!next) {
+    const saved = await DB.prepare(`UPDATE characters SET progress_pick = ?1
+      WHERE id = ?2 AND sheet_version = ?3 AND progress_pick = ?4 RETURNING id`)
+      .bind(encoded, row.id, row.sheet_version, row.progress_pick).first();
+    return saved ? json({ slug, pick }) : stale();
+  }
+  const { inventory, ...checked } = next;
+  const problem = sheetProblem(checked);
+  if (problem) return fail(409, problem);
+  const version = row.sheet_version + 1, at = nowIso();
+  if (inventory) inventory.base = version;
+  const saved = JSON.stringify(storable(next));
+  const [updated] = await DB.batch([
+    DB.prepare(`UPDATE characters SET progress_pick = ?1, sheet_json = ?2, sheet_version = sheet_version + 1, updated_at = ?3
+      WHERE id = ?4 AND sheet_version = ?5 AND progress_pick = ?6 RETURNING id`)
+      .bind(encoded, saved, at, row.id, row.sheet_version, row.progress_pick),
+    DB.prepare(`INSERT INTO sheet_versions (character_id, version, sheet_json, saved_by, created_at)
+      SELECT id, sheet_version, sheet_json, 'dm', updated_at FROM characters
+      WHERE id = ?1 AND sheet_version = ?2 AND progress_pick = ?3 AND updated_at = ?4
+      ON CONFLICT(character_id, version) DO NOTHING`).bind(row.id, version, encoded, at)
+  ]);
+  return updated.results.length ? json({ slug, pick, sheetVersion: version }) : stale();
 }
 
 async function postLevelUpPick(DB, slug, slot, request) {
@@ -1536,6 +1594,7 @@ export async function onRequest(context) {
         : postInit(DB, request)));
     }
     if (r.name === 'levelup') return await levelUpGuard(() => getLevelUp(DB, role, r.slug));
+    if (r.slot === 'progress') return await levelUpGuard(() => postProgress(DB, r.slug, r.name === 'levelup-decide', request));
     if (r.name === 'levelup-pick') return await levelUpGuard(() => postLevelUpPick(DB, r.slug, r.slot, request));
     if (r.name === 'levelup-decide') return await levelUpGuard(() => decideLevelUp(DB, r.slug, r.slot, request));
     if (r.name === 'sheet') return await putSheet(DB, role, r.slug, request);
