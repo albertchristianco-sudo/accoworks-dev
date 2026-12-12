@@ -2463,10 +2463,14 @@ var RF_APP = (function (D) {
     return out;
   }
   function serializeState(st) { return JSON.stringify(savedState(st)); }
+  /* Party mode (party.js, ?c=<slug>) keeps the sheet on the server instead. */
+  function party() { return typeof window !== 'undefined' && window.RF_PARTY && window.RF_PARTY.active ? window.RF_PARTY : null; }
   function save() {
+    if (party()) { party().changed(); return; }
     try { localStorage.setItem(STORE_KEY, serializeState(S)); } catch (e) { /* private mode */ }
   }
   function load() {
+    if (party()) return false;
     try {
       var raw = localStorage.getItem(STORE_KEY);
       if (!raw) return false;
@@ -4670,14 +4674,14 @@ var RF_APP = (function (D) {
       var pool = S.abilityMethod === 'roll' ? S.rolls : D.STANDARD_ARRAY;
       if (S.abilityMethod === 'roll') {
         h += '<div class="rolled"><button type="button" id="btn-roll">' + (S.rolls.length ? 'Reroll all six' : 'Roll 4d6 drop lowest, six times') + '</button>';
-        if (S.rolls.length) h += '<span class="muted">Total ' + S.rolls.reduce(function (a, b) { return a + b; }, 0) + '</span>';
+        if (S.rolls.length) h += '<span class="muted">Total ' + esc(S.rolls.reduce(function (a, b) { return a + b; }, 0)) + '</span>';
         h += '</div>';
       }
       if (pool.length) {
         var usedIdx = D.ABILITIES.map(function (a) { return S.assign[a.key]; });
         h += '<div class="pool">';
         pool.forEach(function (v, i) {
-          h += '<span class="val ' + (has(usedIdx, String(i)) || has(usedIdx, i) ? 'used' : '') + '">' + v + '</span>';
+          h += '<span class="val ' + (has(usedIdx, String(i)) || has(usedIdx, i) ? 'used' : '') + '">' + esc(v) + '</span>';
         });
         h += '</div>';
         h += '<div class="abgrid">';
@@ -4692,7 +4696,7 @@ var RF_APP = (function (D) {
             '<select data-assign="' + a.key + '"><option value="">Choose</option>' +
             pool.map(function (v, i) {
               var takenBy = D.ABILITIES.filter(function (b) { return b.key !== a.key && String(S.assign[b.key]) === String(i); })[0];
-              return '<option value="' + i + '"' + (String(idx) === String(i) ? ' selected' : '') + (takenBy ? ' disabled' : '') + '>' + v + (takenBy ? ' (taken)' : '') + '</option>';
+              return '<option value="' + i + '"' + (String(idx) === String(i) ? ' selected' : '') + (takenBy ? ' disabled' : '') + '>' + esc(v) + (takenBy ? ' (taken)' : '') + '</option>';
             }).join('') + '</select></div>';
         });
         h += '</div>';
@@ -4865,7 +4869,7 @@ var RF_APP = (function (D) {
         var missing = rolls - S.hpRolls.length;
         h += '<div class="rolled"><button type="button" id="btn-hproll">' +
           (!S.hpRolls.length ? 'Roll ' + rolls + 'd' + c.hd : (missing > 0 ? 'Roll ' + missing + 'd' + c.hd + ' for the new level' + (missing > 1 ? 's' : '') : 'Reroll')) + '</button>';
-        if (S.hpRolls.length) h += '<span class="muted">Rolled ' + S.hpRolls.join(' and ') + '</span>';
+        if (S.hpRolls.length) h += '<span class="muted">Rolled ' + esc(S.hpRolls.join(' and ')) + '</span>';
         h += '</div>';
       }
     } else {
@@ -6302,7 +6306,7 @@ var RF_APP = (function (D) {
       var keepLevel = levelOf(S);
       S = BLANK();
       S.level = keepLevel;
-      try { localStorage.removeItem(STORE_KEY); } catch (e) { /* ignore */ }
+      if (!party()) try { localStorage.removeItem(STORE_KEY); } catch (e) { /* ignore */ }
       render();
     });
 
@@ -6353,5 +6357,6 @@ var RF_APP = (function (D) {
 if (typeof module !== 'undefined' && module.exports) { module.exports = RF_APP; }
 
 </script>
+<script src="party.js" defer></script>
 </body>
 </html>

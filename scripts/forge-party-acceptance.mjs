@@ -1,0 +1,250 @@
+#!/usr/bin/env node
+// Acceptance run for Forge party mode against `wrangler pages dev` with a
+// local D1 (never production). PINs come from the environment (load your
+// local .dev.vars first); they are typed into the page and never printed.
+//
+//   set -a; . ./.dev.vars; set +a
+//   node scripts/forge-party-acceptance.mjs http://127.0.0.1:8788 [shots-dir]
+//
+// Flow: the party PIN opens Kaelen, levels him to 4, takes a feat with a
+// reason in the feat step, saves; a second browser context
+// opens the sheet and sees level 4 with the feat pending; the party PIN
+// trying to approve gets 403; the DM PIN approves; a stale save gets 409; the
+// solo Forge's own localStorage character is never touched; a stored sheet
+// the engine cannot read shows "could not be read" with Reload; a DM decision
+// on a choice the player changed since is refused (409) until a Reload.
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { chromium } from 'playwright-core';
+
+const BASE = (process.argv[2] || 'http://127.0.0.1:8788').replace(/\/$/, '');
+const SHOTS = process.argv[3] || '';
+const { FORGE_PARTY_PIN: PARTY, FORGE_DM_PIN: DM } = process.env;
+if (!PARTY || !DM) { console.error('Set FORGE_PARTY_PIN and FORGE_DM_PIN (load .dev.vars).'); process.exit(2); }
+
+const CHROME = [process.env.CHROME_PATH, '/usr/bin/google-chrome', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].find((p) => p && existsSync(p));
+const SHEET = `${BASE}/ravenloft-forge/?c=kaelen-nightshade`;
+const REASON = 'Kaelen fights in melee with his pact blade and needs to keep concentration on Hex.';
+const log = (m) => console.log('  ok  ' + m);
+if (SHOTS) mkdirSync(SHOTS, { recursive: true });
+const shot = (page, name) => SHOTS && page.screenshot({ path: join(SHOTS, name + '.png'), fullPage: false });
+
+const browser = await chromium.launch({ executablePath: CHROME, args: ['--no-sandbox'] });
+const errors = [];
+async function context(label) {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const page = await ctx.newPage();
+  page.on('pageerror', (e) => errors.push(`${label}: ${e.message}`));
+  page.on('dialog', (d) => d.accept());
+  return { ctx, page };
+}
+async function openWithPin(page, pin) {
+  await page.goto(SHEET);
+  await page.waitForSelector('[data-party-bar]');
+  assert.ok(await page.evaluate(() => document.body.classList.contains('party-locked')), 'builder hidden until the PIN');
+  await page.fill('#party-pin-input', pin);
+  await page.click('.party-pin button[type=submit]');
+  await page.waitForSelector('[data-party-save]:not([hidden])');
+}
+const state = (page) => page.evaluate(() => window.RF_APP.getState());
+const api = (page, method, path, pin, body) => page.evaluate(async ([m, p, k, b]) => {
+  const r = await fetch('/ravenloft-forge/api/forge/' + p, {
+    method: m, headers: { authorization: 'Bearer ' + k, 'content-type': 'application/json' }, body: b ? JSON.stringify(b) : undefined,
+  });
+  return { status: r.status, data: await r.json() };
+}, [method, path, pin, body]);
+
+try {
+  // 0. A solo character in browser A's storage must survive party mode.
+  const A = await context('A');
+  await A.page.goto(`${BASE}/ravenloft-forge/`);
+  await A.page.evaluate(() => localStorage.setItem('character-forge-v1', JSON.stringify({ v: 3, name: 'Solo Test', level: 2 })));
+
+  // 1. Party PIN opens Kaelen at level 3.
+  await openWithPin(A.page, PARTY);
+  let s = await state(A.page);
+  assert.equal(s.name, 'Kaelen Nightshade');
+  assert.equal(s.level, 3);
+  log('party PIN opened Kaelen at level 3');
+
+  // 2. Level to 4, spend the improvement on a feat.
+  await A.page.selectOption('#level-select', '4');
+  await A.page.click('.pstep:has-text("Improvement")');
+  await A.page.click('[data-group="asi"][data-value="feat"]');
+  {
+    await A.page.fill('input[data-featname="asi"]', 'War Caster');
+    await A.page.dispatchEvent('input[data-featname="asi"]', 'change');
+    await A.page.waitForSelector('textarea[data-featnote="asi.why"]');
+    await A.page.fill('textarea[data-featnote="asi.why"]', REASON);
+    assert.ok(await A.page.isDisabled('select[data-featnote="asi.status"]'), 'players cannot set the status');
+  }
+  assert.ok(await A.page.isVisible('[data-party-dirty]'), 'unsaved changes shown');
+  await shot(A.page, '1-kaelen-level4-feat');
+  await A.page.click('[data-party-save]');
+  await A.page.waitForSelector('.party-msg:has-text("Saved to the party as version 2")');
+  log('levelled to 4, took War Caster with a reason, Status field locked, saved as version 2');
+
+  // 3. A second browser context sees it, with the feat pending.
+  const B = await context('B');
+  await openWithPin(B.page, PARTY);
+  s = await state(B.page);
+  assert.equal(s.level, 4);
+  assert.equal(s.asiMode, 'feat');
+  assert.equal(s.asiFeat, 'War Caster');
+  let got = await api(B.page, 'GET', 'c/kaelen-nightshade', PARTY);
+  assert.equal(got.data.feats[0].status, 'pending');
+  {
+    assert.equal(s.featNotes.asi.why, REASON);
+    assert.equal(s.featNotes.asi.status, 'pending');
+    assert.match(await B.page.textContent('[data-party-feat="asi"]'), /Pending DM approval/);
+    assert.equal(await B.page.locator('[data-party-feat="asi"] [data-decide]').count(), 0, 'no approve button for players');
+  }
+  await shot(B.page, '2-second-context-pending');
+  log('second context: level 4, War Caster, pending, reason kept, no approve button');
+
+  // 4. Party PIN cannot approve.
+  const denied = await api(B.page, 'POST', 'c/kaelen-nightshade/feat/asi', PARTY, { status: 'approved' });
+  assert.equal(denied.status, 403);
+  log('party PIN approving the feat: 403');
+
+  // 5. The DM approves.
+  const C = await context('C');
+  await openWithPin(C.page, DM);
+  assert.match(await C.page.textContent('.party-meta'), /DM/);
+  {
+    await C.page.click('[data-party-feat="asi"] [data-decide="approved"]');
+    await C.page.waitForSelector('[data-party-feat="asi"] [data-status="approved"]');
+    await shot(C.page, '3-dm-approved');
+  }
+  got = await api(B.page, 'GET', 'c/kaelen-nightshade', PARTY);
+  assert.equal(got.data.feats[0].status, 'approved');
+  assert.equal(got.data.sheetVersion, 2);
+  log('DM PIN approved the feat from the party panel');
+
+  // 6. B reloads and sees the approval; B saves (v3); A's stale save gets 409.
+  await Promise.all([
+    B.page.waitForResponse((r) => r.url().endsWith('/c/kaelen-nightshade') && r.request().method() === 'GET'),
+    B.page.click('[data-party-reload]'),
+  ]);
+  await B.page.waitForFunction(() => document.querySelector('.party-msg').hidden);
+  s = await state(B.page);
+  assert.equal(s.featNotes.asi.status, 'approved');
+  assert.deepEqual(s.featNoteFor, { asi: 'War Caster' });  await B.page.evaluate(() => { const S = window.RF_APP.getState(); S.appearance = 'Scar over the left eye.'; window.RF_APP.render(); });
+  await B.page.click('[data-party-save]');
+  await B.page.waitForSelector('.party-msg:has-text("version 3")');
+  await A.page.evaluate(() => { const S = window.RF_APP.getState(); S.bond = 'Owes the Fiend a name.'; window.RF_APP.render(); });
+  await A.page.click('[data-party-save]');
+  await A.page.waitForSelector('.party-msg:has-text("Not saved. Someone saved")');
+  got = await api(A.page, 'GET', 'c/kaelen-nightshade', PARTY);
+  assert.equal(got.data.sheetVersion, 3);
+  assert.equal(got.data.sheet.appearance, 'Scar over the left eye.');
+  assert.equal(got.data.feats[0].status, 'approved', 'a later save keeps the approval');
+  await shot(A.page, '4-stale-save-409');
+  log('second save is version 3, the stale save is refused with the 409 message, approval kept');
+
+  // 7. The solo character in A's storage is untouched.
+  const solo = await A.page.evaluate(() => JSON.parse(localStorage.getItem('character-forge-v1')));
+  assert.equal(solo.name, 'Solo Test');
+  log('solo Forge localStorage untouched');
+
+  // 8. Wrong PIN is refused in the page.
+  const D = await context('D');
+  await D.page.goto(SHEET);
+  await D.page.fill('#party-pin-input', 'definitely-wrong');
+  await D.page.click('.party-pin button[type=submit]');
+  await D.page.waitForSelector('.party-msg:has-text("That PIN is not right")');
+  log('wrong PIN: "That PIN is not right", builder stays hidden');
+
+  // 9. A sheet with HTML in its numbers never runs it (review round 1, stored
+  //    XSS). The server refuses such a save, so the GET is rewritten here.
+  const X = '<img src=x onerror="window.__xss=(window.__xss||0)+1">';
+  const E = await context('E');
+  await E.page.route('**/api/forge/c/kaelen-nightshade', async (route) => {
+    if (route.request().method() !== 'GET') return route.continue();
+    const res = await route.fetch();
+    const data = await res.json();
+    Object.assign(data.sheet, {
+      abilityMethod: 'roll', rolls: [X, 14, 13, 12, 10, 8], hpMode: 'roll', hpRolls: [X, X, X], step: X,
+      assign: { str: X, dex: '1', con: '2', int: '3', wis: '4', cha: '5' }, pointBuy: { str: X, dex: 8, con: 8, int: 8, wis: 8, cha: 8 },
+    });
+    await route.fulfill({ response: res, json: data });
+  });
+  await openWithPin(E.page, PARTY);
+  const visit = async () => {
+    for (const id of ['abilities', 'equipment']) {
+      await E.page.evaluate((stepId) => { const L = window.RF_APP.activeSteps(); window.RF_APP.goto(L.findIndex((x) => x.id === stepId)); }, id);
+      await E.page.waitForTimeout(150);
+    }
+  };
+  await visit();
+  // The page's own escaping alone: put the raw values back past party.js's cleaner.
+  await E.page.evaluate((x) => {
+    const S = window.RF_APP.getState();
+    Object.assign(S, { abilityMethod: 'roll', rolls: [x, 14, 13, 12, 10, 8], hpMode: 'roll', hpRolls: [x, x, x] });
+    window.RF_APP.render();
+  }, X);
+  await visit();
+  await E.page.waitForTimeout(300);
+  assert.equal(await E.page.evaluate(() => window.__xss), undefined, 'the HTML payload never ran');
+  assert.equal(await E.page.locator('#steps img[src=x]').count(), 0, 'no injected element in the builder');
+  await shot(E.page, '5-xss-payload-inert');
+  log('a sheet with HTML in rolls/hpRolls/assign/pointBuy/step renders inert');
+
+  // 10. A stored sheet the Forge engine cannot read (review round 2): the page
+  //     says so and keeps Reload, instead of throwing. The GET is rewritten.
+  const F = await context('F');
+  let breakSheet = true;
+  await F.page.route('**/api/forge/c/kaelen-nightshade', async (route) => {
+    if (route.request().method() !== 'GET' || !breakSheet) return route.continue();
+    const res = await route.fetch();
+    const data = await res.json();
+    data.sheet.mi = { Wizard: 'not an entry' };
+    await route.fulfill({ response: res, json: data });
+  });
+  await F.page.goto(SHEET);
+  await F.page.waitForSelector('[data-party-bar]');
+  await F.page.fill('#party-pin-input', PARTY);
+  await F.page.click('.party-pin button[type=submit]');
+  await F.page.waitForSelector('.party-msg:has-text("could not be read")');
+  assert.ok(await F.page.isVisible('[data-party-reload]'), 'Reload stays reachable');
+  assert.ok(!(await F.page.isVisible('[data-party-save]')), 'no Save for a sheet that was not read');
+  await shot(F.page, '6-unreadable-sheet');
+  breakSheet = false;
+  await F.page.click('[data-party-reload]');
+  await F.page.waitForSelector('[data-party-save]:not([hidden])');
+  assert.equal((await state(F.page)).name, 'Kaelen Nightshade');
+  log('an unreadable sheet shows "could not be read" with Reload; Reload then opens the good sheet');
+
+  // 11. The DM decides only the choice they saw (review round 2). C still
+  //     shows War Caster approved; the player switches to Lucky; C's Reject
+  //     is refused, Lucky stays pending; after Reload the DM approves Lucky.
+  got = await api(B.page, 'GET', 'c/kaelen-nightshade', PARTY);
+  const swapped = await api(B.page, 'PUT', 'c/kaelen-nightshade/sheet', PARTY, {
+    sheet: { ...got.data.sheet, asiFeat: 'Lucky' }, expectedVersion: got.data.sheetVersion,
+  });
+  assert.equal(swapped.status, 200);
+  assert.equal(swapped.data.feats[0].status, 'pending');
+  await C.page.click('[data-party-feat="asi"] [data-decide="rejected"]');
+  await C.page.waitForSelector('.party-msg:has-text("changed this choice")');
+  got = await api(B.page, 'GET', 'c/kaelen-nightshade', PARTY);
+  assert.equal(got.data.feats[0].featName, 'Lucky');
+  assert.equal(got.data.feats[0].status, 'pending', 'the stale decision changed nothing');
+  await shot(C.page, '7-dm-stale-decision-409');
+  await Promise.all([
+    C.page.waitForResponse((r) => r.url().endsWith('/c/kaelen-nightshade') && r.request().method() === 'GET'),
+    C.page.click('[data-party-reload]'),
+  ]);
+  await C.page.waitForSelector('[data-party-feat="asi"]:has-text("Lucky") [data-decide="approved"]');
+  await C.page.click('[data-party-feat="asi"] [data-decide="approved"]');
+  await C.page.waitForSelector('[data-party-feat="asi"] [data-status="approved"]');
+  got = await api(B.page, 'GET', 'c/kaelen-nightshade', PARTY);
+  assert.equal(got.data.feats[0].featName, 'Lucky');
+  assert.equal(got.data.feats[0].status, 'approved');
+  log('a DM decision on a choice the player changed is refused (409); after Reload the DM approves the new one');
+
+  assert.deepEqual(errors, [], 'no page errors');
+  console.log('\nACCEPTANCE PASSED');
+} finally {
+  await browser.close();
+}

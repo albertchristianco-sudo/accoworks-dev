@@ -5,3 +5,13 @@ compatibility_date = "2024-11-01"
 [[kv_namespaces]]
 binding = "REACTIONS"
 id = "27c6002b36864656a3354267589f2cca"
+
+# Barovia party sheets (functions/api/forge). AC creates the database once with
+# `npx wrangler d1 create forge` and replaces the placeholder below with the id
+# it prints, before this merges: a deploy with the placeholder id fails.
+# Migrations live in migrations/ and are applied by hand (see data/barovia/forge-party.md).
+[[d1_databases]]
+binding = "DB"
+database_name = "forge"
+database_id = "365b0284-ad76-40df-b730-28c6edf12548"
+migrations_dir = "migrations"
