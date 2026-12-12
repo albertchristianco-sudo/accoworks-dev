@@ -22,6 +22,7 @@
   });
 
   var pin = '', token = '', role = '', init = null, timer = 0, engine = null;
+  var busy = false, initOff = false, retry = $('[data-retry]');
 
   function getPin() { try { return sessionStorage.getItem(PIN_KEY) || ''; } catch (e) { return ''; } }
   function setPin(p) { try { if (p) sessionStorage.setItem(PIN_KEY, p); else sessionStorage.removeItem(PIN_KEY); } catch (e) { /* private mode */ } }
@@ -111,13 +112,41 @@
     $('[data-dm]').hidden = !dm;
   }
 
+  /* One DM change at a time: controls are off while a POST is in flight. */
+  function setBusy(on) {
+    busy = on;
+    document.querySelectorAll('[data-dm] button, [data-dm] input, [data-order] button').forEach(function (b) { b.disabled = on; });
+  }
+  /* Resolves true when the server took the change. */
   function send(next) {
+    if (busy) return Promise.resolve(false);
+    setBusy(true);
     return call('POST', 'initiative', { body: next }).then(function (r) {
-      if (r.status !== 200) { say(errorText(r), true); return; }
+      setBusy(false);
+      if (r.status === 401) { lockOut(errorText(r)); return false; }
+      if (r.status !== 200) { say(errorText(r), true); return false; }
       say('');
       init = r.data.initiative;
       renderInit();
-    }, function () { say('Not sent. Check the connection.', true); });
+      return true;
+    }, function () { setBusy(false); say('Not sent. Check the connection.', true); return false; });
+  }
+
+  /* A refused PIN or token: stop polling and ask for the PIN again, so a
+     stale PIN never keeps counting as a wrong one. */
+  function lockOut(text) {
+    clearTimeout(timer);
+    pin = ''; token = '';
+    setPin('');
+    form.hidden = false; main.hidden = true; retry.hidden = true;
+    say(text, true);
+  }
+  /* open() failed for another reason (429, 5xx, network): PIN form + Retry. */
+  function cannotOpen(text) {
+    clearTimeout(timer);
+    token = '';
+    form.hidden = false; main.hidden = true; retry.hidden = !pin;
+    say(text, true);
   }
 
   function schedule() {
@@ -125,43 +154,48 @@
     timer = setTimeout(poll, document.hidden ? POLL_HIDDEN_MS : POLL_VISIBLE_MS);
   }
   function poll() {
-    Promise.all([call('GET', 'poll?since=0', { token: token }), call('GET', 'initiative', { token: token })]).then(function (x) {
+    if (!token) return;
+    var skip = Promise.resolve({ status: 0 });
+    Promise.all([call('GET', 'poll?since=0', { token: token }), initOff ? skip : call('GET', 'initiative', { token: token })]).then(function (x) {
       var p = x[0], i = x[1];
-      if (p.status === 401 || i.status === 401) return open();
+      if (p.status === 401 || p.status === 403 || i.status === 401 || i.status === 403) { lockOut('Enter the PIN again.'); return false; }
+      if (p.status === 503) { clearTimeout(timer); say(errorText(p), true); return false; }
+      if (i.status === 503) initOff = true;
       if (p.status === 200) {
         p.data.live.forEach(function (l) { if (rows[l.slug]) { rows[l.slug].live = l; renderHp(l.slug); } });
         p.data.sheets.forEach(function (s) { if (rows[s.slug] && rows[s.slug].version !== s.sheetVersion) loadSheet(s.slug); });
       }
-      if (i.status === 200 && (!init || i.data.initiative.rev !== init.rev)) { init = i.data.initiative; renderInit(); }
-      say(p.status === 200 && i.status === 200 ? '' : errorText(p.status === 200 ? i : p), true);
-    }, function () { say('Lost the connection; retrying.', true); }).then(schedule);
+      if (i.status === 200 && !busy && (!init || i.data.initiative.rev !== init.rev)) { init = i.data.initiative; renderInit(); }
+      say(p.status === 200 && (i.status === 200 || i.status === 0) ? '' : errorText(p.status === 200 ? i : p), true);
+      return true;
+    }, function () { say('Lost the connection; retrying.', true); return true; }).then(function (again) { if (again && token) schedule(); });
   }
 
   function open() {
     clearTimeout(timer);
+    retry.hidden = true; initOff = false;
     say('Opening the table…');
     return call('GET', 'initiative', {}).then(function (r) {
       /* Initiative not set up (503): HP still shows, through the live route's token. */
       if (r.status !== 503) return r;
+      initOff = true;
       return call('GET', 'c/' + Object.keys(rows)[0] + '/live', {}).then(function (l) {
         return l.status !== 200 ? l : { status: 200, data: { role: '', pollToken: l.data.pollToken, initiative: { round: 1, turn: 0, order: [], rev: -1 } } };
       });
     }).then(function (r) {
-      if (r.status !== 200) {
-        if (r.status === 401) { setPin(''); form.hidden = false; main.hidden = true; }
-        say(errorText(r), true);
-        return;
-      }
+      if (r.status === 401 || r.status === 403) { lockOut(errorText(r)); return; }
+      if (r.status !== 200) { cannotOpen(errorText(r)); return; }
       setPin(pin);
       form.hidden = true; main.hidden = false;
       role = r.data.role; token = r.data.pollToken; init = r.data.initiative;
       renderInit();
       Object.keys(rows).forEach(loadSheet);
       poll();
-    }, function () { say('The party server did not answer.', true); });
+    }, function () { cannotOpen('The party server did not answer.'); });
   }
 
   form.addEventListener('submit', function (e) { e.preventDefault(); if (input.value) { pin = input.value; open(); } });
+  retry.addEventListener('click', function () { if (pin) open(); });
   $('[data-forget]').addEventListener('click', function () { setPin(''); location.reload(); });
   document.addEventListener('visibilitychange', function () { if (token && !document.hidden) poll(); });
 
@@ -181,7 +215,8 @@
     e.preventDefault();
     var name = $('[data-add-name]').value.trim(), n = Number($('[data-add-init]').value);
     if (!name || !isFinite(n) || Math.floor(n) !== n) return;
-    send({ round: init.round, turn: init.turn, order: init.order.concat([{ name: name, init: n }]) }).then(function () {
+    send({ round: init.round, turn: init.turn, order: init.order.concat([{ name: name, init: n }]) }).then(function (saved) {
+      if (!saved) return;
       $('[data-add-name]').value = ''; $('[data-add-init]').value = ''; $('[data-add-name]').focus();
     });
   });
