@@ -2451,6 +2451,9 @@ var RF_APP = (function (D) {
     if (!o || o.v !== 3) return null;
     var b = BLANK();
     for (var k in b) { if (o[k] !== undefined) b[k] = o[k]; }
+    /* Written only once a feat is set, so a state without feats saves as
+       before (see featNoteAnchors). */
+    if (o.featNoteFor && typeof o.featNoteFor === 'object') b.featNoteFor = o.featNoteFor;
     migrateSkilledKeys(b);
     migrateSpellNames(b);
     return b;
@@ -2681,11 +2684,14 @@ var RF_APP = (function (D) {
   function featSuggestionNames() {
     return Object.keys(D.GENERAL_FEATS).concat(Object.keys(D.ORIGIN_FEATS), D.FEAT_SUGGESTIONS.map(function (f) { return f[0]; }));
   }
-  /* A typed name matched case-insensitively to a known name, so "great
-     weapon master" still gets the builder's calculations. */
+  /* A typed name matched to a known name by its letters and digits alone,
+     so "great weapon master.", "Fey-Touched" and "Sharp Shooter" still get
+     the builder's calculations. No two known names share those letters (a
+     test checks), so "Magic Initiate (Cleric)" and "(Wizard)" stay apart. */
   function canonicalFeatName(name) {
-    var t = String(name || '').replace(/\s+/g, ' ').trim(), low = t.toLowerCase(), names = featSuggestionNames();
-    for (var i = 0; i < names.length; i++) { if (names[i].toLowerCase() === low) return names[i]; }
+    var t = String(name || '').replace(/\s+/g, ' ').trim(), key = featKey(t), names = featSuggestionNames();
+    if (!key) return t;
+    for (var i = 0; i < names.length; i++) { if (featKey(names[i]) === key) return names[i]; }
     return t;
   }
   /* The note and DM status for a slot's feat. Missing fields read as blank
@@ -2699,6 +2705,18 @@ var RF_APP = (function (D) {
     if (!st.featNotes || typeof st.featNotes !== 'object') st.featNotes = {};
     if (!st.featNotes[slot] || typeof st.featNotes[slot] !== 'object') st.featNotes[slot] = { link: '', why: '', status: 'pending' };
     return st.featNotes[slot];
+  }
+  /* The feat name each slot's note belongs to ("featNoteFor", keyed by
+     slot): the name its status was last approved for, or the name the note
+     was started for. It is created on first use; a save without it uses the
+     feat name it holds. */
+  function featNoteAnchors(st) {
+    if (!st.featNoteFor || typeof st.featNoteFor !== 'object') st.featNoteFor = {};
+    return st.featNoteFor;
+  }
+  function dropFeatNote(st, slot) {
+    if (st.featNotes) delete st.featNotes[slot];
+    if (st.featNoteFor) delete st.featNoteFor[slot];
   }
   function statusLabel(s) { return s === 'approved' ? 'DM approved' : 'Pending DM approval'; }
   function slotOpts(st, slot) {
@@ -5577,7 +5595,12 @@ var RF_APP = (function (D) {
      would replace the button under the pointer before mouseup, and the click
      would be lost. So while a pointer is held the redraw waits for its
      release, and runs after the click it completes. A native select opened by
-     that press keeps its menu: the redraw waits until it closes. */
+     that press keeps its menu: the redraw waits until it closes. Only a
+     press of the main button holds it, and a release that never reaches the
+     page (a right-click menu, a native menu, the window or tab losing focus)
+     is taken as one when the next key is pressed, the context menu opens, the
+     page loses focus, or the mouse moves with no button down. So a keyboard
+     commit (Enter, Tab) always redraws. */
   var pointerHeld = false, heldRedraw = null;
   function releaseRedraw() {
     pointerHeld = false;
@@ -5592,9 +5615,18 @@ var RF_APP = (function (D) {
     setTimeout(run, 0);
   }
   if (typeof document !== 'undefined') {
-    document.addEventListener('pointerdown', function () { pointerHeld = true; }, true);
+    document.addEventListener('pointerdown', function (e) { if (!e.button) pointerHeld = true; }, true);
     document.addEventListener('pointerup', releaseRedraw, true);
     document.addEventListener('pointercancel', releaseRedraw, true);
+    document.addEventListener('pointermove', function (e) {
+      if (pointerHeld && e.pointerType === 'mouse' && e.buttons === 0) releaseRedraw();
+    }, true);
+    document.addEventListener('contextmenu', releaseRedraw, true);
+    document.addEventListener('keydown', function (e) {
+      if (pointerHeld && !/^(Shift|Control|Alt|Meta)$/.test(e.key)) releaseRedraw();
+    }, true);
+    document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'hidden') releaseRedraw(); });
+    if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('blur', releaseRedraw);
   }
   function renderInPlace(fallbackId) {
     function run() {
@@ -5626,29 +5658,52 @@ var RF_APP = (function (D) {
   /* A feat name reduced to letters and digits, so case, spacing and
      punctuation do not count as a different feat. */
   function featKey(name) { return String(name || '').toLowerCase().replace(/[^a-z0-9]/g, ''); }
+  /* Letters added, dropped or changed, with a swap of two neighbouring
+     letters counted as one. */
   function editDistance(a, b) {
-    var prev = [], cur, i, j;
-    for (j = 0; j <= b.length; j++) prev[j] = j;
+    var d = [], i, j;
+    for (i = 0; i <= a.length; i++) { d[i] = [i]; }
+    for (j = 0; j <= b.length; j++) d[0][j] = j;
     for (i = 1; i <= a.length; i++) {
-      cur = [i];
-      for (j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
-      prev = cur;
+      for (j = 1; j <= b.length; j++) {
+        d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+        if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+      }
     }
-    return prev[b.length];
+    return d[a.length][b.length];
   }
-  function knownFeatName(name) {
-    var low = String(name || '').toLowerCase();
-    return featSuggestionNames().some(function (n) { return n.toLowerCase() === low; });
+  /* How many edits still count as a typo, by the shorter name's letters:
+     none below 10, 1 up to 15, 2 from 16. Short names are too close to each
+     other ("Charmer", "Charger") for any edit to be safe. */
+  function typoAllowance(ka, kb) {
+    var n = Math.min(ka.length, kb.length);
+    return n >= 16 ? 2 : (n >= 10 ? 1 : 0);
   }
-  /* Whether a new name is the same feat as the old one: equal apart from
-     case, spacing and punctuation, or a typo of up to 2 letters in a name of
-     at least 5. Two different feats the builder knows never match. */
+  /* The known feat a name is, or is a typo of (the nearest one), or ''. */
+  function nearestKnownFeat(name) {
+    var k = featKey(name), best = '', bestD = Infinity;
+    if (!k) return '';
+    featSuggestionNames().forEach(function (n) {
+      var kn = featKey(n), dist = kn === k ? 0 : editDistance(k, kn);
+      if (dist <= typoAllowance(k, kn) && dist < bestD) { best = n; bestD = dist; }
+    });
+    return best;
+  }
+  function parenKey(name) { var m = /\(([^)]*)\)/.exec(String(name || '')); return m ? featKey(m[1]) : null; }
+  /* Whether a new name is the same feat as the old one. Names compare by
+     their letters and digits. Known feats are matched first: if either name
+     is, or is a typo of, a feat the builder knows, both must be that same
+     feat. Otherwise names whose parentheticals differ are different feats,
+     and the rest match within the typo allowance. */
   function sameFeatName(a, b) {
     var ka = featKey(a), kb = featKey(b);
     if (!ka || !kb) return false;
     if (ka === kb) return true;
-    if (knownFeatName(a) && knownFeatName(b)) return false;
-    return Math.min(ka.length, kb.length) >= 5 && editDistance(ka, kb) <= 2;
+    var na = nearestKnownFeat(a), nb = nearestKnownFeat(b);
+    if (na || nb) return na === nb;
+    var pa = parenKey(a), pb = parenKey(b);
+    if (pa !== null && pb !== null && pa !== pb) return false;
+    return editDistance(ka, kb) <= typoAllowance(ka, kb);
   }
   /* Whether a link points at this feat: the builder's own link for it, or a
      5e.tools style "#feat%20name_source" page anchor naming it. */
@@ -5660,12 +5715,14 @@ var RF_APP = (function (D) {
     return featKey(anchor.replace(/_[^_]*$/, '')) === featKey(name);
   }
   /* The feat typed or picked for an improvement slot. A name the builder
-     knows is matched case-insensitively. Changing the feat drops its old
-     choices. The note follows one rule: the same feat (a case, spacing,
-     punctuation or small typo fix) keeps the why-note, the DM status and the
-     link; a different feat clears the why-note, resets the status to pending
-     and keeps the link only if it points at the new feat. A builder link
-     always follows the name. */
+     knows is matched by its letters and digits. Changing the feat drops its
+     old choices. The note follows one rule, measured against the name the
+     status was last approved for (or, if never approved, the name the note
+     was started for), never the last edit, so small edits cannot chain: the
+     same feat (sameFeatName) keeps the why-note, the DM status and the link;
+     a different feat clears the why-note, resets the status to pending,
+     keeps the link only if it points at the new feat, and becomes the new
+     anchor. A builder link always follows the name. */
   function setImprovementFeat(slot, value) {
     if (!has(IMPROVEMENT_SLOTS, slot)) return;
     var name = canonicalFeatName(value), before = S[slot + 'Feat'] || '';
@@ -5673,13 +5730,16 @@ var RF_APP = (function (D) {
     S[slot + 'Feat'] = name;
     S[slot + 'FeatOpts'] = {};
     clearPick(skilledKey(slot));
-    var n = featNoteRef(S, slot);
-    if (sameFeatName(before, name)) {
+    var n = featNoteRef(S, slot), anchors = featNoteAnchors(S);
+    var anchor = typeof anchors[slot] === 'string' && anchors[slot] ? anchors[slot] : before;
+    if (sameFeatName(anchor, name)) {
+      anchors[slot] = anchor;
       if (!n.link || n.link === featLink(before)) n.link = featLink(name) || n.link;
     } else {
       n.status = 'pending';
       n.why = '';
       if (!linkNamesFeat(n.link, name)) n.link = featLink(name);
+      anchors[slot] = name;
     }
     pruneSkillPicks(); pruneExpertise(); pruneSpellPicks(); pruneFeatPicks(); pruneGear();
   }
@@ -5689,6 +5749,7 @@ var RF_APP = (function (D) {
     if (!has(IMPROVEMENT_SLOTS, slot) || !has(['link', 'why', 'status'], field)) return;
     var n = featNoteRef(S, slot);
     n[field] = field === 'status' ? (value === 'approved' ? 'approved' : 'pending') : String(value);
+    if (field === 'status' && n.status === 'approved') featNoteAnchors(S)[slot] = S[slot + 'Feat'] || '';
     save();
   }
 
@@ -5711,7 +5772,7 @@ var RF_APP = (function (D) {
     IMPROVEMENT_SLOTS.forEach(function (p) {
       if (slotActive(S, p)) return;
       S[p + 'Mode'] = ''; S[p + 'BumpA'] = ''; S[p + 'BumpB'] = ''; S[p + 'Feat'] = ''; S[p + 'FeatOpts'] = {};
-      if (S.featNotes && S.featNotes[p]) delete S.featNotes[p];
+      dropFeatNote(S, p);
     });
     /* Ritual Caster holds as many rituals as the Proficiency Bonus. */
     heldGeneralFeats(S).forEach(function (g) {
@@ -5808,7 +5869,7 @@ var RF_APP = (function (D) {
     } else if (has(IMPROVEMENT_SLOTS, kind)) {
       /* Picking the mode already chosen keeps what was filled in. */
       if (S[kind + 'Mode'] === value) return;
-      if (S.featNotes) delete S.featNotes[kind];
+      dropFeatNote(S, kind);
       S[kind + 'Mode'] = value; S[kind + 'BumpA'] = ''; S[kind + 'BumpB'] = ''; S[kind + 'Feat'] = ''; S[kind + 'FeatOpts'] = {};
       clearPick(skilledKey(kind));
     } else if (kind === 'featRitual') {
@@ -5823,7 +5884,7 @@ var RF_APP = (function (D) {
         S.cantrips = []; S.prepared = []; S.spellbook = []; S.savant = []; S.discoveries = []; S.phbSpells = '';
         S.expertise = {}; clearPick('class'); clearPick('classExtra'); clearPick('subSkills'); clearPick('subList'); clearPick('subChoiceSkill');
         S.asi2Mode = ''; S.asi2BumpA = ''; S.asi2BumpB = ''; S.asi2Feat = ''; S.asi2FeatOpts = {};
-        if (S.featNotes) delete S.featNotes.asi2;
+        dropFeatNote(S, 'asi2');
         var cc = D.CLASSES[value];
         S.equipChoice = cc.equipment[0].label;
         S.armor = cc.equipment[0].armor; S.shield = cc.equipment[0].shield; S.extraWeapons = []; S.bought = []; S.masteries = [];
@@ -6218,7 +6279,7 @@ var RF_APP = (function (D) {
     sheetHTML: sheetHTML, render: render, goto: goto, setGroup: setGroup,
     hydrate: hydrate, skilledKey: skilledKey, exportJSON: exportJSON, parseImport: parseImport, exportFileName: exportFileName,
     EXPORT_FORMAT: EXPORT_FORMAT, EXPORT_VERSION: EXPORT_VERSION,
-    setImprovementFeat: setImprovementFeat, setFeatNote: setFeatNote, sameFeatName: sameFeatName,
+    setImprovementFeat: setImprovementFeat, setFeatNote: setFeatNote, sameFeatName: sameFeatName, renderInPlace: renderInPlace,
     setState: function (o) { S = o; }, getState: function () { return S; }, boot: boot
   };
   if (typeof document !== 'undefined' && document.getElementById('steps')) {

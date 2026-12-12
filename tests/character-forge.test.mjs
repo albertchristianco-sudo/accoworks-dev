@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import vm from 'node:vm';
 
 import { loadForge, loadFixtures, readBaseline, digest, clone } from './support/load-forge.mjs';
 
@@ -841,4 +842,189 @@ test('the sheet and the text export carry the note; only http(s) links become li
   html = APP.sheetHTML();
   assert.ok(!/href="javascript:/i.test(html));
   assert.ok(html.includes('<b>Link.</b> javascript:alert(1)'));
+});
+
+/* ---------- Fix round 3: 2024 PHB names typed loosely ---------- */
+
+// A PHB feat typed with other case, punctuation, hyphens or spacing is the PHB
+// feat: it gets its canonical name, its calculation, its prerequisite and the
+// duplicate check. Feats whose names differ only in the parenthetical stay
+// apart.
+function typeFeat(slug, typed, opts = {}, level = 4) {
+  const st = setLevel(boot(fixture(slug).sheet), level);
+  st.asiMode = 'feat';
+  APP.setState(st);
+  APP.setImprovementFeat('asi', typed);
+  const s = APP.getState();
+  s.asiFeatOpts = opts;
+  s.featNotes = WHY_NOTES();
+  APP.normalize();
+  return APP.getState();
+}
+
+test('PHB feat names typed with punctuation, hyphens or spacing resolve to the PHB feat', () => {
+  const cases = [
+    ['Great Weapon Master.', 'Great Weapon Master'], ['great-weapon-master', 'Great Weapon Master'],
+    ['GreatWeaponMaster', 'Great Weapon Master'], ['Fey-Touched', 'Fey Touched'], ['Sharp Shooter', 'Sharpshooter'],
+    ['  war   caster! ', 'War Caster'], ['Magic Initiate - Wizard', 'Magic Initiate (Wizard)'],
+    ['magic initiate (cleric)', 'Magic Initiate (Cleric)'],
+  ];
+  for (const [typed, canon] of cases) assert.equal(typeFeat('baldwin-eisenstrom', typed).asiFeat, canon, typed);
+  // A name that is not one feat is left as typed.
+  assert.equal(typeFeat('baldwin-eisenstrom', 'Magic Initiate').asiFeat, 'Magic Initiate');
+});
+
+test('no two known feat names collapse into one when normalized', () => {
+  const names = Object.keys(D.GENERAL_FEATS).concat(Object.keys(D.ORIGIN_FEATS), D.FEAT_SUGGESTIONS.map((f) => f[0]));
+  const key = (n) => n.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const seen = new Map();
+  for (const n of names) {
+    if (seen.has(key(n))) assert.equal(seen.get(key(n)), n, `${n} / ${seen.get(key(n))}`);
+    seen.set(key(n), n);
+  }
+});
+
+test('a loosely typed PHB feat gets its calculation, prerequisite and duplicate checks', () => {
+  const gwm = typeFeat('baldwin-eisenstrom', 'Great Weapon Master.', { ability: 'str' });
+  assert.deepEqual(asiIssues(gwm), []);
+  const R = APP.compute(gwm);
+  assert.equal(R.scores.str, 17);
+  assert.deepEqual([...R.attacks.find((a) => a.name === 'Greatsword').notes], ['+2 damage on a hit as part of the Attack action (Great Weapon Master)']);
+  const prereq = typeFeat('mortimer-vale', 'great-weapon master', { ability: 'str' });
+  assert.ok(asiIssues(prereq).some((t) => /needs Strength 13 or higher/.test(t) && t.includes('cannot take it')));
+  const dup = typeFeat('baldwin-eisenstrom', 'alert!', {});
+  assert.equal(dup.asiFeat, 'Alert');
+  assert.ok(asiIssues(dup).some((t) => /Alert feat twice/.test(t)));
+  const ft = typeFeat('eldrad', 'Fey-Touched', { ability: 'int' });
+  assert.equal(ft.asiFeat, 'Fey Touched');
+  assert.ok(APP.compute(ft).feats.some((f) => f.name === 'Fey Touched'));
+});
+
+/* ---------- Fix round 3: the typo rule ---------- */
+
+// The new rule: names are compared as letters and digits only. A name is
+// first matched to the known feat it equals, or is a typo of (up to 1 edit in
+// a name of 10 to 15 letters, 2 in 16 or more, none below 10; a swap of two
+// neighbouring letters is one edit). If either name
+// matches a known feat, they are the same feat only when both match the same
+// one. Otherwise two names that differ in a parenthetical are different
+// feats, and the rest are the same within that typo allowance. The distance
+// is measured against the name the status was last approved for (or the note
+// was started for), never against the last edit.
+test('a typo that lands on a different known feat is a switch', () => {
+  noteFor('Charmer', { why: 'Smooth talker.', status: 'approved', link: 'https://example.com/charmer' });
+  APP.setImprovementFeat('asi', 'Charger');
+  assert.equal(APP.getState().asiFeat, 'Charger');
+  const n = asiNote();
+  assert.equal(n.why, '');
+  assert.equal(n.status, 'pending');
+  assert.match(n.link, /#charger_xphb$/);
+  assert.equal(APP.sameFeatName('Charmer', 'Charger'), false);
+  assert.equal(APP.sameFeatName('Shadow Touchd', 'Fey Touched'), false);
+});
+
+test('a different parenthetical is a different feat', () => {
+  noteFor('Resilient (Con)', { why: 'Tough as nails.', status: 'approved', link: 'https://example.com/res' });
+  APP.setImprovementFeat('asi', 'Resilient (Cha)');
+  assert.deepEqual(asiNote(), { why: '', status: 'pending', link: '' });
+  assert.equal(APP.sameFeatName('Resilient (Con)', 'Resilient (Cha)'), false);
+  assert.equal(APP.sameFeatName('Magic Initiate (Cleric)', 'Magic Initiate (Wizard)'), false);
+});
+
+test('small edits cannot chain the approval onto a different feat', () => {
+  noteFor('Lucky', { why: 'Born lucky.', status: 'approved' });
+  for (const step of ['Luckyy', 'Luckyyzz', 'Plucyyzz']) APP.setImprovementFeat('asi', step);
+  const n = asiNote();
+  assert.equal(n.status, 'pending');
+  assert.equal(n.why, '');
+  assert.equal(n.link, '');
+  // An unknown feat: three one-letter edits drift too far from the approved name.
+  noteFor('Moonblade Adept', { why: 'Elven blade.', status: 'approved' });
+  for (const step of ['Moonblade Adepts', 'Moonblade Adeptsx', 'Moonblade Adeptsxy']) APP.setImprovementFeat('asi', step);
+  assert.equal(asiNote().status, 'pending');
+  assert.equal(asiNote().why, '');
+});
+
+test('the approved name is the anchor: approving again moves it', () => {
+  noteFor('Ember of the Fire Gaint', { why: 'Fire.', status: 'approved', link: GIANT_LINK });
+  APP.setImprovementFeat('asi', 'Ember of the Fire Giant');
+  assert.deepEqual(asiNote(), { why: 'Fire.', status: 'approved', link: GIANT_LINK });
+  // Re-approving under the fixed name lets the next small fix count from it.
+  APP.setFeatNote('asi.status', 'approved');
+  APP.setImprovementFeat('asi', 'Ember of the Fire Giants');
+  assert.equal(asiNote().status, 'approved');
+  // The anchor survives a save and reload.
+  const loaded = boot(clone(APP.getState()));
+  APP.setState(loaded);
+  APP.setImprovementFeat('asi', 'Ember of the Fire Giant');
+  assert.equal(asiNote().status, 'approved');
+  assert.equal(asiNote().why, 'Fire.');
+});
+
+test('a small typo fix of the same unknown feat keeps the note and status', () => {
+  noteFor('Moonblade Adpet', { why: 'Elven blade.', status: 'approved', link: 'https://example.com/moonblade' });
+  APP.setImprovementFeat('asi', 'Moonblade Adept');
+  assert.deepEqual(asiNote(), { why: 'Elven blade.', status: 'approved', link: 'https://example.com/moonblade' });
+  APP.setImprovementFeat('asi', 'moonblade-adept');
+  assert.deepEqual(asiNote(), { why: 'Elven blade.', status: 'approved', link: 'https://example.com/moonblade' });
+});
+
+/* ---------- Fix round 3: a mouse release that never arrives ---------- */
+
+// The page's own script, run with a stand-in document and window that record
+// listeners, so pointer events can be fired without a browser. A redraw that
+// runs is a function handed to setTimeout; a held one is not.
+function loadWithEvents() {
+  const html = readFileSync(new URL('../public/ravenloft-forge/index.html', import.meta.url), 'utf8');
+  const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
+  const listeners = { document: {}, window: {} };
+  const on = (bag) => (type, fn) => { (bag[type] = bag[type] || []).push(fn); };
+  const timers = [];
+  const document = {
+    addEventListener: on(listeners.document), activeElement: null, visibilityState: 'visible', readyState: 'complete',
+    getElementById: () => null, querySelector: () => null, querySelectorAll: () => [],
+  };
+  const window = { addEventListener: on(listeners.window), scrollY: 0, scrollTo() {} };
+  const context = vm.createContext({ document, window, setTimeout: (fn) => { timers.push(fn); return timers.length; } });
+  vm.runInContext(scripts.join('\n;\n') + '\n;globalThis.RF_APP = RF_APP;', context);
+  const fire = (target, type, ev = {}) => (listeners[target][type] || []).forEach((fn) => fn({ type, ...ev }));
+  return { APP: context.RF_APP, document, fire, timers };
+}
+const MOUSE = { pointerType: 'mouse', button: 0, buttons: 1 };
+
+test('a click right after typing still lands: the redraw waits for the release (mouse and touch)', () => {
+  for (const kind of [MOUSE, { pointerType: 'touch', button: 0, buttons: 1 }]) {
+    const { APP: A, fire, timers } = loadWithEvents();
+    fire('document', 'pointerdown', kind);
+    A.renderInPlace('x');
+    assert.equal(timers.length, 0, `${kind.pointerType}: held while pressed`);
+    fire('document', 'pointerup', { ...kind, buttons: 0 });
+    assert.equal(timers.length, 1, `${kind.pointerType}: runs on release`);
+  }
+});
+
+test('a lost mouse release does not hold the next keyboard redraw', () => {
+  const lost = [
+    ['a right-click menu', (f) => { f('document', 'pointerdown', { ...MOUSE, button: 2, buttons: 2 }); f('document', 'contextmenu'); }],
+    ['a context menu after a left press', (f) => { f('document', 'pointerdown', MOUSE); f('document', 'contextmenu'); }],
+    ['the window losing focus', (f) => { f('document', 'pointerdown', MOUSE); f('window', 'blur'); }],
+    ['the tab being hidden', (f, d) => { f('document', 'pointerdown', MOUSE); d.visibilityState = 'hidden'; f('document', 'visibilitychange'); d.visibilityState = 'visible'; }],
+    ['a key pressed after the press', (f) => { f('document', 'pointerdown', MOUSE); f('document', 'keydown', { key: 'Tab' }); }],
+    ['the mouse moving with no button down', (f) => { f('document', 'pointerdown', MOUSE); f('document', 'pointermove', { ...MOUSE, buttons: 0 }); }],
+  ];
+  for (const [why, lose] of lost) {
+    const { APP: A, fire, document, timers } = loadWithEvents();
+    lose(fire, document);
+    A.renderInPlace('x');
+    assert.equal(timers.length, 1, `${why}: a keyboard commit redraws at once`);
+  }
+});
+
+test('a held redraw left by a lost release runs on the next key, not never', () => {
+  const { APP: A, fire, timers } = loadWithEvents();
+  fire('document', 'pointerdown', MOUSE);
+  A.renderInPlace('x');
+  assert.equal(timers.length, 0);
+  fire('document', 'keydown', { key: 'Enter' });
+  assert.equal(timers.length, 1);
 });
