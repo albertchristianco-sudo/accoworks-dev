@@ -42,6 +42,7 @@ const PAGES = [
   // Barovia party mode: the roster, and a sheet before the PIN (no API call yet).
   { name: 'forge-party', path: '/ravenloft-forge/party/' },
   { name: 'forge-party-sheet', path: '/ravenloft-forge/?c=kaelen-nightshade' },
+  { name: 'forge-party-table', path: '/ravenloft-forge/party/table/' },
   { name: 'about', path: '/about/' },
   { name: 'projects', path: '/projects/' },
   { name: 'field-notes', path: '/field-notes/' },
