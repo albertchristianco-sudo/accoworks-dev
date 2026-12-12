@@ -449,7 +449,10 @@
       state.saving = true;
       saveBtn.disabled = true;
       say('Saving…');
-      var kept = state.role !== 'dm' && window.RF_LEVELUP && window.RF_LEVELUP.ready() ? keepImprovements() : false;
+      /* Put builder improvement edits back unless the server said level-ups
+         are not set up (then it does not lock them either). */
+      var kept = state.role !== 'dm' && !(window.RF_LEVELUP && window.RF_LEVELUP.notSetUp()) ? keepImprovements() : false;
+      var keptNote = kept ? ' Ability Score Increase and feat changes in the builder were put back: use the Level up button, and the DM approves it.' : '';
       var sheet = APP.getState();
       call('PUT', 'c/' + slug + '/sheet', { sheet: sheet, expectedVersion: state.version }).then(function (r) {
         state.saving = false;
@@ -462,20 +465,19 @@
           state.saved = JSON.parse(JSON.stringify(APP.getState()));
           showSheet();
           table.sheetChanged();
-          say('Saved to the party as version ' + state.version + '.' + (kept
-            ? ' Ability Score Increase and feat changes in the builder were not saved: use the Level up button, and the DM approves it.' : ''));
+          say('Saved to the party as version ' + state.version + '.' + keptNote);
           return;
         }
         if (r.status === 409) {
           say('Not saved. Someone saved ' + state.name + ' after you opened it (now version ' + r.data.sheetVersion +
-            '). Export JSON to keep your changes, then press Reload to get theirs.', true);
+            '). Export JSON to keep your changes, then press Reload to get theirs.' + keptNote, true);
           return;
         }
-        say('Not saved. ' + errorText(r, slug), true);
+        say('Not saved. ' + errorText(r, slug) + keptNote, true);
       }, function () {
         state.saving = false;
         saveBtn.disabled = actor !== readActor();
-        say('Not saved. ' + errorText({ status: 0 }), true);
+        say('Not saved. ' + errorText({ status: 0 }) + keptNote, true);
       });
     }
 

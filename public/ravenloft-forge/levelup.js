@@ -325,7 +325,8 @@
       var msg = el('p', { class: 'lu-warn', role: 'status' });
       msg.hidden = true;
       var row = el('div', { class: 'lu-nav' });
-      [['rejected', 'Reject', 'ghost'], ['approved', 'Approve', 'primary']].forEach(function (d) {
+      /* A level already settled on the sheet can only clear a stale pick. */
+      [['rejected', 'Reject', 'ghost'], ['approved', 'Approve', 'primary']].filter(function (d) { return s.open || d[0] === 'rejected'; }).forEach(function (d) {
         row.appendChild(button(d[1], d[2], function (e) {
           var btns = row.querySelectorAll('button');
           btns.forEach(function (b) { b.disabled = true; });
@@ -386,6 +387,7 @@
   function refresh() {
     var o = ui.opts;
     return o.call('GET', 'c/' + o.slug + '/levelup').then(function (r) {
+      ui.notSetUp = r.status === 503;
       if (r.status === 200) { ui.data = r.data; render(); return; }
       ui.data = null;
       render();
@@ -411,8 +413,10 @@
     return refresh();
   }
 
-  /* True once the server answered the level-up routes (migration applied). */
-  function ready() { return !!ui.data; }
+  /* True only when the server said level-ups are not set up (503: migration
+     0004 not applied). Any other failure (a rate limit, no connection) is not
+     taken as "not set up", since the server still locks improvements then. */
+  function notSetUp() { return ui.notSetUp === true; }
 
-  window.RF_LEVELUP = { mount: mount, levelFacts: levelFacts, ready: ready };
+  window.RF_LEVELUP = { mount: mount, levelFacts: levelFacts, notSetUp: notSetUp };
 })();

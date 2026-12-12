@@ -397,3 +397,17 @@ test('review round 2: without migration 0004 a character save may still change i
   const r = await call(env, 'PUT', `/c/${K}/sheet`, { actor: K, body: { sheet: got.json.sheet, expectedVersion: got.json.sheetVersion } });
   assert.equal(r.status, 200, r.text);
 });
+
+test('new round 1: two saves (a lower level, then the real one) cannot slip an increase past the DM', async () => {
+  const env = setup();
+  setLevel(env, K, 4);
+  const got = await call(env, 'GET', `/c/${K}`, { actor: K });
+  Object.assign(got.json.sheet, { level: 3, asiMode: 'plus2', asiBumpA: 'cha' });
+  const r1 = await call(env, 'PUT', `/c/${K}/sheet`, { actor: K, body: { sheet: got.json.sheet, expectedVersion: got.json.sheetVersion } });
+  assert.equal(r1.status, 400, 'an unreached slot cannot be filled either');
+  // A Fighter's level 6 slot, set while the class is something else.
+  Object.assign(got.json.sheet, { level: 4, asiMode: '', asiBumpA: '', asi2Mode: 'plus2', asi2BumpA: 'str' });
+  const r2 = await call(env, 'PUT', `/c/${K}/sheet`, { actor: K, body: { sheet: got.json.sheet, expectedVersion: got.json.sheetVersion } });
+  assert.equal(r2.status, 400);
+  assert.equal(sheetOf(env, K).asiMode, '');
+});

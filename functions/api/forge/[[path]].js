@@ -620,16 +620,21 @@ export const BG_ABILITIES = {
 };
 const STANDARD_ARRAY = [15, 14, 13, 12, 10, 8];
 
-// Did a save change the choice in a slot the saved sheet reaches? Blank and
-// missing are the same. A slot the new sheet does not reach (a lower level,
-// another class) is no choice at all, so it is not compared: the Forge clears
-// it on load, and comparing it would refuse every later save.
+// Did a save change an improvement choice? Blank and missing are the same.
+// A slot the new sheet reaches must hold what was stored. A slot it does not
+// reach (a lower level, another class) may be left as stored or cleared (the
+// Forge clears it on load), but never set to something new: otherwise a save
+// at a lower level followed by one at the real level would slip a choice
+// past the DM.
 function improvementFieldsChanged(before, after) {
   const level = Number(after.level);
   return Object.keys(IMPROVEMENT_SLOT_LEVELS).some((slot) => {
     const at = slotLevel(after, slot);
-    if (!at || at > level) return false;
-    return IMPROVEMENT_PARTS.some((p) => String(before[slot + p] ?? '') !== String(after[slot + p] ?? ''));
+    const reached = !!at && at <= level;
+    return IMPROVEMENT_PARTS.some((p) => {
+      const was = String(before[slot + p] ?? ''), now = String(after[slot + p] ?? '');
+      return was !== now && (reached || now !== '');
+    });
   });
 }
 
