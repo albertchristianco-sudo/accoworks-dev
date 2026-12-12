@@ -18,7 +18,22 @@
    loaded) of the choice the DM was shown; if the
    player has changed it since, the server answers 409 and nothing changes.
    A stored sheet the Forge cannot read is reported, with Reload still
-   available, instead of breaking the page. */
+   available, instead of breaking the page.
+
+   ?c= also takes a name: "Kaelen", "kaelen nightshade", "SILAS" or
+   "doctor_silas_crane" open the party sheet (resolveCharacter() below, against
+   the static ROSTER, so no PIN is needed to resolve it). A name that is not
+   a party character leaves the solo Forge exactly as it is; a name that fits
+   more than one character shows a chooser instead of guessing.
+
+   The Table panel (live play state) shows current/max HP, temp HP, death
+   saves, spell slots, Pact Magic, hit dice and the rests. Maximums are never
+   stored on the server: they come from the saved sheet through the Forge's
+   own compute() (liveMaxima()) and go with each operation. Every change is
+   an operation the server applies atomically, so two players' damage adds
+   up. Other browsers pick changes up by polling (about every 3 s while the
+   tab is visible, 15 s while hidden; polling stops on 401/403/503). All text
+   goes in with textContent. */
 (function () {
   'use strict';
 
@@ -27,6 +42,61 @@
   var PIN_KEY = 'forge-party-pin';
   var SLUG_RE = /^[a-z0-9-]{1,40}$/;
   var STATUS_LABEL = { pending: 'Pending DM approval', approved: 'DM approved', rejected: 'Rejected by the DM' };
+  var POLL_VISIBLE_MS = 3000, POLL_HIDDEN_MS = 15000;
+
+  /* The party, as the roster page and the seed list it (tests check all
+     three agree). Names only: no sheet leaves the server without a PIN. */
+  var ROSTER = [
+    { slug: 'karne-blackbeard', name: 'Karne Blackbeard' },
+    { slug: 'baldwin-eisenstrom', name: 'Baldwin Eisenstrom' },
+    { slug: 'erwin-eisenstrom', name: 'Erwin Eisenstrom' },
+    { slug: 'eldrad-eldradsson', name: 'Eldrad Eldradsson' },
+    { slug: 'kaelen-nightshade', name: 'Kaelen Nightshade' },
+    { slug: 'silas-crane', name: 'Doctor Silas Crane' }
+  ];
+
+  /* ?c= text as a key: lower case, spaces, underscores and hyphens as one
+     hyphen. */
+  function nameKey(text) {
+    return String(text || '').toLowerCase().trim().replace(/[\s_-]+/g, '-').replace(/^-+|-+$/g, '');
+  }
+  /* { slug } for one party character, { choices: [slugs] } when a name fits
+     more than one (never guessed), or null (not a party character: solo
+     Forge). A slug or a whole name (with or without a title such as
+     "Doctor") is exact; one word matches a first name or a surname. */
+  function resolveCharacter(query, roster) {
+    var q = nameKey(query);
+    if (!q || !/^[a-z0-9-]{1,80}$/.test(q)) return null;
+    var exact = roster.filter(function (c) { return c.slug === q || nameKey(c.name) === q; });
+    if (exact.length === 1) return { slug: exact[0].slug };
+    if (exact.length > 1) return { choices: exact.map(function (c) { return c.slug; }) };
+    if (q.indexOf('-') !== -1) return null;
+    var words = roster.filter(function (c) { return c.slug.split('-').indexOf(q) !== -1; });
+    if (words.length === 1) return { slug: words[0].slug };
+    if (words.length > 1) return { choices: words.map(function (c) { return c.slug; }) };
+    return null;
+  }
+  window.RF_PARTY_ROSTER = ROSTER;
+  window.RF_PARTY_RESOLVE = resolveCharacter;
+
+  /* The live maximums from compute(): max HP, slots per spell level, Warlock
+     Pact Magic apart ({ slots, level }), hit dice, die size and Con modifier
+     (for spending hit dice). */
+  function liveMaxima(R) {
+    var slots = {}, pact = null, c = R.caster;
+    if (c && c.slots) {
+      if (c.pact) {
+        var n = c.slots[c.pactLevel];
+        if (n === undefined) n = Object.keys(c.slots).reduce(function (t, k) { return t + c.slots[k]; }, 0);
+        pact = { slots: n, level: c.pactLevel };
+      } else {
+        Object.keys(c.slots).forEach(function (k) { if (c.slots[k] > 0) slots[k] = c.slots[k]; });
+      }
+    }
+    var hd = /^(\d+)d(\d+)$/.exec(R.hp.hitDice || '');
+    return { hp: R.hp.max, slots: slots, pact: pact, hitDice: hd ? Number(hd[1]) : R.level, die: hd ? Number(hd[2]) : R.hp.die, con: R.mods.con };
+  }
+  window.RF_PARTY_MAXIMA = liveMaxima;
 
   function getPin() { try { return sessionStorage.getItem(PIN_KEY) || ''; } catch (e) { return ''; } }
   function setPin(p) { try { if (p) sessionStorage.setItem(PIN_KEY, p); else sessionStorage.removeItem(PIN_KEY); } catch (e) { /* private mode */ } }
@@ -100,7 +170,23 @@
     '.party-feat .what{flex:1 1 240px}' +
     '.party-feat .why{flex:1 1 100%; color:var(--slate); font-size:14px; margin:0; white-space:pre-wrap}' +
     '.party-feat .st{font-size:14px; font-weight:600}' +
-    '@media print{.party-bar{display:none}}';
+    '.party-table{background:var(--white); border-radius:var(--r-tile); padding:16px 20px; margin:0 0 18px; display:grid; gap:14px}' +
+    '.party-table h2{font-size:20px; margin:0; letter-spacing:-.02em}' +
+    '.party-table .row{display:flex; flex-wrap:wrap; gap:8px 10px; align-items:center}' +
+    '.party-table .hp{font-size:32px; font-weight:600; letter-spacing:-.03em; font-variant-numeric:tabular-nums}' +
+    '.party-table .temp{font-size:16px; font-weight:600}' +
+    '.party-table .lbl{min-width:8.5em; font-weight:600}' +
+    '.party-table input[type=number], .party-table input[type=text]{width:6.5em; min-height:44px}' +
+    '.party-table input.rolls{width:9em}' +
+    '.party-table .pips{display:inline-flex; gap:4px}' +
+    '.party-table .pip{width:14px; height:14px; border-radius:50%; border:2px solid var(--ink); display:inline-block}' +
+    '.party-table .pip.on{background:var(--ink)}' +
+    '.party-table .left{color:var(--slate); font-size:14px; font-variant-numeric:tabular-nums}' +
+    '.party-table button{min-height:44px}' +
+    '.party-table .live-msg{margin:0; font-size:14px}' +
+    '.party-table .live-msg.warn{font-weight:600}' +
+    '.party-choose{display:flex; flex-wrap:wrap; gap:8px; flex:1 1 100%}' +
+    '@media print{.party-bar, .party-table{display:none}}';
 
   function addStyle() { document.head.appendChild(el('style', { 'data-party': '' }, STYLE)); }
 
@@ -108,7 +194,7 @@
 
   function forgePage(slug) {
     var APP = window.RF_APP;
-    var state = { loaded: false, version: 0, role: '', feats: [], baseline: '', name: slug };
+    var state = { loaded: false, version: 0, role: '', feats: [], baseline: '', name: slug, saved: null };
 
     /* The Forge calls changed() from save(), on every redraw and keystroke. */
     window.RF_PARTY = { active: true, slug: slug, changed: function () { if (state.loaded) showDirty(); } };
@@ -215,8 +301,10 @@
       }
       state.version = data.sheetVersion; state.role = data.role; state.feats = data.feats || []; state.name = data.name || slug;
       state.baseline = snapshot();
+      state.saved = JSON.parse(JSON.stringify(APP.getState()));
       state.loaded = true;
       showSheet();
+      table.sheetChanged();
       return true;
     }
 
@@ -229,7 +317,7 @@
           return;
         }
         setPin(pin);
-        if (apply(r.data)) say('');
+        if (apply(r.data)) { say(''); table.start(); }
       }, function () { say(errorText({ status: 0 }), true); });
     }
 
@@ -246,7 +334,9 @@
           state.feats = r.data.feats || [];
           overlayStatuses();
           state.baseline = snapshot();
+          state.saved = JSON.parse(JSON.stringify(APP.getState()));
           showSheet();
+          table.sheetChanged();
           say('Saved to the party as version ' + state.version + '.');
           return;
         }
@@ -286,6 +376,248 @@
       }, function () { btn.disabled = false; say(errorText({ status: 0 }), true); });
     }
 
+    var table = tablePanel();
+
+    /* ---------- Table panel: live play state ---------- */
+    function tablePanel() {
+      var root, hpEl, tempEl, amountIn, deathEl, slotsEl, hdEl, countIn, rollsIn, liveMsg;
+      var live = null, info = null, clock = 0, token = '', timer = 0, stopped = false, started = false, busy = 0, newerShown = 0;
+
+      function max() {
+        if (!state.saved) return null;
+        try { return liveMaxima(APP.compute(state.saved)); } catch (e) { return null; }
+      }
+      function note(text, warn) { liveMsg.textContent = text || ''; liveMsg.className = 'live-msg' + (warn ? ' warn' : ' muted'); liveMsg.hidden = !text; }
+      function pips(box, total, used) {
+        var p = el('span', { class: 'pips', 'aria-hidden': 'true' });
+        for (var i = 0; i < total; i++) p.appendChild(el('span', { class: 'pip' + (i < total - used ? ' on' : '') }));
+        box.appendChild(p);
+      }
+      function slotRow(key, label, total) {
+        var used = Math.min(total, (live.slotsUsed && live.slotsUsed[key]) || 0);
+        var row = el('div', { class: 'row', 'data-live-slot': key });
+        row.appendChild(el('span', { class: 'lbl' }, label));
+        pips(row, total, used);
+        row.appendChild(el('span', { class: 'left', 'data-live-left': '' }, (total - used) + ' of ' + total + ' left'));
+        var use = el('button', { type: 'button', 'data-live-use': key }, 'Use');
+        use.disabled = used >= total;
+        use.addEventListener('click', function () { send({ op: 'slot_use', level: key }); });
+        var back = el('button', { type: 'button', class: 'ghost', 'data-live-restore': key }, 'Restore');
+        back.disabled = used <= 0;
+        back.addEventListener('click', function () { send({ op: 'slot_restore', level: key }); });
+        row.appendChild(use);
+        row.appendChild(back);
+        slotsEl.appendChild(row);
+      }
+      function render() {
+        if (!root) return;
+        var m = max();
+        root.hidden = !(state.loaded && live && m);
+        if (root.hidden) return;
+        var dmg = Math.min(live.hpDamage, m.hp);
+        hpEl.textContent = (m.hp - dmg) + ' / ' + m.hp + ' HP';
+        tempEl.textContent = live.tempHp ? '+' + live.tempHp + ' temp' : '';
+        tempEl.hidden = !live.tempHp;
+        deathEl.querySelector('[data-live-ds="s"]').textContent = 'Successes ' + live.deathSaves.successes + ' of 3';
+        deathEl.querySelector('[data-live-ds="f"]').textContent = 'Failures ' + live.deathSaves.failures + ' of 3';
+        slotsEl.textContent = '';
+        Object.keys(m.slots).sort().forEach(function (k) { slotRow(k, 'Level ' + k + ' slots', m.slots[k]); });
+        if (m.pact) slotRow('pact', 'Pact Magic (level ' + m.pact.level + ')', m.pact.slots);
+        slotsEl.hidden = !slotsEl.firstChild;
+        var hdUsed = Math.min(m.hitDice, live.hitDiceUsed), left = m.hitDice - hdUsed;
+        hdEl.textContent = 'Hit dice: ' + left + ' of ' + m.hitDice + ' d' + m.die + ' left';
+        countIn.max = String(left);
+        if (Number(countIn.value) > left) countIn.value = String(left);
+      }
+      function take(l) {
+        if (!l) return;
+        if (!live || l.rev >= live.rev) live = l;
+        render();
+      }
+
+      function stop(text) {
+        stopped = true;
+        clearTimeout(timer);
+        if (!text) return;
+        if (root && !root.hidden) note(text, true); else say(text, true);
+      }
+      function failText(r) {
+        if (r.status === 503) return 'Live play is not set up on the party server yet. The sheet itself still works.';
+        return errorText(r, slug);
+      }
+      function send(body) {
+        var m = max();
+        if (!m || !live) return;
+        var pin = getPin();
+        if (!pin) { note('Enter the PIN again (Forget PIN, then open the sheet).', true); return; }
+        if (body.op === 'damage' || body.op === 'heal' || body.op === 'hitdie' || body.op === 'short_rest') body.maxHp = m.hp;
+        if (body.op === 'hitdie' || body.op === 'short_rest') body.con = m.con;
+        if (body.op === 'slot_use') body.max = body.level === 'pact' ? m.pact.slots : m.slots[body.level];
+        busy++;
+        note('');
+        return call('POST', 'c/' + slug + '/live', pin, body).then(function (r) {
+          busy--;
+          if (r.status === 200) { take(r.data.live); return; }
+          if (r.status === 409) { take(r.data.live); note((r.data && r.data.error) || 'Not changed.', true); return; }
+          if (r.status === 401 || r.status === 403 || r.status === 503) { stop(failText(r)); return; }
+          note(failText(r), true);
+        }, function () { busy--; note('Not sent. ' + errorText({ status: 0 }), true); });
+      }
+      function amount() {
+        var n = Number(amountIn.value);
+        if (!amountIn.value || !isFinite(n) || Math.floor(n) !== n || n < 0 || n > 9999) { note('Type a whole number first.', true); amountIn.focus(); return null; }
+        return n;
+      }
+      function shortRest() {
+        var count = Number(countIn.value || 0);
+        if (Math.floor(count) !== count || count < 0) { note('Hit dice to spend must be a whole number.', true); return; }
+        var body = { op: 'short_rest', count: count };
+        var text = rollsIn.value.trim();
+        if (text) {
+          var rolls = text.split(/[\s,]+/).map(Number);
+          if (rolls.length !== count || rolls.some(function (x) { return !isFinite(x) || Math.floor(x) !== x; })) {
+            note('Give one roll per hit die (' + count + '), or leave Rolls empty to use the average.', true);
+            return;
+          }
+          body.rolls = rolls;
+        }
+        send(body);
+        rollsIn.value = '';
+        countIn.value = '0';
+      }
+
+      /* Polling: a poll token (from GET live) so a poll costs the server no
+         PIN check. A 401 gets one fresh token with the PIN; 401/403 again,
+         or 503, stops polling. */
+      function schedule() {
+        clearTimeout(timer);
+        if (stopped) return;
+        timer = setTimeout(poll, document.hidden ? POLL_HIDDEN_MS : POLL_VISIBLE_MS);
+      }
+      function poll() {
+        if (stopped) return;
+        if (busy) { schedule(); return; }
+        fetch(API + 'poll?since=' + clock, { headers: { 'x-forge-poll': token }, cache: 'no-store' }).then(function (res) {
+          return res.json().catch(function () { return {}; }).then(function (data) { return { status: res.status, data: data }; });
+        }).then(function (r) {
+          if (r.status === 401) { refresh(true); return; }
+          if (r.status === 503) { stop(failText(r)); return; }
+          if (r.status === 200) {
+            clock = Math.max(clock, r.data.clock || 0);
+            (r.data.live || []).forEach(function (x) { if (x.slug === slug) take(x); });
+            (r.data.sheets || []).forEach(function (x) {
+              if (x.slug !== slug || x.sheetVersion <= state.version || x.sheetVersion === newerShown) return;
+              newerShown = x.sheetVersion;
+              say('Someone saved a newer version of ' + state.name + ' (version ' + x.sheetVersion + '). Press Reload to get it.', true);
+            });
+          }
+          schedule();
+        }, function () { schedule(); });
+      }
+      function refresh(fromPoll) {
+        var pin = getPin();
+        if (!pin) { stop('Enter the PIN again to keep the table up to date.'); return; }
+        call('GET', 'c/' + slug + '/live', pin).then(function (r) {
+          if (r.status !== 200) {
+            if (r.status === 401 || r.status === 403 || r.status === 503) { stop(failText(r)); return; }
+            if (fromPoll) schedule();
+            return;
+          }
+          info = r.data; token = r.data.pollToken || ''; clock = Math.max(clock, r.data.clock || 0);
+          live = null; take(r.data.live);
+          stopped = false;
+          schedule();
+        }, function () { if (fromPoll) schedule(); });
+      }
+
+      function build() {
+        root = el('section', { class: 'party-table noprint', 'aria-label': 'Table: hit points, slots and rests', 'data-party-table': '' });
+        root.hidden = true;
+        root.appendChild(el('h2', {}, 'Table'));
+
+        var hpRow = el('div', { class: 'row' });
+        hpEl = el('span', { class: 'hp', 'data-live-hp': '', 'aria-live': 'polite' });
+        tempEl = el('span', { class: 'temp', 'data-live-temp': '' });
+        hpRow.appendChild(hpEl); hpRow.appendChild(tempEl);
+        root.appendChild(hpRow);
+
+        var amtRow = el('div', { class: 'row' });
+        amountIn = el('input', { type: 'number', min: '0', max: '9999', step: '1', inputmode: 'numeric', 'aria-label': 'Amount', placeholder: 'Amount', 'data-live-amount': '' });
+        amtRow.appendChild(amountIn);
+        [['damage', 'Damage', ''], ['heal', 'Heal', ''], ['temp', 'Set temp HP', 'ghost']].forEach(function (b) {
+          var btn = el('button', { type: 'button', 'data-live': b[0] }, b[1]);
+          if (b[2]) btn.className = b[2];
+          btn.addEventListener('click', function () {
+            var n = amount();
+            if (n === null) return;
+            if (b[0] !== 'temp' && n < 1) { note('Type an amount of 1 or more.', true); return; }
+            send({ op: b[0], amount: n });
+            amountIn.value = '';
+          });
+          amtRow.appendChild(btn);
+        });
+        root.appendChild(amtRow);
+
+        deathEl = el('div', { class: 'row', 'data-live-death': '' });
+        deathEl.appendChild(el('span', { class: 'lbl' }, 'Death saves'));
+        deathEl.appendChild(el('span', { class: 'left', 'data-live-ds': 's' }));
+        deathEl.appendChild(el('span', { class: 'left', 'data-live-ds': 'f' }));
+        [['success', '+ Success'], ['failure', '+ Failure']].forEach(function (b) {
+          var btn = el('button', { type: 'button', class: 'ghost', 'data-live-death-add': b[0] }, b[1]);
+          btn.addEventListener('click', function () { send({ op: 'death_save', result: b[0] }); });
+          deathEl.appendChild(btn);
+        });
+        var clear = el('button', { type: 'button', class: 'ghost', 'data-live-death-clear': '' }, 'Clear');
+        clear.addEventListener('click', function () { send({ op: 'death_clear' }); });
+        deathEl.appendChild(clear);
+        root.appendChild(deathEl);
+
+        slotsEl = el('div', { class: 'slots', 'data-live-slots': '' });
+        root.appendChild(slotsEl);
+
+        hdEl = el('div', { class: 'row', 'data-live-hd': '' });
+        root.appendChild(hdEl);
+
+        var rest = el('div', { class: 'row' });
+        var cl = el('label', {}, 'Hit dice to spend ');
+        countIn = el('input', { type: 'number', min: '0', step: '1', value: '0', inputmode: 'numeric', 'data-live-count': '' });
+        cl.appendChild(countIn);
+        var rl = el('label', {}, 'Rolls ');
+        rollsIn = el('input', { type: 'text', class: 'rolls', placeholder: 'average', inputmode: 'numeric', 'data-live-rolls': '' });
+        rl.appendChild(rollsIn);
+        var sr = el('button', { type: 'button', 'data-live-short': '' }, 'Short Rest');
+        sr.addEventListener('click', shortRest);
+        var lr = el('button', { type: 'button', 'data-live-long': '' }, 'Long Rest');
+        lr.addEventListener('click', function () {
+          if (!window.confirm('Long Rest for ' + state.name + '? All HP, spell slots and hit dice come back; temp HP and death saves clear.')) return;
+          send({ op: 'long_rest' });
+        });
+        [cl, rl, sr, lr].forEach(function (n) { rest.appendChild(n); });
+        root.appendChild(rest);
+
+        liveMsg = el('p', { class: 'live-msg muted', role: 'status', 'aria-live': 'polite', 'data-live-msg': '' });
+        liveMsg.hidden = true;
+        root.appendChild(liveMsg);
+        return root;
+      }
+
+      document.addEventListener('visibilitychange', function () {
+        if (!started || stopped) return;
+        if (!document.hidden) poll(); else schedule();
+      });
+
+      return {
+        build: build,
+        sheetChanged: render,
+        start: function () {
+          if (started && !stopped) { refresh(false); return; }
+          started = true;
+          refresh(false);
+        },
+        stop: function () { stop(''); }
+      };
+    }
+
     function build() {
       addStyle();
       document.body.classList.add('party-locked');
@@ -317,12 +649,13 @@
       [titleEl, metaEl, roster, el('span', { class: 'spacer' }), dirtyEl, saveBtn, reloadBtn, lockBtn, form, msg, featsEl].forEach(function (n) { bar.appendChild(n); });
       var toolbar = document.querySelector('.toolbar');
       toolbar.parentNode.insertBefore(bar, toolbar);
+      toolbar.parentNode.insertBefore(table.build(), toolbar);
 
       saveBtn.addEventListener('click', save);
       reloadBtn.addEventListener('click', reload);
       lockBtn.addEventListener('click', function () {
         if (isDirty() && !window.confirm('Forget the PIN? Your unsaved changes here will be lost.')) return;
-        state.loaded = false; setPin(''); location.reload();
+        state.loaded = false; table.stop(); setPin(''); location.reload();
       });
       window.addEventListener('beforeunload', function (e) { if (isDirty()) { e.preventDefault(); e.returnValue = ''; } });
 
@@ -357,8 +690,44 @@
     }, function () { /* the static list still works */ });
   }
 
-  var slug = new URLSearchParams(location.search).get('c') || '';
+  /* ?c= named more than one party character: offer them, load none. */
+  function choosePage(slugs) {
+    function show() {
+      addStyle();
+      var bar = el('section', { class: 'party-bar noprint', 'aria-label': 'Choose a party sheet', 'data-party-choose': '' });
+      bar.appendChild(el('span', { class: 'party-title' }, 'Which party sheet?'));
+      var list = el('div', { class: 'party-choose' });
+      slugs.forEach(function (s) {
+        var c = ROSTER.filter(function (x) { return x.slug === s; })[0];
+        var a = el('a', { class: 'btn', href: '?c=' + encodeURIComponent(s) }, c ? c.name : s);
+        list.appendChild(a);
+      });
+      list.appendChild(el('a', { href: 'party/', class: 'party-meta' }, 'Party roster'));
+      bar.appendChild(list);
+      var toolbar = document.querySelector('.toolbar');
+      if (toolbar) toolbar.parentNode.insertBefore(bar, toolbar);
+    }
+    if (document.readyState === 'complete') show();
+    else document.addEventListener('DOMContentLoaded', show);
+  }
+
+  var asked = new URLSearchParams(location.search).get('c') || '';
   var roster = document.querySelector('[data-party-roster]');
   if (roster) rosterPage(roster);
-  else if (slug && SLUG_RE.test(slug) && window.RF_APP) forgePage(slug);
+  else if (asked && window.RF_APP) {
+    var found = resolveCharacter(asked, ROSTER);
+    if (found && found.slug && SLUG_RE.test(found.slug)) {
+      /* Show the canonical slug in the address bar. */
+      if (found.slug !== asked && window.history && history.replaceState) {
+        try {
+          var u = new URL(location.href);
+          u.searchParams.set('c', found.slug);
+          history.replaceState(history.state, '', u.pathname + u.search + u.hash);
+        } catch (e) { /* the address keeps the name; the sheet still opens */ }
+      }
+      forgePage(found.slug);
+    } else if (found && found.choices) {
+      choosePage(found.choices);
+    }
+  }
 })();
