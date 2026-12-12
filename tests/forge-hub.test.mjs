@@ -271,5 +271,49 @@ test('pending feat choices: listed for the hub, decided in the builder', () => {
   assert.match(js, /Approve or reject in the builder/);
   // A sheet that parses but cannot be drawn says so and offers Retry.
   assert.match(js, /could not be shown/);
-  assert.match(js, /addEventListener\('error', function \(\) \{ s\.remove\(\); \}\)/);
+});
+
+test('a failed Forge engine download is not cached: the next call fetches again', async () => {
+  const window = {};
+  let calls = 0;
+  const context = vm.createContext({
+    window, URL, URLSearchParams, location: { href: 'https://accoworks.dev/ravenloft-forge/party/sheet/', search: '' },
+    fetch: async () => {
+      calls++;
+      if (calls === 1) throw new Error('offline');
+      return { ok: true, text: async () => '<script>var RF_APP = { ok: true };</script>' };
+    },
+    document: {
+      currentScript: { src: 'https://accoworks.dev/ravenloft-forge/party.js' }, querySelector: () => null,
+      createElement: () => ({}),
+      head: { appendChild: (s) => vm.runInContext(s.textContent + ';window.RF_APP = RF_APP;', context) },
+    },
+  });
+  vm.runInContext(read('../public/ravenloft-forge/party.js'), context);
+  assert.equal(await window.RF_PARTY_ENGINE(), null);
+  const app = await window.RF_PARTY_ENGINE();
+  assert.equal(calls, 2);
+  assert.equal(app.ok, true);
+});
+
+test('a builder link with no choice yet goes back to the builder after choosing', () => {
+  const js = read('../public/ravenloft-forge/party.js');
+  assert.match(js, /redirectFromBuilder\(landing \+ '\?character=' \+ found\.slug \+ '&to=builder'\)/);
+  assert.match(js, /slug === requested && backToBuilder \? new URL\('\.\/\?c=' \+ encodeURIComponent\(slug\), BASE\)\.href : link\.href/);
+});
+
+test('gear and spells: background weapons listed once, old spell names link to the current one', () => {
+  const R = { ac: { armor: 'None' }, equipment: { pkg: { label: 'A', weapons: [] }, items: [], bgItems: ['Quarterstaff'], bought: [], unowned: [], coin: '' } };
+  same(HUB.inventory(R, { extraWeapons: ['Quarterstaff'] }).groups.map((g) => g.label), ['Background equipment']);
+  const S = HUB.spells({ cantrips: [], sheetSpells: [{ name: "Tasha's Hideous Laughter", source: 'Wizard' }], spellbook: [], innate: [] }, D);
+  assert.equal(S.levels[0].level, 1);
+  assert.equal(S.levels[0].spells[0].link, 'https://5e.tools/spells.html#hideous%20laughter_xphb');
+});
+
+test('the hub reloads a newer version that arrives mid-load, and offers Retry when levelup.js fails', () => {
+  const js = read('../public/ravenloft-forge/party-sheet.js');
+  assert.match(js, /if \(loading\) \{ again = true; return loading; \}/);
+  assert.match(js, /if \(again\) \{ again = false; load\(\); \}/);
+  assert.match(js, /The level-up screen did not load\. Press Retry\./);
+  assert.match(js, /!S\.innate\.length && !S\.spellbook\.length/);
 });

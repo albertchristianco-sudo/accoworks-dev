@@ -172,7 +172,14 @@ try {
   const nobody = await open('', 'nobody');
   await nobody.page.goto(HUB + 'Karne');
   await nobody.page.waitForURL(/\/party\/\?character=karne-blackbeard$/);
-  log('roster card and table "Open sheet" open the hub; no choice yet goes to the roster chooser');
+  // A builder link with no choice yet comes back to the builder after choosing.
+  const builderLink = await open('', 'builder-link');
+  await builderLink.page.goto(`${BASE}/ravenloft-forge/?c=Silas`);
+  await builderLink.page.waitForURL(/\/party\/\?character=silas-crane&to=builder$/);
+  await builderLink.page.click('[data-party-roster] a[aria-current=true]');
+  await builderLink.page.waitForURL(/\/ravenloft-forge\/\?c=silas-crane$/);
+  await builderLink.page.waitForSelector('[data-party-hub]');
+  log('roster card and table "Open sheet" open the hub; no choice yet goes to the roster chooser; a builder link returns to the builder');
 
   assert.deepEqual(errors, [], 'no console errors, page errors or failed requests');
   console.log('\nHUB ACCEPTANCE PASSED');

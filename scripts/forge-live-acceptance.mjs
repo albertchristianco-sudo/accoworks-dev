@@ -39,10 +39,7 @@ async function context(label, viewport = { width: 1280, height: 900 }) {
 }
 async function openCharacter(page, c) {
   await page.goto(FORGE + '?c=' + encodeURIComponent(c));
-  // Choosing on the roster opens the play-sheet hub; this run checks the builder's panel.
   await page.click('[data-party-roster] a[aria-current=true]');
-  await page.waitForURL(/\/party\/sheet\/\?c=/);
-  await page.goto(FORGE + '?c=' + encodeURIComponent(c));
   await page.waitForSelector('[data-party-table]:not([hidden])');
 }
 const hp = (page) => page.textContent('[data-live-hp]');

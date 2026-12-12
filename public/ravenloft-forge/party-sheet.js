@@ -58,11 +58,12 @@
   }
   function spellEntry(D, s, cantrip) {
     var info = spellInfo(D, s.name);
+    var current = (D && D.SPELL_ALIASES && D.SPELL_ALIASES[s.name]) || s.name;
     return {
       name: s.name, source: s.source || '',
       level: cantrip ? 0 : info ? info.l : null,
       school: info ? info.s : '', conc: !!(info && info.c), ritual: !!(info && info.r),
-      link: spellLink(s.name)
+      link: spellLink(current)
     };
   }
 
@@ -119,7 +120,7 @@
     group('Worn', worn.filter(function (n) { return !has(packages, n); })
       .map(function (n) { listed[n] = true; return { name: n, note: note(n) }; }));
     var packed = (pkg && pkg.weapons) || [];
-    group('Added weapons', uniq(sheet && sheet.extraWeapons).filter(function (n) { return !has(packed, n); })
+    group('Added weapons', uniq(sheet && sheet.extraWeapons).filter(function (n) { return !has(packed, n) && !has(packages, n); })
       .map(function (n) { listed[n] = true; return { name: n, note: note(n) }; }));
     group('Bought', (eq.bought || []).filter(function (b) { return !listed[b.name]; })
       .map(function (b) { return { name: b.name, note: b.price }; }));
@@ -264,7 +265,7 @@
     $('[data-hub-name]').textContent = rosterName;
     document.title = rosterName + ' · Play sheet';
 
-    var state = null, loading = null;
+    var state = null, loading = null, again = false;
     var panel = window.RF_PARTY_LIVE({
       slug: slug, canWrite: write,
       name: function () { return state ? state.name : rosterName; },
@@ -393,7 +394,9 @@
       S.innate.forEach(function (b) {
         nodes.push(el('p', { class: 'muted' }, b.label + ': ' + b.ability + ', save DC ' + b.dc + ', attack ' + signed(b.attack) + '. ' + b.spells.join(', ') + '.'));
       });
-      if (!S.caster && !S.cantrips.length && !S.levels.length && !S.other.length) nodes.push(empty('No spells on this sheet.'));
+      if (!S.caster && !S.cantrips.length && !S.levels.length && !S.other.length && !S.innate.length && !S.spellbook.length) {
+        nodes.push(empty('No spells on this sheet.'));
+      }
       else nodes.push(el('p', { class: 'muted small' }, 'Spell names link to 5e.tools for the rules.'));
       fill('[data-hub-spells]', nodes);
     }
@@ -482,13 +485,17 @@
       if (s) { s.addEventListener('load', go); return; }
       s = el('script', { src: new URL('levelup.js', BASE).href, 'data-hub-levelup': '' });
       s.addEventListener('load', go);
-      /* A failed download is tried again on the next sheet load. */
-      s.addEventListener('error', function () { s.remove(); });
+      /* A failed download says so; Retry loads the sheet and this again. */
+      s.addEventListener('error', function () {
+        s.remove();
+        failed('The level-up screen did not load. Press Retry.');
+      });
       document.head.appendChild(s);
     }
 
     function load() {
-      if (loading) return loading;
+      /* A newer version reported mid-load is fetched once this one ends. */
+      if (loading) { again = true; return loading; }
       retry.hidden = true;
       if (!state) say('Opening ' + rosterName + '…');
       loading = Promise.all([window.RF_PARTY_ENGINE(), call('GET', 'c/' + slug)]).then(function (x) {
@@ -522,7 +529,8 @@
         if (!started) { started = true; panel.start(); }
         mountLevelUp(APP);
       }, function () { failed('The party server did not answer. Check the connection and try again.'); })
-        .then(function () { loading = null; }, function () { loading = null; });
+        .then(function () { loading = null; }, function () { loading = null; })
+        .then(function () { if (again) { again = false; load(); } });
       return loading;
     }
     function failed(text) {

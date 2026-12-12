@@ -558,14 +558,21 @@
   function loadEngine() {
     if (window.RF_APP) return Promise.resolve(window.RF_APP);
     if (engine) return engine;
-    engine = fetch(new URL('./', BASE).href, { cache: 'no-store' }).then(function (res) { return res.text(); }).then(function (html) {
+    engine = fetch(new URL('./', BASE).href, { cache: 'no-store' }).then(function (res) {
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      return res.text();
+    }).then(function (html) {
       var code = [], re = /<script>([\s\S]*?)<\/script>/g, m;
       while ((m = re.exec(html))) code.push(m[1]);
       var s = document.createElement('script');
       s.textContent = code.join('\n;\n');
       document.head.appendChild(s);
       return window.RF_APP || null;
-    }).catch(function () { return null; });
+    }).catch(function () { return null; }).then(function (app) {
+      /* A failed load is not kept: the next call (Retry) fetches again. */
+      if (!app) engine = null;
+      return app;
+    });
     return engine;
   }
   window.RF_PARTY_ENGINE = loadEngine;
@@ -910,7 +917,11 @@
     var message = document.querySelector('[data-choice-message]');
     var login = document.querySelector('[data-login-dm]');
     var session = document.querySelector('[data-session]');
-    var requested = new URLSearchParams(location.search).get('character');
+    var params = new URLSearchParams(location.search);
+    var requested = params.get('character');
+    /* Sent here from a builder link (?c=) with no choice yet: choosing that
+       character goes back to the builder, not the play sheet. */
+    var backToBuilder = params.get('to') === 'builder';
 
     function choose(value, href) {
       if (actor !== readActor()) { location.reload(); return; }
@@ -941,7 +952,7 @@
         if (slug === requested) link.setAttribute('aria-current', 'true');
         link.addEventListener('click', function (event) {
           event.preventDefault();
-          choose(slug, link.href);
+          choose(slug, slug === requested && backToBuilder ? new URL('./?c=' + encodeURIComponent(slug), BASE).href : link.href);
         });
       }
     });
@@ -995,7 +1006,7 @@
     var found = resolveCharacter(asked, ROSTER);
     if (found && found.slug && SLUG_RE.test(found.slug)) {
       if (!canEdit(found.slug)) {
-        redirectFromBuilder(landing + '?character=' + found.slug);
+        redirectFromBuilder(landing + '?character=' + found.slug + '&to=builder');
         return;
       }
       /* Show the canonical slug in the address bar. */
