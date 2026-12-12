@@ -154,6 +154,41 @@ try {
   await D.page.waitForSelector('.party-msg:has-text("That PIN is not right")');
   log('wrong PIN: "That PIN is not right", builder stays hidden');
 
+  // 9. A sheet with HTML in its numbers never runs it (review round 1, stored
+  //    XSS). The server refuses such a save, so the GET is rewritten here.
+  const X = '<img src=x onerror="window.__xss=(window.__xss||0)+1">';
+  const E = await context('E');
+  await E.page.route('**/api/forge/c/kaelen-nightshade', async (route) => {
+    if (route.request().method() !== 'GET') return route.continue();
+    const res = await route.fetch();
+    const data = await res.json();
+    Object.assign(data.sheet, {
+      abilityMethod: 'roll', rolls: [X, 14, 13, 12, 10, 8], hpMode: 'roll', hpRolls: [X, X, X], step: X,
+      assign: { str: X, dex: '1', con: '2', int: '3', wis: '4', cha: '5' }, pointBuy: { str: X, dex: 8, con: 8, int: 8, wis: 8, cha: 8 },
+    });
+    await route.fulfill({ response: res, json: data });
+  });
+  await openWithPin(E.page, PARTY);
+  const visit = async () => {
+    for (const id of ['abilities', 'equipment']) {
+      await E.page.evaluate((stepId) => { const L = window.RF_APP.activeSteps(); window.RF_APP.goto(L.findIndex((x) => x.id === stepId)); }, id);
+      await E.page.waitForTimeout(150);
+    }
+  };
+  await visit();
+  // The page's own escaping alone: put the raw values back past party.js's cleaner.
+  await E.page.evaluate((x) => {
+    const S = window.RF_APP.getState();
+    Object.assign(S, { abilityMethod: 'roll', rolls: [x, 14, 13, 12, 10, 8], hpMode: 'roll', hpRolls: [x, x, x] });
+    window.RF_APP.render();
+  }, X);
+  await visit();
+  await E.page.waitForTimeout(300);
+  assert.equal(await E.page.evaluate(() => window.__xss), undefined, 'the HTML payload never ran');
+  assert.equal(await E.page.locator('#steps img[src=x]').count(), 0, 'no injected element in the builder');
+  await shot(E.page, '5-xss-payload-inert');
+  log('a sheet with HTML in rolls/hpRolls/assign/pointBuy/step renders inert');
+
   assert.deepEqual(errors, [], 'no page errors');
   console.log('\nACCEPTANCE PASSED');
 } finally {

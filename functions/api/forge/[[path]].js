@@ -15,11 +15,23 @@
 // Both are compared in constant time (SHA-256 digests, XOR fold). Only the DM
 // PIN can decide a feat; a sheet save never sets a feat's status.
 // Storage: D1 binding DB (migrations/0001_forge.sql), which also holds the
-// per-address rate limit counters (strongly consistent, unlike KV).
+// rate limit counters (strongly consistent, unlike KV).
+//
+// Wrong PINs: every PIN check first reserves a slot in its address's bucket
+// (IPv4 address, or IPv6 /64) and in one global bucket, in one atomic batch,
+// and only then compares. A correct PIN gives its slots back, so only wrong
+// PINs count. Over the per-address limit the address gets 429, whatever PIN
+// it sends: letting a right PIN through a lockout would tell a guesser which
+// guess was right, and the lockout would limit nothing. While the global
+// count is over its alarm level every address gets a smaller allowance, so a
+// guesser spread over many addresses is slowed too, and an address that has
+// not sent wrong PINs keeps working.
 
 export const LIMITS = {
   maxBodyBytes: 64 * 1024,
   failedAuth: { max: 10, windowSeconds: 15 * 60 },
+  // Wrong PINs across every address in the same window.
+  failedAuthGlobal: { alarm: 60, perAddressUnderAlarm: 3 },
   writes: { max: 60, windowSeconds: 10 * 60 },
   reads: { max: 600, windowSeconds: 10 * 60 },
 };
@@ -30,6 +42,42 @@ const STATUSES = ['pending', 'approved', 'rejected'];
 const ASI_MODES = ['plus2', 'plus1plus1', 'feat'];
 const ABILITY_RE = /^(str|dex|con|int|wis|cha)$/;
 const MAX_LEVEL = 6;
+const ABILITIES = ['str', 'dex', 'con', 'int', 'wis', 'cha'];
+
+// The Forge v3 state's fields and their JSON types: BLANK() in
+// public/ravenloft-forge/index.html (tests/forge-api.test.mjs checks they agree).
+export const SHEET_SHAPE = {
+  v: 'number', step: 'number', level: 'number',
+  species: 'string', speciesChoice: 'object', speciesAbility: 'string', humanFeat: 'string',
+  background: 'string', bgMode: 'string', bgAssign: 'object', bgEquip: 'string',
+  cls: 'string', classChoice: 'object', subclass: 'string', subChoice: 'object',
+  fightingStyle: 'string', blessedWarrior: 'array', druidicWarrior: 'array',
+  metamagic: 'array', invocations: 'array', maneuvers: 'array',
+  abilityMethod: 'string', rolls: 'array', assign: 'object', pointBuy: 'object',
+  skillPicks: 'object', expertise: 'object', hpMode: 'string', hpRolls: 'array',
+  equipChoice: 'string', armor: 'string', shield: 'boolean', extraWeapons: 'array', bought: 'array',
+  masteries: 'array', cantrips: 'array', prepared: 'array', spellbook: 'array', savant: 'array', discoveries: 'array',
+  phbSpells: 'string', mi: 'object',
+  asiMode: 'string', asiBumpA: 'string', asiBumpB: 'string', asiFeat: 'string',
+  asi2Mode: 'string', asi2BumpA: 'string', asi2BumpB: 'string', asi2Feat: 'string',
+  asiFeatOpts: 'object', asi2FeatOpts: 'object',
+  name: 'string', pronouns: 'string', alignment: 'string', appearance: 'string',
+  trait: 'string', ideal: 'string', bond: 'string', flaw: 'string',
+};
+// The improvements past level 4 ("asi8Mode"...) and the feat step's notes.
+const LATER_SLOT_FIELD_RE = /^asi\d{1,2}(Mode|BumpA|BumpB|Feat|FeatOpts)$/;
+// Lists the Forge's own data names (RF_DATA in index.html); same test.
+export const FORGE_LISTS = {
+  cls: ['Barbarian', 'Bard', 'Cleric', 'Druid', 'Fighter', 'Monk', 'Paladin', 'Ranger', 'Rogue', 'Sorcerer', 'Warlock', 'Wizard'],
+  species: ['Aasimar', 'Dragonborn', 'Dwarf', 'Elf', 'Gnome', 'Goliath', 'Halfling', 'Human', 'Orc', 'Tiefling'],
+  background: ['Acolyte', 'Artisan', 'Charlatan', 'Criminal', 'Entertainer', 'Farmer', 'Guard', 'Guide', 'Hermit',
+    'Merchant', 'Noble', 'Sage', 'Sailor', 'Scribe', 'Soldier', 'Wayfarer'],
+};
+const ABILITY_METHODS = ['array', 'pointbuy', 'roll'];
+const HP_MODES = ['average', 'roll'];
+// Arrays whose entries are not plain names.
+const NUMBER_ARRAYS = ['rolls', 'hpRolls'];
+const OBJECT_ARRAYS = ['invocations'];
 
 const HEADERS = {
   'content-type': 'application/json; charset=utf-8',
@@ -99,9 +147,22 @@ function configured(env) {
 
 /* ---------- rate limits (D1, fixed window per hashed address) ---------- */
 
+// An IPv6 address's /64 (the first four groups, written out in full), so a
+// client cannot get fresh buckets by rotating through its own subnet.
+export function addressBucket(ip) {
+  if (!ip.includes(':')) return ip;
+  const zone = ip.split('%')[0];
+  const [head, tail = ''] = zone.split('::');
+  const h = head ? head.split(':') : [];
+  const t = tail ? tail.split(':') : [];
+  if (t.length && t[t.length - 1].includes('.')) t.splice(-1, 1, '0', '0'); // embedded IPv4: two groups
+  const groups = zone.includes('::') ? [...h, ...Array(Math.max(0, 8 - h.length - t.length)).fill('0'), ...t] : h;
+  return groups.slice(0, 4).map((g) => (g || '0').toLowerCase().padStart(4, '0')).join(':') + '::/64';
+}
+
 async function clientKey(request) {
   const ip = request.headers.get('cf-connecting-ip') || 'none';
-  const h = await sha256('forge-rl:' + ip);
+  const h = await sha256('forge-rl:' + addressBucket(ip));
   return [...h.slice(0, 12)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
@@ -118,10 +179,33 @@ async function hit(DB, bucket, who, windowSeconds) {
   return row;
 }
 
-async function lockedOut(DB, who) {
-  const row = await DB.prepare('SELECT count, reset_at FROM rate_limits WHERE key = ?1').bind(`auth:${who}`).first();
-  if (!row || row.reset_at <= nowSec() || row.count < LIMITS.failedAuth.max) return 0;
-  return row.reset_at - nowSec();
+// The upsert of hit() as a statement, for a batch.
+function hitStmt(DB, key, windowSeconds, now) {
+  return DB.prepare(
+    `INSERT INTO rate_limits (key, count, reset_at) VALUES (?1, 1, ?2)
+     ON CONFLICT(key) DO UPDATE SET
+       count = CASE WHEN rate_limits.reset_at <= ?3 THEN 1 ELSE rate_limits.count + 1 END,
+       reset_at = CASE WHEN rate_limits.reset_at <= ?3 THEN ?2 ELSE rate_limits.reset_at END
+     RETURNING count, reset_at`,
+  ).bind(key, now + windowSeconds, now);
+}
+
+// Reserves this PIN check in the address's bucket and the global one, both
+// in one atomic batch, before any PIN is compared. Returns the seconds to
+// wait when the address is over its allowance, else 0.
+async function reservePinCheck(DB, who) {
+  const now = nowSec(), w = LIMITS.failedAuth.windowSeconds;
+  const [mine, all] = await DB.batch([hitStmt(DB, `auth:${who}`, w, now), hitStmt(DB, 'auth-global', w, now)]);
+  const m = mine.results[0], g = all.results[0];
+  // The global count includes this check and others still in flight.
+  const allowance = g.count > LIMITS.failedAuthGlobal.alarm ? LIMITS.failedAuthGlobal.perAddressUnderAlarm : LIMITS.failedAuth.max;
+  return m.count > allowance ? Math.max(1, m.reset_at - now) : 0;
+}
+
+// A correct PIN hands its reserved slots back: only wrong PINs count.
+async function releasePinCheck(DB, who) {
+  const give = 'UPDATE rate_limits SET count = count - 1 WHERE key = ?1 AND count > 0';
+  await DB.batch([DB.prepare(give).bind(`auth:${who}`), DB.prepare(give).bind('auth-global')]);
 }
 
 const tooMany = (seconds) => fail(429, 'Too many requests from this connection. Try again later.', { 'retry-after': String(Math.max(1, seconds)) });
@@ -138,9 +222,8 @@ function sheetProblem(sheet) {
   const level = Number(sheet.level);
   if (!Number.isInteger(level) || level < 1 || level > MAX_LEVEL) return `The level must be 1 to ${MAX_LEVEL}.`;
   if (typeof sheet.name !== 'string' || !sheet.name.trim() || sheet.name.length > 120) return 'The character needs a name.';
-  for (const k of ['cls', 'species', 'background']) {
-    if (sheet[k] !== undefined && typeof sheet[k] !== 'string') return `The sheet field ${k} must be text.`;
-  }
+  const shapeProblem = sheetShapeProblem(sheet, level);
+  if (shapeProblem) return shapeProblem;
   if (sheet.featNotes !== undefined) {
     if (!isObj(sheet.featNotes)) return 'featNotes must be an object.';
     for (const [slot, n] of Object.entries(sheet.featNotes)) {
@@ -149,6 +232,48 @@ function sheetProblem(sheet) {
       if (typeof link !== 'string' || link.length > 500 || (link && !/^https?:\/\//i.test(link))) return 'A feat link must be an http(s) address.';
       if (typeof why !== 'string' || why.length > 4000) return 'A feat note is too long.';
     }
+  }
+  return '';
+}
+
+const kindOf = (v) => (Array.isArray(v) ? 'array' : v === null ? 'null' : typeof v);
+const intIn = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
+
+// Every field the Forge hydrates has the type BLANK() gives it, and the
+// fields the page writes into its markup as numbers hold only numbers.
+function sheetShapeProblem(sheet, level) {
+  for (const [k, val] of Object.entries(sheet)) {
+    if (val === undefined) continue;
+    let want = SHEET_SHAPE[k];
+    if (!want && LATER_SLOT_FIELD_RE.test(k)) want = k.endsWith('FeatOpts') ? 'object' : 'string';
+    if (!want && (k === 'featNotes' || k === 'featNoteFor')) want = 'object';
+    if (!want) return `The sheet has a field the Forge does not know (${k.slice(0, 40)}).`;
+    if (kindOf(val) !== want) return `The sheet field ${k} must be ${want === 'array' ? 'a list' : want === 'object' ? 'an object' : want}.`;
+    if (want === 'array' && val.length > 200) return `The sheet field ${k} is too long.`;
+    if (want === 'string' && val.length > 8000) return `The sheet field ${k} is too long.`;
+    if (want === 'array' && !NUMBER_ARRAYS.includes(k)) {
+      const ok = OBJECT_ARRAYS.includes(k) ? val.every(isObj) : val.every((x) => typeof x === 'string' && x.length <= 200);
+      if (!ok) return `The sheet field ${k} holds an entry of the wrong kind.`;
+    }
+  }
+  const rolls = sheet.rolls ?? [];
+  if (rolls.length > 6 || !rolls.every((x) => intIn(x, 3, 18))) return 'Rolled scores must be up to six whole numbers from 3 to 18.';
+  const hpRolls = sheet.hpRolls ?? [];
+  if (hpRolls.length > level - 1 || !hpRolls.every((x) => intIn(x, 1, 12))) return `Hit point rolls must be up to ${level - 1} whole numbers from 1 to 12.`;
+  for (const k of ['pointBuy', 'assign']) {
+    if (sheet[k] === undefined) continue;
+    for (const [a, x] of Object.entries(sheet[k])) {
+      if (!ABILITIES.includes(a)) return `${k} holds an unknown ability.`;
+      // pointBuy is a score; assign is an index into the six scores, as a number,
+      // the select's text ("0".."5") or "" when unassigned.
+      const ok = k === 'pointBuy' ? intIn(x, 3, 20) : x === '' || intIn(x, 0, 5) || /^[0-5]$/.test(x);
+      if (!ok) return `${k}.${a} is not a value the Forge uses.`;
+    }
+  }
+  if (sheet.abilityMethod !== undefined && !ABILITY_METHODS.includes(sheet.abilityMethod)) return 'Unknown ability score method.';
+  if (sheet.hpMode !== undefined && !HP_MODES.includes(sheet.hpMode)) return 'Unknown hit point method.';
+  for (const k of ['cls', 'species', 'background']) {
+    if (sheet[k] && !FORGE_LISTS[k].includes(sheet[k])) return `The Forge does not know that ${k === 'cls' ? 'class' : k}.`;
   }
   return '';
 }
@@ -194,6 +319,8 @@ function storable(sheet) {
   // featNoteFor is the feat step's record of the feat name the DM approved;
   // the server rebuilds it from feat_choices on every read.
   delete copy.featNoteFor;
+  // The builder page each player is on is theirs, not the party's.
+  delete copy.step;
   if (isObj(copy.featNotes)) {
     for (const n of Object.values(copy.featNotes)) n.status = 'pending';
   }
@@ -209,19 +336,23 @@ function featOut(r) {
 
 async function featRows(DB, characterId) {
   const { results } = await DB.prepare('SELECT * FROM feat_choices WHERE character_id = ?1 ORDER BY slot').bind(characterId).all();
-  return results.map(featOut);
+  return results;
 }
 
-// What the page loads: the stored sheet with the server's status on each note.
-function withStatuses(sheet, feats) {
+// What the page loads: the stored sheet with the server's status on each
+// note. A note reads approved only while the sheet still holds the choice the
+// DM approved (same signature), whatever the feat_choices row says.
+function withStatuses(sheet, rows) {
   delete sheet.featNoteFor;
+  const onSheet = Object.fromEntries(featChoicesOf(sheet).map((c) => [c.slot, c.signature]));
   const anchors = {};
-  for (const f of feats) {
-    if (f.kind !== 'feat') continue;
+  for (const r of rows) {
+    if (r.kind !== 'feat') continue;
     if (!isObj(sheet.featNotes)) sheet.featNotes = {};
-    const n = isObj(sheet.featNotes[f.slot]) ? sheet.featNotes[f.slot] : (sheet.featNotes[f.slot] = { link: f.link, why: f.why });
-    n.status = f.status === 'approved' ? 'approved' : 'pending';
-    if (f.status === 'approved') anchors[f.slot] = f.featName;
+    const n = isObj(sheet.featNotes[r.slot]) ? sheet.featNotes[r.slot] : (sheet.featNotes[r.slot] = { link: r.link, why: r.why });
+    const approved = r.status === 'approved' && onSheet[r.slot] === r.signature;
+    n.status = approved ? 'approved' : 'pending';
+    if (approved) anchors[r.slot] = r.feat_name;
   }
   if (Object.keys(anchors).length) sheet.featNoteFor = anchors;
   return sheet;
@@ -261,9 +392,9 @@ async function getParty(DB, role) {
 async function getCharacter(DB, role, slug) {
   const row = await DB.prepare('SELECT * FROM characters WHERE slug = ?1').bind(slug).first();
   if (!row) return fail(404, 'No such character.');
-  const feats = await featRows(DB, row.id);
-  const sheet = withStatuses(JSON.parse(row.sheet_json), feats);
-  return json({ slug: row.slug, name: row.name, role, sheet, sheetVersion: row.sheet_version, updatedAt: row.updated_at, feats });
+  const rows = await featRows(DB, row.id);
+  const sheet = withStatuses(JSON.parse(row.sheet_json), rows);
+  return json({ slug: row.slug, name: row.name, role, sheet, sheetVersion: row.sheet_version, updatedAt: row.updated_at, feats: rows.map(featOut) });
 }
 
 async function putSheet(DB, role, slug, request) {
@@ -279,37 +410,42 @@ async function putSheet(DB, role, slug, request) {
   if (enc.encode(sheetJson).length > LIMITS.maxBodyBytes) return fail(413, 'Request too large.');
   const at = nowIso();
 
-  // Compare-and-swap on the version: two saves can never both win.
-  const saved = await DB.prepare(
-    `UPDATE characters SET sheet_json = ?1, name = ?2, sheet_version = sheet_version + 1, updated_at = ?3
-     WHERE slug = ?4 AND sheet_version = ?5 RETURNING id, sheet_version`,
-  ).bind(sheetJson, sheet.name.trim(), at, slug, body.expectedVersion).first();
-  if (!saved) {
-    const cur = await DB.prepare('SELECT sheet_version FROM characters WHERE slug = ?1').bind(slug).first();
-    if (!cur) return fail(404, 'No such character.');
-    return fail(409, 'Someone saved this character after you opened it.', {}, { sheetVersion: cur.sheet_version });
-  }
+  const cur = await DB.prepare('SELECT id, sheet_version FROM characters WHERE slug = ?1').bind(slug).first();
+  if (!cur) return fail(404, 'No such character.');
+  const id = cur.id, version = body.expectedVersion + 1;
+  const stale = () => DB.prepare('SELECT sheet_version FROM characters WHERE id = ?1').bind(id).first()
+    .then((now) => fail(409, 'Someone saved this character after you opened it.', {}, { sheetVersion: now.sheet_version }));
+  if (cur.sheet_version !== body.expectedVersion) return stale();
 
+  // One batch, one transaction: the compare-and-swap on the version, the
+  // history row and the feat_choices sync. Each later statement runs only if
+  // this save's own update landed (same version, time and sheet), so a lost
+  // race or a failure can never leave the sheet and its choices out of step.
+  const ours = 'EXISTS (SELECT 1 FROM characters WHERE id = ?1 AND sheet_version = ?2 AND updated_at = ?3 AND sheet_json = ?4)';
   const choices = featChoicesOf(sheet);
-  const stmts = [
-    DB.prepare('INSERT INTO sheet_versions (character_id, version, sheet_json, saved_by, created_at) VALUES (?1, ?2, ?3, ?4, ?5)')
-      .bind(saved.id, saved.sheet_version, sheetJson, role, at),
-    DB.prepare('DELETE FROM feat_choices WHERE character_id = ?1 AND slot NOT IN (SELECT value FROM json_each(?2))')
-      .bind(saved.id, JSON.stringify(choices.map((c) => c.slot))),
+  const results = await DB.batch([
+    DB.prepare(
+      `UPDATE characters SET sheet_json = ?1, name = ?2, sheet_version = sheet_version + 1, updated_at = ?3
+       WHERE id = ?4 AND sheet_version = ?5 RETURNING sheet_version`,
+    ).bind(sheetJson, sheet.name.trim(), at, id, body.expectedVersion),
+    DB.prepare(`INSERT INTO sheet_versions (character_id, version, sheet_json, saved_by, created_at)
+      SELECT ?1, ?2, ?4, ?5, ?3 WHERE ${ours}`).bind(id, version, at, sheetJson, role),
+    DB.prepare(`DELETE FROM feat_choices WHERE character_id = ?1 AND slot NOT IN (SELECT value FROM json_each(?5)) AND ${ours}`)
+      .bind(id, version, at, sheetJson, JSON.stringify(choices.map((c) => c.slot))),
     ...choices.map((c) => DB.prepare(
       // A save keeps the DM's decision only while the choice is unchanged.
       `INSERT INTO feat_choices (character_id, slot, level, kind, feat_name, signature, link, why, status, decided_at, updated_at)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'pending', NULL, ?9)
+       SELECT ?1, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 'pending', NULL, ?3 WHERE ${ours}
        ON CONFLICT(character_id, slot) DO UPDATE SET
          level = excluded.level, kind = excluded.kind, feat_name = excluded.feat_name,
          link = excluded.link, why = excluded.why,
          status = CASE WHEN feat_choices.signature = excluded.signature THEN feat_choices.status ELSE 'pending' END,
          decided_at = CASE WHEN feat_choices.signature = excluded.signature THEN feat_choices.decided_at ELSE NULL END,
          signature = excluded.signature, updated_at = excluded.updated_at`,
-    ).bind(saved.id, c.slot, c.level, c.kind, c.featName, c.signature, c.link, c.why, at)),
-  ];
-  await DB.batch(stmts);
-  return json({ slug, sheetVersion: saved.sheet_version, updatedAt: at, feats: await featRows(DB, saved.id) });
+    ).bind(id, version, at, sheetJson, c.slot, c.level, c.kind, c.featName, c.signature, c.link, c.why)),
+  ]);
+  if (!(results[0].results || []).length) return stale();
+  return json({ slug, sheetVersion: version, updatedAt: at, feats: (await featRows(DB, id)).map(featOut) });
 }
 
 async function postFeat(DB, slug, slot, request) {
@@ -339,17 +475,16 @@ export async function onRequest(context) {
       return fail(503, 'The party sheets are not set up yet.');
     }
 
-    const who = await clientKey(request);
-    const wait = await lockedOut(DB, who);
-    if (wait) return tooMany(wait);
-
+    // A missing or oversized PIN is refused before any D1 work.
     const pin = bearer(request);
     if (!pin) return fail(401, 'Enter the party PIN.', { 'www-authenticate': 'Bearer' });
+
+    const who = await clientKey(request);
+    const wait = await reservePinCheck(DB, who);
+    if (wait) return tooMany(wait);
     const role = await roleFor(env, pin);
-    if (!role) {
-      await hit(DB, 'auth', who, LIMITS.failedAuth.windowSeconds);
-      return fail(401, 'That PIN is not right.', { 'www-authenticate': 'Bearer' });
-    }
+    if (!role) return fail(401, 'That PIN is not right.', { 'www-authenticate': 'Bearer' });
+    await releasePinCheck(DB, who);
 
     if (r.name === 'feat' && role !== 'dm') return fail(403, 'Only the DM can approve or reject a choice.');
 

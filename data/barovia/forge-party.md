@@ -37,16 +37,34 @@
     approved feats.
   - An approval survives later saves while the choice stays the same. A
     different feat or different ability bumps reset it to pending.
-  - In party mode the feat step's own Status field is locked.
-- **Limits, per hashed client address, in D1:**
-  - 10 wrong PINs per 15 minutes; after that every PIN gets 429 until the
-    window ends.
+  - A note reads approved only while the sheet holds the exact choice the DM
+    approved.
+  - A save is one D1 batch: the sheet, its history row and its feat choices
+    change together or not at all.
+  - In party mode the feat step's own Status field is locked. The feat step
+    shows a rejected feat as pending; the party panel above it says
+    "Rejected by the DM".
+- **Sheets are checked on save:** every field must have the type the Forge
+  gives it, rolled scores and hit point rolls must be small whole numbers,
+  and class, species and background must be ones the Forge knows. A save also
+  drops the builder's step. The page cleans a loaded sheet the same way
+  before it reads it.
+- **Limits, in D1:**
+  - Address = the IPv4 address, or the IPv6 /64, hashed.
+  - 10 wrong PINs per address per 15 minutes; after that every PIN from that
+    address gets 429 until the window ends, the right PIN too (letting it
+    through would tell a guesser which guess was right). Right PINs never
+    count.
+  - Each PIN check is counted before the PIN is compared, so a burst of
+    parallel guesses cannot test more than the limit.
+  - Over 60 wrong PINs across all addresses in 15 minutes, each address gets
+    3 instead of 10. Addresses with no wrong PINs keep working.
   - 60 saves or decisions per 10 minutes.
   - 600 reads per 10 minutes.
 - **Other guards:** request bodies are capped at 64 KB, and every response is
   `Cache-Control: no-store`.
-- **Choose PINs of 8+ characters:** the per-address lockout slows guessing but
-  does not stop someone with many addresses.
+- **Choose PINs of 8+ characters:** the lockouts slow guessing but do not
+  stop someone with very many addresses.
 
 ## API
 

@@ -360,3 +360,208 @@ test('the seed never overwrites a sheet that is already in the database', async 
   assert.equal(got.json.sheet.level, 4);
   assert.equal(got.json.sheetVersion, 2);
 });
+
+/* ---------- review round 1 ---------- */
+
+const kaelen = async (env) => (await call(env, 'GET', '/c/kaelen-nightshade', { pin: PARTY })).json;
+const putKaelen = (env, sheet, expectedVersion = 1, opts = {}) =>
+  call(env, 'PUT', '/c/kaelen-nightshade/sheet', { pin: PARTY, body: { sheet, expectedVersion }, ...opts });
+
+test('a sheet with HTML in rolls or hpRolls is refused with 400 (stored XSS)', async () => {
+  const env = setup();
+  const base = (await kaelen(env)).sheet;
+  const x = '<img src=x onerror=alert(1)>';
+  const bad = [
+    ['html in rolls', { abilityMethod: 'roll', rolls: [x, 14, 13, 12, 10, 8] }],
+    ['html in hpRolls', { hpMode: 'roll', hpRolls: [x, 5] }],
+    ['numeric string in rolls', { abilityMethod: 'roll', rolls: ['15', 14, 13, 12, 10, 8] }],
+    ['seven rolls', { abilityMethod: 'roll', rolls: [15, 14, 13, 12, 10, 8, 9] }],
+    ['roll out of range', { abilityMethod: 'roll', rolls: [19, 14, 13, 12, 10, 8] }],
+    ['hp roll out of range', { hpMode: 'roll', hpRolls: [13, 2] }],
+    ['too many hp rolls for level 3', { hpMode: 'roll', hpRolls: [3, 4, 5] }],
+    ['rolls not an array', { rolls: x }],
+    ['pointBuy text', { pointBuy: { ...base.pointBuy, str: x } }],
+    ['pointBuy unknown key', { pointBuy: { ...base.pointBuy, [x]: 8 } }],
+    ['assign html', { assign: { ...base.assign, str: x } }],
+    ['assign out of range', { assign: { ...base.assign, str: 6 } }],
+    ['hpMode unknown', { hpMode: x }],
+    ['abilityMethod unknown', { abilityMethod: x }],
+    ['unknown class', { cls: x }],
+    ['unknown species', { species: 'Vampire' }],
+    ['unknown background', { background: 'Pirate' }],
+    ['cantrips not an array', { cantrips: x }],
+    ['cantrip not text', { cantrips: [{ toString: x }] }],
+    ['invocation not an object', { invocations: [x] }],
+    ['shield not a boolean', { shield: x }],
+    ['speciesChoice not an object', { speciesChoice: [x] }],
+    ['unknown field', { [x]: 1 }],
+    ['later slot field of the wrong type', { level: 4, asi8Feat: 7 }],
+  ];
+  for (const [label, patch] of bad) {
+    const r = await putKaelen(env, { ...base, ...patch });
+    assert.equal(r.status, 400, label);
+  }
+  assert.equal((await kaelen(env)).sheetVersion, 1, 'nothing was saved');
+});
+
+test('the shapes the Forge itself produces are still accepted', async () => {
+  const env = setup();
+  const base = (await kaelen(env)).sheet;
+  const ok = [
+    ['rolled scores, assigned by select (string indexes)', { abilityMethod: 'roll', rolls: [16, 14, 13, 12, 10, 7], assign: { str: '0', dex: '1', con: '2', int: '3', wis: '4', cha: '5' } }],
+    ['rolled, not rolled yet', { abilityMethod: 'roll', rolls: [], assign: { str: '', dex: '', con: '', int: '', wis: '', cha: '' } }],
+    ['hp rolled for levels 2 and 3', { hpMode: 'roll', hpRolls: [1, 8] }],
+    ['point buy', { abilityMethod: 'pointbuy', pointBuy: { str: 15, dex: 14, con: 13, int: 8, wis: 10, cha: 12 } }],
+  ];
+  let v = 1;
+  for (const [label, patch] of ok) {
+    const r = await putKaelen(env, { ...base, ...patch }, v);
+    assert.equal(r.status, 200, `${label}: ${r.text}`);
+    v = r.json.sheetVersion;
+  }
+});
+
+test('every seeded party sheet saves back unchanged', async () => {
+  const env = setup();
+  for (const slug of ROSTER) {
+    const got = await call(env, 'GET', '/c/' + slug, { pin: PARTY });
+    const put = await call(env, 'PUT', `/c/${slug}/sheet`, { pin: PARTY, body: { sheet: got.json.sheet, expectedVersion: 1 } });
+    assert.equal(put.status, 200, `${slug}: ${put.text}`);
+  }
+});
+
+test("the server's sheet shape and class/species/background lists match the Forge's own", async () => {
+  const api = await import('../functions/api/forge/[[path]].js');
+  const { loadForge } = await import('./support/load-forge.mjs');
+  const { D, APP } = loadForge();
+  assert.ok(api.SHEET_SHAPE && api.FORGE_LISTS, 'SHEET_SHAPE and FORGE_LISTS are exported');
+  const kind = (v) => (Array.isArray(v) ? 'array' : typeof v);
+  const blank = APP.BLANK();
+  assert.deepEqual(Object.keys(api.SHEET_SHAPE).sort(), Object.keys(blank).sort());
+  for (const k of Object.keys(blank)) assert.equal(api.SHEET_SHAPE[k], kind(blank[k]), k);
+  assert.deepEqual([...api.FORGE_LISTS.cls].sort(), Object.keys(D.CLASSES).sort());
+  assert.deepEqual([...api.FORGE_LISTS.species].sort(), Object.keys(D.SPECIES).sort());
+  assert.deepEqual([...api.FORGE_LISTS.background].sort(), Object.keys(D.BACKGROUNDS).sort());
+});
+
+test("a save drops the builder's step, so it never moves anyone else's page", async () => {
+  const env = setup();
+  const base = (await kaelen(env)).sheet;
+  const put = await putKaelen(env, { ...base, step: 7 });
+  assert.equal(put.status, 200, put.text);
+  const stored = JSON.parse(env.DB.raw.prepare("SELECT sheet_json FROM characters WHERE slug = 'kaelen-nightshade'").get().sheet_json);
+  assert.ok(!('step' in stored));
+  assert.ok(!('step' in (await kaelen(env)).sheet));
+});
+
+test('a missing or oversized PIN is 401 without touching D1', async () => {
+  let touched = 0;
+  const env = setup();
+  const real = env.DB;
+  env.DB = { ...real, prepare(sql) { touched++; return real.prepare(sql); }, batch(s) { touched++; return real.batch(s); } };
+  for (const pin of [undefined, '', 'x'.repeat(300)]) {
+    const r = await call(env, 'GET', '/party', { pin });
+    assert.equal(r.status, 401, `pin length ${pin && pin.length}`);
+  }
+  assert.equal(touched, 0, 'no D1 call before the PIN is known to be well formed');
+});
+
+test('a parallel burst of wrong PINs from one address tests at most the limit', async () => {
+  const env = setup();
+  const ip = '198.51.100.40';
+  const burst = await Promise.all(Array.from({ length: 40 }, (_, i) => call(env, 'GET', '/party', { pin: 'burst' + i, ip })));
+  const tested = burst.filter((r) => r.status === 401).length;
+  assert.ok(tested <= LIMITS.failedAuth.max, `${tested} PINs were tested, limit ${LIMITS.failedAuth.max}`);
+  assert.equal(burst.filter((r) => r.status === 429).length, 40 - tested);
+});
+
+test('IPv6 addresses share one wrong-PIN bucket per /64', async () => {
+  const env = setup();
+  for (let i = 0; i < LIMITS.failedAuth.max; i++) {
+    const r = await call(env, 'GET', '/party', { pin: 'v6-' + i, ip: `2001:db8:aa:bb::${(i + 1).toString(16)}` });
+    assert.equal(r.status, 401);
+  }
+  const rotated = await call(env, 'GET', '/party', { pin: 'v6-next', ip: '2001:db8:aa:bb:ffff:1:2:3' });
+  assert.equal(rotated.status, 429, 'another address in the same /64 is still locked');
+  const expanded = await call(env, 'GET', '/party', { pin: 'v6-next', ip: '2001:0db8:00aa:00bb:0000:0000:0000:0099' });
+  assert.equal(expanded.status, 429, 'the same /64 written out in full');
+  const other = await call(env, 'GET', '/party', { pin: PARTY, ip: '2001:db8:aa:cc::1' });
+  assert.equal(other.status, 200, 'a different /64 is unaffected');
+});
+
+test('many wrong PINs across addresses raise a global alarm; a correct PIN still works', async () => {
+  const env = setup();
+  const { alarm, perAddressUnderAlarm } = LIMITS.failedAuthGlobal;
+  assert.ok(perAddressUnderAlarm < LIMITS.failedAuth.max);
+  for (let i = 0; i < alarm; i++) {
+    await call(env, 'GET', '/party', { pin: 'spray' + i, ip: `192.0.2.${(i % 200) + 1}` });
+  }
+  const ip = '198.51.100.77';
+  const tries = [];
+  for (let i = 0; i < LIMITS.failedAuth.max; i++) tries.push((await call(env, 'GET', '/party', { pin: 'late' + i, ip })).status);
+  assert.equal(tries.filter((s) => s === 401).length, perAddressUnderAlarm, `under the alarm a fresh address gets ${perAddressUnderAlarm} guess(es): ${tries}`);
+  const party = await call(env, 'GET', '/party', { pin: PARTY, ip: '198.51.100.78' });
+  assert.equal(party.status, 200, 'the party PIN from a clean address still works');
+  for (let i = 0; i < 5; i++) assert.equal((await call(env, 'GET', '/party', { pin: DM, ip: '198.51.100.79' })).status, 200, 'and keeps working');
+});
+
+test('a failed save changes nothing: the sheet, its history and its feat choices move together', async () => {
+  const env = setup();
+  await levelUpKaelen(env);
+  await call(env, 'POST', '/c/kaelen-nightshade/feat/asi', { pin: DM, body: { status: 'approved' } });
+  // The feat_choices sync fails inside the save (as a D1 error would).
+  const real = env.DB;
+  env.DB = {
+    ...real,
+    batch: (stmts) => real.batch(stmts.map((s) => (/feat_choices/.test(s.sql) ? real.prepare('SELECT * FROM no_such_table') : s))),
+  };
+  const changed = await levelUpKaelen(env, { feat: 'Lucky' });
+  assert.notEqual(changed.status, 200);
+  env.DB = real;
+  const got = await kaelen(env);
+  assert.equal(got.sheetVersion, 2, 'the sheet was not saved');
+  assert.equal(got.sheet.asiFeat, 'War Caster');
+  assert.ok(!(got.sheet.asiFeat === 'Lucky' && got.sheet.featNotes.asi.status === 'approved'), 'Lucky is never shown approved');
+  const hist = env.DB.raw.prepare("SELECT COUNT(*) AS n FROM sheet_versions sv JOIN characters c ON c.id = sv.character_id WHERE c.slug = 'kaelen-nightshade'").get();
+  assert.equal(hist.n, 2, 'no orphan history row');
+});
+
+test('a note reads approved only while the approved choice is the one on the sheet', async () => {
+  const env = setup();
+  await levelUpKaelen(env);
+  await call(env, 'POST', '/c/kaelen-nightshade/feat/asi', { pin: DM, body: { status: 'approved' } });
+  // The sheet and the feat_choices row disagree (e.g. a save that half failed before this fix).
+  const row = env.DB.raw.prepare("SELECT sheet_json FROM characters WHERE slug = 'kaelen-nightshade'").get();
+  const s = JSON.parse(row.sheet_json);
+  s.asiFeat = 'Lucky';
+  env.DB.raw.prepare("UPDATE characters SET sheet_json = ? WHERE slug = 'kaelen-nightshade'").run(JSON.stringify(s));
+  const got = await kaelen(env);
+  assert.equal(got.sheet.asiFeat, 'Lucky');
+  assert.equal(got.sheet.featNotes.asi.status, 'pending');
+  assert.equal(got.sheet.featNoteFor, undefined);
+});
+
+test('party.js cleans a loaded sheet before the Forge hydrates it: numbers only, step 0', async () => {
+  const { readFileSync } = await import('node:fs');
+  const vm = await import('node:vm');
+  const src = readFileSync(new URL('../public/ravenloft-forge/party.js', import.meta.url), 'utf8');
+  const window = {};
+  const ctx = vm.createContext({
+    window, URL, URLSearchParams, location: { href: 'https://accoworks.dev/ravenloft-forge/', search: '' },
+    document: { currentScript: null, querySelector: () => null },
+  });
+  vm.runInContext(src, ctx);
+  const clean = window.RF_PARTY_CLEAN;
+  assert.equal(typeof clean, 'function', 'party.js exposes its sheet cleaner');
+  const x = '<img src=x onerror=alert(1)>';
+  const out = clean({
+    v: 3, name: 'K', step: x, rolls: [15, x, '14', 13.5, 12], hpRolls: [x, 6], pointBuy: { str: x, dex: 14 },
+    assign: { str: x, dex: '2', con: 3, int: '' },
+  });
+  assert.deepEqual(JSON.parse(JSON.stringify(out)), {
+    v: 3, name: 'K', step: 0, rolls: [15, 12], hpRolls: [6], pointBuy: { str: 8, dex: 14 },
+    assign: { str: '', dex: '2', con: 3, int: '' },
+  });
+  assert.deepEqual(JSON.parse(JSON.stringify(clean({ v: 3, rolls: x, hpRolls: { a: 1 }, pointBuy: x, assign: [x] }))),
+    { v: 3, step: 0, rolls: [], hpRolls: [] });
+});

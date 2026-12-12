@@ -34,6 +34,35 @@
     });
   }
 
+  /* A sheet from the server is someone else's input: the Forge writes the
+     rolled scores, point-buy values and assignments into its markup as
+     numbers, so anything that is not a number is dropped here, before
+     parseImport()/hydrate() (the server refuses such a sheet too). The step
+     is this tab's own. */
+  function isObj(v) { return v !== null && typeof v === 'object' && !Array.isArray(v); }
+  function isInt(v) { return typeof v === 'number' && Math.floor(v) === v && isFinite(v); }
+  function cleanSheet(sheet) {
+    if (!isObj(sheet)) return sheet;
+    var s = JSON.parse(JSON.stringify(sheet));
+    s.step = 0;
+    ['rolls', 'hpRolls'].forEach(function (k) {
+      if (s[k] !== undefined) s[k] = Array.isArray(s[k]) ? s[k].filter(isInt) : [];
+    });
+    if (s.pointBuy !== undefined) {
+      if (!isObj(s.pointBuy)) delete s.pointBuy;
+      else Object.keys(s.pointBuy).forEach(function (a) { if (!isInt(s.pointBuy[a])) s.pointBuy[a] = 8; });
+    }
+    if (s.assign !== undefined) {
+      if (!isObj(s.assign)) delete s.assign;
+      else Object.keys(s.assign).forEach(function (a) {
+        var x = s.assign[a];
+        if (!(x === '' || isInt(x) || (typeof x === 'string' && /^[0-5]$/.test(x)))) s.assign[a] = '';
+      });
+    }
+    return s;
+  }
+  window.RF_PARTY_CLEAN = cleanSheet;
+
   function el(tag, attrs, text) {
     var n = document.createElement(tag);
     Object.keys(attrs || {}).forEach(function (k) { n.setAttribute(k, attrs[k]); });
@@ -154,7 +183,7 @@
     }
 
     function apply(data) {
-      var r = APP.parseImport(JSON.stringify(data.sheet));
+      var r = APP.parseImport(JSON.stringify(cleanSheet(data.sheet)));
       if (!r.ok) { say('This party sheet could not be read: ' + r.error, true); return false; }
       state.loaded = false;
       state.version = data.sheetVersion; state.role = data.role; state.feats = data.feats || []; state.name = data.name || slug;
