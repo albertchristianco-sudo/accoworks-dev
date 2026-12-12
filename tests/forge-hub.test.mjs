@@ -212,7 +212,10 @@ test('inventory: class and background packages, added weapons, bought items and 
   same(clone(group('Background equipment').items.map((i) => i.name)), k.R.equipment.bgItems);
   same(clone(group('Added weapons').items), [{ name: 'Shortsword', note: 'bought, 10 GP' }]);
   assert.equal(group('Bought'), undefined, 'a bought weapon is listed once, with its price');
-  same(clone(group('Worn').items), [{ name: 'Leather Armor', note: '' }]);
+  // Package armor is said once: listed in the package, worn in a line.
+  assert.equal(group('Worn'), undefined);
+  assert.equal(inv.wearing, 'Leather Armor');
+  assert.equal(inv.groups.flatMap((g) => g.items).filter((i) => i.name === 'Leather Armor').length, 1);
   assert.equal(inv.coin, '34 GP');
 
   const b = loaded('baldwin-eisenstrom');
@@ -242,8 +245,9 @@ test('inventory: a synthetic sheet with extra weapons, bought gear, a shield and
     { label: 'Bought', items: [{ name: 'Rope', note: '1 GP' }] },
   ]);
   assert.equal(inv.coin, '12 GP 5 SP');
+  assert.equal(inv.wearing, 'Shield');
   // Nothing at all still gives a section to show, never a crash.
-  same(clone(HUB.inventory({ ac: {}, equipment: null }, {})), { groups: [], coin: '' });
+  same(clone(HUB.inventory({ ac: {}, equipment: null }, {})), { groups: [], coin: '', wearing: '' });
 });
 
 test('a sheet missing pieces still builds every section with empty states', () => {
@@ -254,4 +258,18 @@ test('a sheet missing pieces still builds every section with empty states', () =
   assert.equal(m.spells.caster, null);
   same(clone(m.spells.levels), []);
   assert.ok(Array.isArray(m.features.groups));
+});
+
+test('pending feat choices: listed for the hub, decided in the builder', () => {
+  same(HUB.pendingFeats([
+    { slot: 'asi', kind: 'feat', level: 4, featName: 'War Caster', status: 'pending' },
+    { slot: 'human', kind: 'feat', level: 1, featName: 'Alert', status: 'approved' },
+    { slot: 'asi8', kind: 'asi', level: 8, featName: '+2 Charisma', status: 'pending' },
+  ]), ['Level 4 feat: War Caster', 'Level 8 ability scores: +2 Charisma']);
+  same(HUB.pendingFeats(undefined), []);
+  const js = read('../public/ravenloft-forge/party-sheet.js');
+  assert.match(js, /Approve or reject in the builder/);
+  // A sheet that parses but cannot be drawn says so and offers Retry.
+  assert.match(js, /could not be shown/);
+  assert.match(js, /addEventListener\('error', function \(\) \{ s\.remove\(\); \}\)/);
 });

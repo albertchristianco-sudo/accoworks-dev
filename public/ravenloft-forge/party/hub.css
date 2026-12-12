@@ -62,6 +62,8 @@ h1, h2, h3{margin:0; line-height:1.1}
 .hub-bar .spacer{flex:1 1 auto}
 .hub-bar .secondary{color:var(--slate); font-size:15px}
 .hub-bar .party-msg{margin:0; font-size:14px}
+.pending{margin:12px 0 0; padding:10px 14px; border-left:2px solid var(--ember); background:var(--white); font-size:15px}
+.pending a{display:inline-flex; align-items:center; min-height:44px}
 .readonly{margin:12px 0 0; padding:10px 14px; border-left:2px solid var(--gold); background:var(--white); font-size:15px}
 [data-hub-msg]:empty{display:none}
 [data-hub-msg]{margin:14px 0}
@@ -89,7 +91,7 @@ h1, h2, h3{margin:0; line-height:1.1}
 .hub-live{scroll-margin-top:12px}
 .hub-live .party-table{margin:0; border-radius:var(--r-tile)}
 
-.abilities{display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:8px}
+.hub-abilities{display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:8px}
 .ability{display:grid; gap:2px; text-align:center; padding:10px 2px; border:1px solid var(--line); border-radius:var(--r-inner)}
 .ability .ab-name{font-size:13px; color:var(--slate)}
 .ability strong{font-size:28px; font-weight:500; line-height:1.15}
@@ -135,6 +137,7 @@ h1, h2, h3{margin:0; line-height:1.1}
 
 .coin{display:flex; align-items:baseline; gap:12px; margin:0}
 .coin span{color:var(--slate)}
+.wearing{margin:10px 0 0}
 .coin strong{font-size:26px; font-weight:600; color:var(--gold)}
 .gear{columns:2; column-gap:24px}
 .gear li{display:flex; flex-wrap:wrap; gap:0 8px; padding:7px 0; break-inside:avoid}
@@ -143,7 +146,7 @@ footer{margin-top:20px}
 
 @media(max-width:900px){
   .hub-grid{grid-template-columns:1fr}
-  .abilities{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .hub-abilities{grid-template-columns:repeat(3,minmax(0,1fr))}
 }
 @media(max-width:600px){
   .hub-head{grid-template-columns:auto minmax(0,1fr); gap:12px 14px}

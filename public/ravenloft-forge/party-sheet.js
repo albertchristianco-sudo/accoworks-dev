@@ -96,7 +96,7 @@
      A bought piece is listed once, with its price. */
   function inventory(R, sheet) {
     var eq = R && R.equipment, ac = (R && R.ac) || {}, groups = [];
-    if (!eq) return { groups: [], coin: '' };
+    if (!eq) return { groups: [], coin: '', wearing: '' };
     var bought = {};
     (eq.bought || []).forEach(function (b) { bought[b.name] = b.price; });
     var unowned = eq.unowned || [], listed = {};
@@ -111,16 +111,19 @@
     group('Class equipment' + (pkg && pkg.label ? ' (option ' + pkg.label + ')' : ''),
       (eq.items || []).map(function (n) { return { name: n, note: '' }; }));
     group('Background equipment', (eq.bgItems || []).map(function (n) { return { name: n, note: '' }; }));
-    var worn = [];
+    /* What is worn is said once, in a line; it is listed as an item only
+       when no package already lists it (bought, or added by hand). */
+    var worn = [], packages = (eq.items || []).concat(eq.bgItems || []);
     if (ac.armor && ac.armor !== 'None') worn.push(ac.armor);
     if (ac.shield) worn.push('Shield');
-    group('Worn', worn.map(function (n) { listed[n] = true; return { name: n, note: note(n) }; }));
+    group('Worn', worn.filter(function (n) { return !has(packages, n); })
+      .map(function (n) { listed[n] = true; return { name: n, note: note(n) }; }));
     var packed = (pkg && pkg.weapons) || [];
     group('Added weapons', uniq(sheet && sheet.extraWeapons).filter(function (n) { return !has(packed, n); })
       .map(function (n) { listed[n] = true; return { name: n, note: note(n) }; }));
     group('Bought', (eq.bought || []).filter(function (b) { return !listed[b.name]; })
       .map(function (b) { return { name: b.name, note: b.price }; }));
-    return { groups: groups, coin: eq.coin || '' };
+    return { groups: groups, coin: eq.coin || '', wearing: worn.join(' and ') || 'No armor or Shield' };
   }
 
   function features(R) {
@@ -187,7 +190,17 @@
     };
   }
 
-  window.RF_HUB = { access: hubAccess, model: model, inventory: inventory, spells: spells, spellLink: spellLink };
+  /* Feat choices the DM still has to decide (GET c/<slug> feats[]). The
+     decision itself stays in the builder, where the DM sees the full choice
+     and its signature. */
+  function pendingFeats(feats) {
+    return (Array.isArray(feats) ? feats : []).filter(function (f) { return f && f.status === 'pending'; })
+      .map(function (f) {
+        return (f.level ? 'Level ' + f.level + ' ' : '') + (f.kind === 'feat' ? 'feat: ' : 'ability scores: ') + String(f.featName || '');
+      });
+  }
+
+  window.RF_HUB = { pendingFeats: pendingFeats, access: hubAccess, model: model, inventory: inventory, spells: spells, spellLink: spellLink };
 
   /* ---------- the page ---------- */
 
@@ -412,6 +425,7 @@
         c.appendChild(el('strong', {}, inv.coin));
         nodes.push(c);
       }
+      if (inv.wearing) nodes.push(el('p', { class: 'wearing' }, 'Wearing: ' + inv.wearing));
       inv.groups.forEach(function (g) {
         nodes.push(el('h3', {}, g.label));
         var ul = el('ul', { class: 'gear' });
@@ -427,8 +441,18 @@
       fill('[data-hub-gear]', nodes);
     }
 
+    function renderFeats() {
+      var box = $('[data-hub-feats]'), list = can.write ? pendingFeats(state.feats) : [];
+      box.textContent = '';
+      box.hidden = !list.length;
+      if (!list.length) return;
+      box.appendChild(el('span', {}, (access.actor === 'dm' ? 'Waiting for your decision: ' : 'Waiting for the DM: ') + list.join('; ') + '. '));
+      if (access.actor === 'dm') box.appendChild(el('a', { href: builder.href, 'data-hub-decide': '' }, 'Approve or reject in the builder'));
+    }
+
     function render() {
       var m = model(state.R, state.saved, window.RF_DATA);
+      m.header.name = state.name;
       renderHeader(m);
       renderAbilities(m);
       renderSkills(m, m.features.training);
@@ -436,6 +460,7 @@
       renderSpells(m);
       renderFeatures(m);
       renderGear(m);
+      renderFeats();
       main.hidden = false;
       main.setAttribute('data-hub-ready', '');
     }
@@ -453,11 +478,13 @@
         });
       }
       if (window.RF_LEVELUP) { go(); return; }
-      if (!document.querySelector('script[data-hub-levelup]')) {
-        var s = el('script', { src: new URL('levelup.js', BASE).href, 'data-hub-levelup': '' });
-        s.addEventListener('load', go);
-        document.head.appendChild(s);
-      }
+      var s = document.querySelector('script[data-hub-levelup]');
+      if (s) { s.addEventListener('load', go); return; }
+      s = el('script', { src: new URL('levelup.js', BASE).href, 'data-hub-levelup': '' });
+      s.addEventListener('load', go);
+      /* A failed download is tried again on the next sheet load. */
+      s.addEventListener('error', function () { s.remove(); });
+      document.head.appendChild(s);
     }
 
     function load() {
@@ -477,16 +504,21 @@
           var saved = JSON.parse(JSON.stringify(APP.getState()));
           state = {
             saved: saved, R: APP.compute(saved), version: r.data.sheetVersion, role: r.data.role,
-            name: r.data.name || saved.name || rosterName
+            name: r.data.name || saved.name || rosterName, feats: r.data.feats
           };
         } catch (e) {
           failed('This party sheet could not be read' + (e && e.message ? ': ' + String(e.message).slice(0, 200) : '') +
             '. Ask the DM to restore an earlier version.');
           return;
         }
+        try {
+          render();
+          panel.sheetChanged();
+        } catch (e) {
+          failed('This party sheet could not be shown' + (e && e.message ? ': ' + String(e.message).slice(0, 200) : '') + '.');
+          return;
+        }
         say('');
-        render();
-        panel.sheetChanged();
         if (!started) { started = true; panel.start(); }
         mountLevelUp(APP);
       }, function () { failed('The party server did not answer. Check the connection and try again.'); })

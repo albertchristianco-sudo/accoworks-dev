@@ -928,7 +928,7 @@
       session.hidden = false;
       message.textContent = selected
         ? 'Playing as ' + selected.name + '. Switch to choose another character or the DM.'
-        : 'Dungeon Master · Open a sheet to edit it or review feat choices.';
+        : 'Dungeon Master · Open a play sheet. Feat choices waiting for you link to the builder.';
       session.querySelector('button').addEventListener('click', logout);
     } else {
       login.addEventListener('click', function () { choose('dm', 'table/'); });
