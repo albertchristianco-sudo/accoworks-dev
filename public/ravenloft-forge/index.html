@@ -2315,6 +2315,25 @@ var RF_APP = (function (D) {
   var CLASS_ASI_SLOT = 'asi2';
   function asiSlotKey(level) { return level === D.ASI_LEVELS[0] ? 'asi' : 'asi' + level; }
   var IMPROVEMENT_SLOTS = D.ASI_LEVELS.map(asiSlotKey).concat([CLASS_ASI_SLOT]);
+  /* Slots whose fields the blank state leaves out: everything past "asi"
+     and "asi2". Their fields exist only while the slot is in use. */
+  var LATER_SLOTS = IMPROVEMENT_SLOTS.filter(function (s) { return s !== 'asi' && s !== CLASS_ASI_SLOT; });
+  var SLOT_FIELDS = ['Mode', 'BumpA', 'BumpB', 'Feat', 'FeatOpts'];
+  function isPlainObject(o) { return !!o && typeof o === 'object' && Object.prototype.toString.call(o) === '[object Object]'; }
+  function slotInUse(st, slot) {
+    return SLOT_FIELDS.some(function (f) {
+      var v = st[slot + f];
+      return f === 'FeatOpts' ? isPlainObject(v) && Object.keys(v).length > 0 : !!v;
+    });
+  }
+  /* Empty a slot: "asi" and "asi2" keep blank fields (they are in BLANK),
+     later slots lose theirs. */
+  function clearSlot(st, slot) {
+    SLOT_FIELDS.forEach(function (f) {
+      if (has(LATER_SLOTS, slot)) delete st[slot + f];
+      else st[slot + f] = f === 'FeatOpts' ? {} : '';
+    });
+  }
 
   /* The character level lives on the state, so compute() stays pure and the
      node tests can build the same character at any level. */
@@ -2416,25 +2435,36 @@ var RF_APP = (function (D) {
       /* A General feat's own choices: ability (its +1), skill, expertise,
          spell, spells (rituals), damage, weapon. */
       asiFeatOpts: {}, asi2FeatOpts: {},
-      /* For a feat taken at an improvement, keyed by slot ("asi", "asi2",
-         "asi8"...): { link, why, status: 'pending' | 'approved' }. Any feat
-         from any book can be typed in; the DM approves it. */
-      featNotes: {},
       name: '', pronouns: '', alignment: '', appearance: '',
       trait: '', ideal: '', bond: '', flaw: ''
     };
-    /* Improvements past level 4 ("asi8", "asi12"...) use the same fields. */
-    IMPROVEMENT_SLOTS.forEach(function (slot) {
-      if (b[slot + 'Mode'] !== undefined) return;
-      b[slot + 'Mode'] = ''; b[slot + 'BumpA'] = ''; b[slot + 'BumpB'] = ''; b[slot + 'Feat'] = ''; b[slot + 'FeatOpts'] = {};
-    });
+    /* Not in the blank state, so a character without them saves exactly as
+       before this step existed. They are added when first needed:
+       - featNotes: for a feat taken at an improvement, keyed by slot ("asi",
+         "asi2", "asi8"...): { link, why, status: 'pending' | 'approved' };
+       - featNoteFor: per slot, the feat name the DM approved (see
+         featNoteAnchors);
+       - the fields of improvements past level 4 ("asi8Mode"...), which use
+         the same names as "asi" (see LATER_SLOTS). */
     return b;
   }
 
   var S = BLANK();
 
+  /* The state as it is stored and exported: an empty featNotes or
+     featNoteFor (left after a feat is released) is not written, so a
+     character without feats saves byte for byte as before. */
+  function savedState(st) {
+    var out = {};
+    for (var k in st) {
+      if ((k === 'featNotes' || k === 'featNoteFor') && !(isPlainObject(st[k]) && Object.keys(st[k]).length)) continue;
+      out[k] = st[k];
+    }
+    return out;
+  }
+  function serializeState(st) { return JSON.stringify(savedState(st)); }
   function save() {
-    try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); } catch (e) { /* private mode */ }
+    try { localStorage.setItem(STORE_KEY, serializeState(S)); } catch (e) { /* private mode */ }
   }
   function load() {
     try {
@@ -2451,9 +2481,20 @@ var RF_APP = (function (D) {
     if (!o || o.v !== 3) return null;
     var b = BLANK();
     for (var k in b) { if (o[k] !== undefined) b[k] = o[k]; }
-    /* Written only once a feat is set, so a state without feats saves as
-       before (see featNoteAnchors). */
-    if (o.featNoteFor && typeof o.featNoteFor === 'object') b.featNoteFor = o.featNoteFor;
+    /* The fields BLANK leaves out (see there) come back only when they hold
+       something; anything not of the right shape is dropped. */
+    LATER_SLOTS.forEach(function (slot) {
+      if (!slotInUse(o, slot)) return;
+      SLOT_FIELDS.forEach(function (f) { if (o[slot + f] !== undefined) b[slot + f] = o[slot + f]; });
+    });
+    if (isPlainObject(o.featNotes) && Object.keys(o.featNotes).length) b.featNotes = o.featNotes;
+    if (isPlainObject(o.featNoteFor)) {
+      var anchors = {};
+      Object.keys(o.featNoteFor).forEach(function (slot) {
+        if (typeof o.featNoteFor[slot] === 'string') anchors[slot] = o.featNoteFor[slot];
+      });
+      if (Object.keys(anchors).length) b.featNoteFor = anchors;
+    }
     migrateSkilledKeys(b);
     migrateSpellNames(b);
     return b;
@@ -2684,14 +2725,14 @@ var RF_APP = (function (D) {
   function featSuggestionNames() {
     return Object.keys(D.GENERAL_FEATS).concat(Object.keys(D.ORIGIN_FEATS), D.FEAT_SUGGESTIONS.map(function (f) { return f[0]; }));
   }
-  /* A typed name matched to a known name by its letters and digits alone,
-     so "great weapon master.", "Fey-Touched" and "Sharp Shooter" still get
-     the builder's calculations. No two known names share those letters (a
-     test checks), so "Magic Initiate (Cleric)" and "(Wizard)" stay apart. */
+  /* A typed name as the feat the builder knows it is (see nearestKnownFeat):
+     "great weapon master.", "Fey-Touched" and "Sharp Shooter" by their
+     letters and digits, "Great Weapon Mastr" and "Sentinal" as typos of a
+     2024 PHB feat, so they get the builder's calculations. A typo resolves
+     only to a PHB feat; any other name is kept as typed. */
   function canonicalFeatName(name) {
-    var t = String(name || '').replace(/\s+/g, ' ').trim(), key = featKey(t), names = featSuggestionNames();
-    if (!key) return t;
-    for (var i = 0; i < names.length; i++) { if (featKey(names[i]) === key) return names[i]; }
+    var t = String(name || '').replace(/\s+/g, ' ').trim(), known = nearestKnownFeat(t);
+    if (known && (featKey(known) === featKey(t) || isFeat(known))) return known;
     return t;
   }
   /* The note and DM status for a slot's feat. Missing fields read as blank
@@ -2706,17 +2747,22 @@ var RF_APP = (function (D) {
     if (!st.featNotes[slot] || typeof st.featNotes[slot] !== 'object') st.featNotes[slot] = { link: '', why: '', status: 'pending' };
     return st.featNotes[slot];
   }
-  /* The feat name each slot's note belongs to ("featNoteFor", keyed by
-     slot): the name its status was last approved for, or the name the note
-     was started for. It is created on first use; a save without it uses the
-     feat name it holds. */
+  /* The feat name the DM approved, per slot ("featNoteFor", keyed by slot).
+     Set when the status is set to approved, removed when it goes back to
+     pending. An approved note saved without it counts from the feat name it
+     holds. hydrate keeps it only as a plain object of strings. */
   function featNoteAnchors(st) {
-    if (!st.featNoteFor || typeof st.featNoteFor !== 'object') st.featNoteFor = {};
+    if (!isPlainObject(st.featNoteFor)) st.featNoteFor = {};
     return st.featNoteFor;
   }
   function dropFeatNote(st, slot) {
     if (st.featNotes) delete st.featNotes[slot];
-    if (st.featNoteFor) delete st.featNoteFor[slot];
+    dropAnchor(st, slot);
+  }
+  function dropAnchor(st, slot) {
+    if (!st.featNoteFor) return;
+    delete st.featNoteFor[slot];
+    if (!Object.keys(st.featNoteFor).length) delete st.featNoteFor;
   }
   function statusLabel(s) { return s === 'approved' ? 'DM approved' : 'Pending DM approval'; }
   function slotOpts(st, slot) {
@@ -5508,7 +5554,7 @@ var RF_APP = (function (D) {
     return JSON.stringify({
       format: EXPORT_FORMAT, version: EXPORT_VERSION,
       exportedAt: new Date().toISOString(),
-      character: st
+      character: savedState(st)
     }, null, 2) + '\n';
   }
   function exportFileName(st) {
@@ -5679,15 +5725,41 @@ var RF_APP = (function (D) {
     var n = Math.min(ka.length, kb.length);
     return n >= 16 ? 2 : (n >= 10 ? 1 : 0);
   }
-  /* The known feat a name is, or is a typo of (the nearest one), or ''. */
+  /* How many edits a name may be from a known feat to be read as that feat:
+     1, or 2 from 16 letters. Short names (under 10 letters) are close to
+     other real names, so there the one edit must look like a slip: the
+     first letter kept, and a changed letter only vowel for vowel. "Alrt",
+     "Luckey", "Tuogh" and "Sentinal" are read as PHB feats; a custom
+     "Plucky" or "Charmer" is not read as Lucky or Charger. */
+  function knownTypoAllowance(k, kn) {
+    var n = Math.min(k.length, kn.length);
+    if (n >= 16) return 2;
+    if (n >= 10) return 1;
+    if (n < 4 || k[0] !== kn[0]) return 0;
+    if (k.length !== kn.length) return 1;
+    var diff = [];
+    for (var i = 0; i < k.length; i++) { if (k[i] !== kn[i]) diff.push(i); }
+    if (diff.length === 2 && diff[1] === diff[0] + 1) return 1;
+    return diff.length === 1 && /[aeiou]/.test(k[diff[0]]) && /[aeiou]/.test(kn[diff[0]]) ? 1 : 0;
+  }
+  /* The known feat a name is, or is a typo of, or ''. A name equal to a
+     known feat by its letters and digits is that feat, so one known name
+     never becomes another. Otherwise the nearest known feat within
+     knownTypoAllowance counts, but only when no other known feat is as
+     near ("Charer" is as near to Charmer as to Charger: neither). */
   function nearestKnownFeat(name) {
-    var k = featKey(name), best = '', bestD = Infinity;
+    var k = featKey(name), names = featSuggestionNames(), best = '', bestD = Infinity, tie = false, i;
     if (!k) return '';
-    featSuggestionNames().forEach(function (n) {
-      var kn = featKey(n), dist = kn === k ? 0 : editDistance(k, kn);
-      if (dist <= typoAllowance(k, kn) && dist < bestD) { best = n; bestD = dist; }
+    for (i = 0; i < names.length; i++) { if (featKey(names[i]) === k) return names[i]; }
+    names.forEach(function (n) {
+      var kn = featKey(n), dist;
+      if (Math.abs(kn.length - k.length) > 2) return;
+      dist = editDistance(k, kn);
+      if (dist > knownTypoAllowance(k, kn)) return;
+      if (dist < bestD) { best = n; bestD = dist; tie = false; }
+      else if (dist === bestD) tie = true;
     });
-    return best;
+    return tie ? '' : best;
   }
   function parenKey(name) { var m = /\(([^)]*)\)/.exec(String(name || '')); return m ? featKey(m[1]) : null; }
   /* Whether a new name is the same feat as the old one. Names compare by
@@ -5714,15 +5786,16 @@ var RF_APP = (function (D) {
     try { anchor = decodeURIComponent(hash); } catch (e) { anchor = hash; }
     return featKey(anchor.replace(/_[^_]*$/, '')) === featKey(name);
   }
-  /* The feat typed or picked for an improvement slot. A name the builder
-     knows is matched by its letters and digits. Changing the feat drops its
-     old choices. The note follows one rule, measured against the name the
-     status was last approved for (or, if never approved, the name the note
-     was started for), never the last edit, so small edits cannot chain: the
-     same feat (sameFeatName) keeps the why-note, the DM status and the link;
-     a different feat clears the why-note, resets the status to pending,
-     keeps the link only if it points at the new feat, and becomes the new
-     anchor. A builder link always follows the name. */
+  /* The feat typed or picked for an improvement slot, resolved to the feat
+     the builder knows it is (canonicalFeatName). Changing the feat drops its
+     old choices. The note follows one rule. The new name is compared with
+     the name the DM approved while the note is approved (so small edits
+     cannot chain the approval onto another feat), or with the previous name
+     while it is pending (so a draft note survives a run of small fixes).
+     The same feat (sameFeatName) keeps the why-note, the DM status and the
+     link; a different feat clears the why-note, resets the status to
+     pending and keeps the link only if it points at the new feat. A builder
+     link always follows the name. */
   function setImprovementFeat(slot, value) {
     if (!has(IMPROVEMENT_SLOTS, slot)) return;
     var name = canonicalFeatName(value), before = S[slot + 'Feat'] || '';
@@ -5730,16 +5803,17 @@ var RF_APP = (function (D) {
     S[slot + 'Feat'] = name;
     S[slot + 'FeatOpts'] = {};
     clearPick(skilledKey(slot));
-    var n = featNoteRef(S, slot), anchors = featNoteAnchors(S);
-    var anchor = typeof anchors[slot] === 'string' && anchors[slot] ? anchors[slot] : before;
+    var n = featNoteRef(S, slot), approved = n.status === 'approved';
+    var saved = isPlainObject(S.featNoteFor) && typeof S.featNoteFor[slot] === 'string' ? S.featNoteFor[slot] : '';
+    var anchor = approved && saved ? saved : before;
     if (sameFeatName(anchor, name)) {
-      anchors[slot] = anchor;
+      if (approved) featNoteAnchors(S)[slot] = anchor;
       if (!n.link || n.link === featLink(before)) n.link = featLink(name) || n.link;
     } else {
       n.status = 'pending';
       n.why = '';
       if (!linkNamesFeat(n.link, name)) n.link = featLink(name);
-      anchors[slot] = name;
+      dropAnchor(S, slot);
     }
     pruneSkillPicks(); pruneExpertise(); pruneSpellPicks(); pruneFeatPicks(); pruneGear();
   }
@@ -5749,7 +5823,10 @@ var RF_APP = (function (D) {
     if (!has(IMPROVEMENT_SLOTS, slot) || !has(['link', 'why', 'status'], field)) return;
     var n = featNoteRef(S, slot);
     n[field] = field === 'status' ? (value === 'approved' ? 'approved' : 'pending') : String(value);
-    if (field === 'status' && n.status === 'approved') featNoteAnchors(S)[slot] = S[slot + 'Feat'] || '';
+    if (field === 'status') {
+      if (n.status === 'approved') featNoteAnchors(S)[slot] = S[slot + 'Feat'] || '';
+      else dropAnchor(S, slot);
+    }
     save();
   }
 
@@ -5771,7 +5848,7 @@ var RF_APP = (function (D) {
     /* An improvement this level has not reached is released, with its note. */
     IMPROVEMENT_SLOTS.forEach(function (p) {
       if (slotActive(S, p)) return;
-      S[p + 'Mode'] = ''; S[p + 'BumpA'] = ''; S[p + 'BumpB'] = ''; S[p + 'Feat'] = ''; S[p + 'FeatOpts'] = {};
+      clearSlot(S, p);
       dropFeatNote(S, p);
     });
     /* Ritual Caster holds as many rituals as the Proficiency Bonus. */
@@ -6280,6 +6357,7 @@ var RF_APP = (function (D) {
     hydrate: hydrate, skilledKey: skilledKey, exportJSON: exportJSON, parseImport: parseImport, exportFileName: exportFileName,
     EXPORT_FORMAT: EXPORT_FORMAT, EXPORT_VERSION: EXPORT_VERSION,
     setImprovementFeat: setImprovementFeat, setFeatNote: setFeatNote, sameFeatName: sameFeatName, renderInPlace: renderInPlace,
+    serializeState: serializeState,
     setState: function (o) { S = o; }, getState: function () { return S; }, boot: boot
   };
   if (typeof document !== 'undefined' && document.getElementById('steps')) {

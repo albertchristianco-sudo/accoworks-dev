@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
@@ -1027,4 +1028,173 @@ test('a held redraw left by a lost release runs on the next key, not never', () 
   assert.equal(timers.length, 0);
   fire('document', 'keydown', { key: 'Enter' });
   assert.equal(timers.length, 1);
+});
+
+/* ---------- Fix round 4: typos of 2024 PHB feats ---------- */
+
+// A typo of a 2024 PHB feat resolves to that feat when one known feat is
+// clearly the nearest: up to 1 edit (2 from 16 letters), names under 10
+// letters must keep their first letter, and no other known feat may be just
+// as close. An exact or punctuation-only match always wins, so a known name
+// never turns into another known name.
+test('a typo of a PHB feat resolves to the nearest PHB feat', () => {
+  const cases = [
+    ['Great Weapon Mastr', 'Great Weapon Master'], ['Sentinal', 'Sentinel'], ['Alrt', 'Alert'],
+    ['Luckey', 'Lucky'], ['great weapn master!', 'Great Weapon Master'], ['Polearm Mastre', 'Polearm Master'],
+    ['Magic Initiate (Wizrd)', 'Magic Initiate (Wizard)'], ['Magic Initiate (Clerc)', 'Magic Initiate (Cleric)'],
+    ['Magic Initiate (Druud)', 'Magic Initiate (Druid)'],
+  ];
+  for (const [typed, canon] of cases) assert.equal(typeFeat('baldwin-eisenstrom', typed).asiFeat, canon, typed);
+});
+
+test('a known name stays itself, and an unrelated or ambiguous name is left as typed', () => {
+  const names = Object.keys(D.GENERAL_FEATS).concat(Object.keys(D.ORIGIN_FEATS), D.FEAT_SUGGESTIONS.map((f) => f[0]));
+  for (const n of names) assert.equal(typeFeat('baldwin-eisenstrom', n).asiFeat, n, n);
+  // Charmer and Plucky are custom feats one letter from Charger and Lucky,
+  // not typos of them; the rest are other books' or homebrew names.
+  for (const n of ['Charmer', 'Plucky', 'Moonblade Adept', 'Magic Initiate', 'Resilient (Con)', 'Luckyyzz', 'Tuff']) {
+    assert.equal(typeFeat('baldwin-eisenstrom', n).asiFeat, n, n);
+  }
+});
+
+test('an approved PHB feat with a typo keeps its approval and its calculation, prerequisite and duplicate checks', () => {
+  noteFor('Great Weapon Master', { why: 'Big swords.', status: 'approved' });
+  APP.setImprovementFeat('asi', 'Great Weapon Mastr');
+  const st = APP.getState();
+  assert.equal(st.asiFeat, 'Great Weapon Master');
+  assert.equal(asiNote().status, 'approved');
+  assert.equal(asiNote().why, 'Big swords.');
+  const R = APP.compute(st);
+  assert.equal(R.feats.find((f) => f.name === 'Great Weapon Master').custom, false);
+  const prereq = typeFeat('mortimer-vale', 'Great Weapon Mastr', { ability: 'str' });
+  assert.ok(asiIssues(prereq).some((t) => /needs Strength 13 or higher/.test(t)));
+  const dup = typeFeat('baldwin-eisenstrom', 'Alrt', {});
+  assert.ok(asiIssues(dup).some((t) => /Alert feat twice/.test(t)));
+});
+
+/* ---------- Fix round 4: when the note survives a name change ---------- */
+
+// Rule: the new name is compared with the name the DM approved (while the
+// note is approved), or with the previous name (while it is pending). Same
+// feat = both resolve to the same known feat, or, for feats the builder does
+// not know, the same parenthetical and a small typo (1 edit from 10 letters,
+// 2 from 16). Same feat keeps the note, status and link. A different feat
+// resets the status to pending and clears the note and a stale link.
+test('fixing a short PHB name saved with a typo keeps the note, status and link', () => {
+  for (const [saved, fixed] of [['Sentinal', 'Sentinel'], ['Alrt', 'Alert'], ['Tuogh', 'Tough']]) {
+    const st = setLevel(boot(fixture('baldwin-eisenstrom').sheet), 4);
+    Object.assign(st, { asiMode: 'feat', asiFeat: saved, featNotes: { asi: { why: 'Earned it.', status: 'approved', link: 'https://example.com/x' } } });
+    APP.setState(st);
+    APP.setImprovementFeat('asi', fixed);
+    assert.equal(APP.getState().asiFeat, fixed, saved);
+    assert.deepEqual(asiNote(), { why: 'Earned it.', status: 'approved', link: 'https://example.com/x' }, saved);
+  }
+});
+
+test('a never-approved note survives several small edits of the same feat', () => {
+  noteFor('Moonblade Adept', { why: 'Elven blade.', status: 'pending', link: 'https://example.com/moonblade' });
+  for (const step of ['Moonblade Adepts', 'Moonblade Adeptsx', 'Moonblade Adeptsxy', 'Moonblade Adeptxy']) APP.setImprovementFeat('asi', step);
+  assert.deepEqual(asiNote(), { why: 'Elven blade.', status: 'pending', link: 'https://example.com/moonblade' });
+});
+
+test('an approval never carries over to a different feat, edit by edit', () => {
+  // Pending, then approved mid-way: the approval anchors at the approved name.
+  noteFor('Moonblade Adept', { why: 'Elven blade.', status: 'pending' });
+  APP.setFeatNote('asi.status', 'approved');
+  for (const step of ['Moonblade Adepts', 'Moonblade Adeptsx', 'Moonblade Adeptsxy']) APP.setImprovementFeat('asi', step);
+  assert.equal(asiNote().status, 'pending');
+  // A typo of a known feat that lands nearer another known feat is a switch.
+  noteFor('Charmer', { why: 'Smooth talker.', status: 'approved' });
+  APP.setImprovementFeat('asi', 'Chargr');
+  assert.equal(APP.getState().asiFeat, 'Charger');
+  assert.deepEqual([asiNote().status, asiNote().why], ['pending', '']);
+  // Known to unknown: Lucky to a custom name one edit away.
+  noteFor('Lucky', { why: 'Born lucky.', status: 'approved' });
+  APP.setImprovementFeat('asi', 'Plucky');
+  assert.deepEqual([asiNote().status, asiNote().why], ['pending', '']);
+});
+
+/* ---------- Fix round 4: saved state at levels 1-3 matches main ---------- */
+
+// The page on origin/main (or the commit this branch started from), when git
+// can show it. CI clones shallow, so the comparison is skipped there.
+function mainForge() {
+  for (const ref of ['origin/main', '6751926']) {
+    try {
+      const html = execFileSync('git', ['show', `${ref}:public/ravenloft-forge/index.html`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+      return { ref, ...loadForge(html) };
+    } catch { /* try the next ref */ }
+  }
+  return null;
+}
+const MAIN = mainForge();
+const savedBytes = (A, st) => {
+  // What save() writes to localStorage, and the export with its timestamp fixed.
+  return { state: A.serializeState ? A.serializeState(st) : JSON.stringify(st), file: A.exportJSON(st).replace(/"exportedAt": "[^"]*"/, '"exportedAt": "T"') };
+};
+function bytesAt(A, sheet, level) {
+  A.setState(sheet ? A.hydrate(clone(sheet)) : A.BLANK());
+  A.normalize();
+  if (level) A.setLevel(level);
+  return savedBytes(A, A.getState());
+}
+
+test('BLANK() and a hydrated level 1-3 state carry no feat-note or later-improvement fields', () => {
+  const keys = Object.keys(APP.BLANK());
+  for (const k of keys) assert.ok(!/^featNote|^asi(8|12|16|19)/.test(k), k);
+  for (const fx of FIXTURES) for (const lv of [1, 2, 3]) {
+    const st = setLevel(boot(fx.sheet), lv);
+    const saved = JSON.parse(APP.serializeState(st));
+    for (const k of Object.keys(saved)) assert.ok(!/^featNote|^asi(8|12|16|19)/.test(k), `${fx.slug} ${lv}: ${k}`);
+  }
+});
+
+test('levels 1-3: saved state and export are byte-identical to main', { skip: !MAIN && 'origin/main not available' }, () => {
+  const sheets = [null, ...FIXTURES.map((f) => f.sheet)];
+  for (const sheet of sheets) for (const lv of [0, 1, 2, 3]) {
+    const a = bytesAt(MAIN.APP, sheet, lv), b = bytesAt(APP, sheet, lv);
+    const label = `${sheet ? sheet.name || 'fixture' : 'blank'} level ${lv || 'as saved'}`;
+    assert.equal(b.state, a.state, label + ' (saved state)');
+    assert.equal(b.file, a.file, label + ' (export)');
+  }
+});
+
+test('a feat taken at level 4 and released at level 3 saves as main does', { skip: !MAIN && 'origin/main not available' }, () => {
+  const sheet = fixture('baldwin-eisenstrom').sheet;
+  // main: pick the feat by its select, then drop to level 3.
+  MAIN.APP.setState(MAIN.APP.hydrate(clone(sheet))); MAIN.APP.normalize(); MAIN.APP.setLevel(4);
+  MAIN.APP.setGroup('asi', 'feat'); MAIN.APP.getState().asiFeat = 'Lucky'; MAIN.APP.setLevel(3);
+  const a = savedBytes(MAIN.APP, MAIN.APP.getState());
+  // here: type the feat, write and approve the note, then drop to level 3.
+  APP.setState(APP.hydrate(clone(sheet))); APP.normalize(); APP.setLevel(4);
+  APP.setGroup('asi', 'feat'); APP.setImprovementFeat('asi', 'Lucky');
+  APP.setFeatNote('asi.why', 'Born lucky.'); APP.setFeatNote('asi.status', 'approved');
+  APP.setLevel(3);
+  const b = savedBytes(APP, APP.getState());
+  assert.equal(b.state, a.state);
+  assert.equal(b.file, a.file);
+});
+
+test('older saves and level 4 saves still load with their note, status and anchor', () => {
+  // A round-3 level 4 save: featNotes in BLANK order and empty later slots.
+  const st = setLevel(boot(fixture('baldwin-eisenstrom').sheet), 4);
+  const old = { ...clone(st), asiMode: 'feat', asiFeat: 'Ember of the Fire Giant', featNotes: { asi: { why: 'Fire.', status: 'approved', link: GIANT_LINK } },
+    featNoteFor: { asi: 'Ember of the Fire Giant' } };
+  for (const s of ['asi8', 'asi12', 'asi16', 'asi19']) Object.assign(old, { [s + 'Mode']: '', [s + 'BumpA']: '', [s + 'BumpB']: '', [s + 'Feat']: '', [s + 'FeatOpts']: {} });
+  const loaded = boot(old);
+  assert.equal(loaded.asiFeat, 'Ember of the Fire Giant');
+  assert.deepEqual(clone(APP.compute(loaded).asiSlots.map((x) => [x.status, x.why, x.link])), [['approved', 'Fire.', GIANT_LINK]]);
+  // A level 4 state saved now comes back the same.
+  APP.setState(loaded);
+  const again = boot(JSON.parse(APP.serializeState(loaded)));
+  assert.equal(again.asiFeat, 'Ember of the Fire Giant');
+  assert.deepEqual(clone(again.featNotes), { asi: { why: 'Fire.', status: 'approved', link: GIANT_LINK } });
+  assert.deepEqual(clone(again.featNoteFor), { asi: 'Ember of the Fire Giant' });
+});
+
+test('hydrate keeps featNoteFor only as a plain object of strings', () => {
+  const base = setLevel(boot(fixture('baldwin-eisenstrom').sheet), 4);
+  assert.equal(APP.hydrate({ ...clone(base), featNoteFor: ['Alert'] }).featNoteFor, undefined);
+  assert.equal(APP.hydrate({ ...clone(base), featNoteFor: 'Alert' }).featNoteFor, undefined);
+  assert.deepEqual(clone(APP.hydrate({ ...clone(base), featNoteFor: { asi: 'Alert', asi2: 5, x: null } }).featNoteFor), { asi: 'Alert' });
 });
