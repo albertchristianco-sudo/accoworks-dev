@@ -1,27 +1,25 @@
 // Pages Function: the Barovia party's shared Character Forge sheets.
 //
-//   GET  /api/forge/health                 -> { ok }                      no PIN
-//   GET  /api/forge/party                  -> { role, characters[] }      party or DM PIN
+//   GET  /api/forge/health                 -> { ok }                      public
+//   GET  /api/forge/party                  -> { role, characters[] }      public
 //   GET  /api/forge/c/:slug                -> { slug, sheet, sheetVersion, feats[], role }
-//   PUT  /api/forge/c/:slug/sheet          body { sheet, expectedVersion }  party or DM PIN
+//   PUT  /api/forge/c/:slug/sheet          body { sheet, expectedVersion }  character or DM
 //        -> { sheetVersion, feats[] } | 409 { sheetVersion } when expectedVersion is stale
-//   POST /api/forge/c/:slug/feat/:slot     body { status, signature }     DM PIN only
+//   POST /api/forge/c/:slug/feat/:slot     body { status, signature }     DM only
 //        (signature: the 64-hex-digit one from the loaded feats[])
 //        -> { feat } | 409 when the choice is no longer the one the DM saw
-//   GET  /api/forge/c/:slug/live           -> { slug, level, hitDie, hitDice, live, clock, pollToken }
-//   POST /api/forge/c/:slug/live           body { op, ...args, expectedRev? }  party or DM PIN
+//   GET  /api/forge/c/:slug/live           -> { slug, level, hitDie, hitDice, live, clock }
+//   POST /api/forge/c/:slug/live           body { op, ...args, expectedRev? }  character or DM
 //        -> { slug, live } | 409 { error, live } (no slot or hit die left, a Long
 //        Rest at 0 HP, stale expectedRev)
 //   GET  /api/forge/poll?since=<clock>     -> { clock, live[], sheets[] }
-//        with the PIN, or with header x-forge-poll: <pollToken> (no D1 writes)
-//   GET  /api/forge/initiative             -> { initiative, role, pollToken } with the PIN,
-//        or { initiative } with header x-forge-poll: <pollToken>
-//   POST /api/forge/initiative             body { round, turn, order[] }  DM PIN only
+//   GET  /api/forge/initiative             -> { initiative, role } or { initiative } for background polls
+//   POST /api/forge/initiative             body { round, turn, order[] }  DM only
 //        -> { initiative }   (migrations/0003_initiative.sql, 503 until applied)
-//   GET  /api/forge/c/:slug/levelup        -> { slug, level, slots[], scores }  party or DM PIN
-//   POST /api/forge/c/:slug/levelup/:slot  body { mode, a?, b?, feat?, link? }  party or DM PIN
+//   GET  /api/forge/c/:slug/levelup        -> { slug, level, slots[], scores }  that character or DM
+//   POST /api/forge/c/:slug/levelup/:slot  body { mode, a?, b?, feat?, link? }  that character or DM
 //        -> { pick }  (pending: nothing on the sheet changes)
-//   POST /api/forge/c/:slug/levelup/:slot/decide  body { status, rev }  DM PIN only
+//   POST /api/forge/c/:slug/levelup/:slot/decide  body { status, rev }  DM only
 //        -> { pick, sheetVersion? }  approved writes the pick onto the sheet
 //        (migrations/0004_level_up.sql, 503 until applied)
 //
@@ -36,40 +34,18 @@
 // The same handler is mounted at /ravenloft-forge/api/forge/* because
 // forge.accoworks.dev is a Cloudflare URL rewrite onto /ravenloft-forge/*.
 //
-// Access: Authorization: Bearer <PIN>. FORGE_PARTY_PIN and FORGE_DM_PIN are
-// Pages secrets read from `env`; they are never stored, logged or echoed. The
-// API answers 503 until both are set, differ, are at least 8 characters and
-// have no space or new line at either end (the PIN sent is trimmed).
-// Both are compared in constant time (SHA-256 digests, XOR fold). Only the DM
-// PIN can decide a feat; a sheet save never sets a feat's status.
-// Storage: D1 binding DB (migrations/0001_forge.sql), which also holds the
-// rate limit counters (strongly consistent, unlike KV).
-//
-// Wrong PINs: every PIN check first reserves a slot in its address's bucket
-// (IPv4 address, or IPv6 /64) and in one global bucket, in one atomic batch,
-// and only then compares. A correct PIN gives its slots back, so only wrong
-// PINs count, and a check refused with 429 gives its global slot back, so
-// one locked-out address cannot raise the alarm for everyone. Over the
-// per-address limit the address gets 429, whatever PIN it sends: letting a
-// right PIN through a lockout would tell a guesser which guess was right,
-// and the lockout would limit nothing. While the global
-// count is over its alarm level every address gets a smaller allowance, so a
-// guesser spread over many addresses is slowed too, and an address that has
-// not sent wrong PINs keeps working.
+// Public, honor-system table. The browser declares x-forge-actor as a
+// character slug or "dm". This scopes writes, not identity: anyone can
+// select any actor. Only the DM choice can decide feats or update initiative.
+// Ordinary reads, sheet/feat writes and live writes retain separate budgets.
 
 export const LIMITS = {
   maxBodyBytes: 64 * 1024,
-  failedAuth: { max: 10, windowSeconds: 15 * 60 },
-  // Wrong PINs across every address in the same window.
-  failedAuthGlobal: { alarm: 60, perAddressUnderAlarm: 3 },
   writes: { max: 60, windowSeconds: 10 * 60 },
   reads: { max: 600, windowSeconds: 10 * 60 },
   // Table play: a round of combat is a burst of damage, slots and heals, and
   // a whole table often shares one address.
   liveWrites: { max: 300, windowSeconds: 10 * 60 },
-  // A poll token (see pollToken) lets a tab poll without a PIN check, so
-  // polling every few seconds costs D1 reads only, no writes.
-  pollTokenSeconds: 6 * 60 * 60,
 };
 
 // Hit die per class (CLASSES[cls].hd in index.html; tests/forge-live.test.mjs
@@ -86,7 +62,6 @@ const ASI_MODES = ['plus2', 'plus1plus1', 'feat'];
 const ABILITY_RE = /^(str|dex|con|int|wis|cha)$/;
 const MAX_LEVEL = 6;
 const ABILITIES = ['str', 'dex', 'con', 'int', 'wis', 'cha'];
-export const MIN_PIN_LENGTH = 8;
 const MAX_FEAT_NAME = 120;
 
 // The improvement slots the Forge uses (IMPROVEMENT_SLOTS in index.html) and
@@ -228,42 +203,11 @@ function route(seg) {
   return null;
 }
 
-/* ---------- auth ---------- */
+/* ---------- hashing ---------- */
 
 const enc = new TextEncoder();
 async function sha256(text) {
   return new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(text)));
-}
-function sameBytes(a, b) {
-  let diff = a.length ^ b.length;
-  for (let i = 0; i < a.length && i < b.length; i++) diff |= a[i] ^ b[i];
-  return diff === 0;
-}
-function bearer(request) {
-  const m = /^Bearer[ ]+(.+)$/i.exec(request.headers.get('authorization') || '');
-  const pin = m ? m[1].trim() : '';
-  return pin && pin.length <= 256 ? pin : '';
-}
-// 'dm', 'party' or null. Both digests are always computed and compared.
-async function roleFor(env, pin) {
-  const [given, dm, party] = await Promise.all([sha256(pin), sha256(String(env.FORGE_DM_PIN)), sha256(String(env.FORGE_PARTY_PIN))]);
-  const isDm = sameBytes(given, dm);
-  const isParty = sameBytes(given, party);
-  return isDm ? 'dm' : isParty ? 'party' : null;
-}
-// '' when both PINs are usable, else what the operator must fix (no PIN in it).
-function setupProblem(env) {
-  const p = env.FORGE_PARTY_PIN, d = env.FORGE_DM_PIN;
-  if (!env.DB || typeof p !== 'string' || typeof d !== 'string' || !p || !d || p === d) return 'The party sheets are not set up yet.';
-  // A PIN is trimmed when it arrives (bearer()), so a secret with spaces or a
-  // newline at either end could never be typed.
-  if (p.trim() !== p || d.trim() !== d) {
-    return 'The party sheets are not set up yet: a PIN must not start or end with a space or a new line.';
-  }
-  if (p.length < MIN_PIN_LENGTH || d.length < MIN_PIN_LENGTH) {
-    return `The party sheets are not set up yet: each PIN must be at least ${MIN_PIN_LENGTH} characters.`;
-  }
-  return '';
 }
 
 /* ---------- rate limits (D1, fixed window per hashed address) ---------- */
@@ -298,40 +242,6 @@ async function hit(DB, bucket, who, windowSeconds) {
   ).bind(`${bucket}:${who}`, now + windowSeconds, now).first();
   if (Math.random() < 0.02) await DB.prepare('DELETE FROM rate_limits WHERE reset_at <= ?1').bind(now).run();
   return row;
-}
-
-// The upsert of hit() as a statement, for a batch.
-function hitStmt(DB, key, windowSeconds, now) {
-  return DB.prepare(
-    `INSERT INTO rate_limits (key, count, reset_at) VALUES (?1, 1, ?2)
-     ON CONFLICT(key) DO UPDATE SET
-       count = CASE WHEN rate_limits.reset_at <= ?3 THEN 1 ELSE rate_limits.count + 1 END,
-       reset_at = CASE WHEN rate_limits.reset_at <= ?3 THEN ?2 ELSE rate_limits.reset_at END
-     RETURNING count, reset_at`,
-  ).bind(key, now + windowSeconds, now);
-}
-
-// Reserves this PIN check in the address's bucket and the global one, both
-// in one atomic batch, before any PIN is compared. Returns the seconds to
-// wait when the address is over its allowance, else 0.
-async function reservePinCheck(DB, who) {
-  const now = nowSec(), w = LIMITS.failedAuth.windowSeconds;
-  const [mine, all] = await DB.batch([hitStmt(DB, `auth:${who}`, w, now), hitStmt(DB, 'auth-global', w, now)]);
-  const m = mine.results[0], g = all.results[0];
-  // The global count includes this check and others still in flight.
-  const allowance = g.count > LIMITS.failedAuthGlobal.alarm ? LIMITS.failedAuthGlobal.perAddressUnderAlarm : LIMITS.failedAuth.max;
-  if (m.count <= allowance) return 0;
-  // Refused without comparing: it gives its global slot back, so the global
-  // count holds only PINs that were actually compared.
-  await DB.prepare(GIVE_BACK).bind('auth-global').run();
-  return Math.max(1, m.reset_at - now);
-}
-
-const GIVE_BACK = 'UPDATE rate_limits SET count = count - 1 WHERE key = ?1 AND count > 0';
-
-// A correct PIN hands its reserved slots back: only wrong PINs count.
-async function releasePinCheck(DB, who) {
-  await DB.batch([DB.prepare(GIVE_BACK).bind(`auth:${who}`), DB.prepare(GIVE_BACK).bind('auth-global')]);
 }
 
 const tooMany = (seconds) => fail(429, 'Too many requests from this connection. Try again later.', { 'retry-after': String(Math.max(1, seconds)) });
@@ -623,7 +533,7 @@ async function putSheet(DB, role, slug, request) {
     .then((now) => fail(409, 'Someone saved this character after you opened it.', {}, { sheetVersion: now.sheet_version }));
   if (cur.sheet_version !== body.expectedVersion) return stale();
   // Players spend improvements on the level-up screen, and the DM approves
-  // them there; a party-PIN save may not change them. The compare-and-swap
+  // them there; a save by a character (not the DM) may not change them. The compare-and-swap
   // below makes sure the stored sheet this was checked against is the one
   // the save replaces.
   if (role === 'party' && (await levelUpReady(DB))) {
@@ -1064,33 +974,11 @@ function sheetFacts(sheetJson) {
   return { level: Number.isInteger(level) && level > 0 ? level : 0, hitDie: HIT_DIE[s.cls] || null };
 }
 
-/* Poll tokens: "<role>.<expiry>.<HMAC-SHA256 hex>", keyed by both PINs, so
-   only a correct PIN mints one and a new PIN ends every token. Checking one
-   needs no D1 write, so polling stays cheap; guessing one is not feasible,
-   so it needs no wrong-PIN counter. It only reads live state. */
-async function pollKey(env) {
-  const raw = await sha256('forge-poll-token-v1\n' + env.FORGE_DM_PIN + '\n' + env.FORGE_PARTY_PIN);
-  return crypto.subtle.importKey('raw', raw, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign', 'verify']);
-}
-const hex = (bytes) => [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
-async function pollToken(env, role) {
-  const payload = `${role}.${nowSec() + LIMITS.pollTokenSeconds}`;
-  return payload + '.' + hex(new Uint8Array(await crypto.subtle.sign('HMAC', await pollKey(env), enc.encode(payload))));
-}
-async function pollTokenOk(env, token) {
-  const m = /^(party|dm)\.(\d{1,12})\.([0-9a-f]{64})$/.exec(token);
-  if (!m) return false;
-  const exp = Number(m[2]), now = nowSec();
-  if (exp <= now || exp > now + LIMITS.pollTokenSeconds) return false;
-  const sig = Uint8Array.from(m[3].match(/../g), (h) => parseInt(h, 16));
-  return crypto.subtle.verify('HMAC', await pollKey(env), sig, enc.encode(`${m[1]}.${m[2]}`));
-}
-
-async function getLive(DB, env, role, slug) {
+async function getLive(DB, slug) {
   const row = await liveRow(DB, slug);
   if (!row) return fail(404, 'No such character.');
   const { level, hitDie } = sheetFacts(row.sheet_json);
-  return json({ slug, level, hitDie, hitDice: level, live: liveOut(row), clock: row.clock, pollToken: await pollToken(env, role) });
+  return json({ slug, level, hitDie, hitDice: level, live: liveOut(row), clock: row.clock });
 }
 
 async function getPoll(DB, url) {
@@ -1250,8 +1138,7 @@ async function postLive(DB, slug, request) {
 
 /* ---------- initiative (migrations/0003_initiative.sql) ---------- */
 
-// One row (id 1): the party's current fight. Only the DM PIN changes it; the
-// party PIN and a poll token read it.
+// One row (id 1): the party's current fight. Only the DM changes it.
 const INIT_MISSING_RE = /no such table:?\s*initiative/i;
 async function initGuard(run) {
   try {
@@ -1305,38 +1192,29 @@ export async function onRequest(context) {
     if (r.name === 'health') return json({ ok: true });
 
     const DB = env.DB;
-    const setup = setupProblem(env);
-    if (setup) {
-      console.error('forge api: DB binding or FORGE_PARTY_PIN / FORGE_DM_PIN missing, identical, shorter than ' + MIN_PIN_LENGTH + ' or padded with spaces');
-      return fail(503, setup);
+    if (!DB) return fail(503, 'The party database is not set up.');
+
+    const actor = request.headers.get('x-forge-actor');
+    const role = actor === 'dm' ? 'dm' : 'party';
+    if (request.method !== 'GET' && role !== 'dm') {
+      if (r.name === 'feat') return fail(403, 'Only the DM can approve or reject a choice.');
+      if (r.name === 'levelup-decide') return fail(403, 'Only the DM can approve or reject a level-up pick.');
+      if (r.name === 'initiative') return fail(403, 'Only the DM can change initiative.');
+      if (!actor || actor !== r.slug) return fail(403, 'Select this character before making changes.');
     }
 
-    // A poll with a poll token: no PIN check, no counters, reads only.
-    const token = request.headers.get('x-forge-poll');
-    if (r.name === 'poll' && token !== null) {
-      if (token.length > 200 || !(await pollTokenOk(env, token))) return fail(401, 'Enter the party PIN.', { 'www-authenticate': 'Bearer' });
-      return await liveGuard(() => getPoll(DB, request.url));
-    }
-    if (r.name === 'initiative' && request.method === 'GET' && token !== null) {
-      if (token.length > 200 || !(await pollTokenOk(env, token))) return fail(401, 'Enter the party PIN.', { 'www-authenticate': 'Bearer' });
-      return await initGuard(async () => json({ initiative: await readInit(DB) }));
-    }
+    // A level-up screen is the character's own: only that character or the DM
+    // reads it (its picks), as only they can write it.
+    if (r.name === 'levelup' && role !== 'dm' && actor !== r.slug) return fail(403, 'Select this character to see its level-up.');
 
-    // A missing or oversized PIN is refused before any D1 work.
-    const pin = bearer(request);
-    if (!pin) return fail(401, 'Enter the party PIN.', { 'www-authenticate': 'Bearer' });
+    // Background GETs were counter-free and remain so. This marker is
+    // public and has no effect on any write or general sheet read.
+    if (request.method === 'GET' && request.headers.get('x-forge-poll') === '1') {
+      if (r.name === 'poll') return await liveGuard(() => getPoll(DB, request.url));
+      if (r.name === 'initiative') return await initGuard(async () => json({ initiative: await readInit(DB) }));
+    }
 
     const who = await clientKey(request);
-    const wait = await reservePinCheck(DB, who);
-    if (wait) return tooMany(wait);
-    const role = await roleFor(env, pin);
-    if (!role) return fail(401, 'That PIN is not right.', { 'www-authenticate': 'Bearer' });
-    await releasePinCheck(DB, who);
-
-    if (r.name === 'feat' && role !== 'dm') return fail(403, 'Only the DM can approve or reject a choice.');
-    if (r.name === 'levelup-decide' && role !== 'dm') return fail(403, 'Only the DM can approve or reject a level-up pick.');
-    if (r.name === 'initiative' && request.method === 'POST' && role !== 'dm') return fail(403, 'Only the DM can change initiative.');
-
     const [bucket, limit] = request.method === 'GET' ? ['read', LIMITS.reads]
       : r.name === 'live' || r.name === 'initiative' ? ['live', LIMITS.liveWrites] : ['write', LIMITS.writes];
     const used = await hit(DB, bucket, who, limit.windowSeconds);
@@ -1346,11 +1224,11 @@ export async function onRequest(context) {
     if (r.name === 'character') return await getCharacter(DB, role, r.slug);
     if (r.name === 'poll') return await liveGuard(() => getPoll(DB, request.url));
     if (r.name === 'live') {
-      return await liveGuard(() => (request.method === 'GET' ? getLive(DB, env, role, r.slug) : postLive(DB, r.slug, request)));
+      return await liveGuard(() => (request.method === 'GET' ? getLive(DB, r.slug) : postLive(DB, r.slug, request)));
     }
     if (r.name === 'initiative') {
       return await initGuard(async () => (request.method === 'GET'
-        ? json({ initiative: await readInit(DB), role, pollToken: await pollToken(env, role) })
+        ? json({ initiative: await readInit(DB), role })
         : postInit(DB, request)));
     }
     if (r.name === 'levelup') return await levelUpGuard(() => getLevelUp(DB, role, r.slug));

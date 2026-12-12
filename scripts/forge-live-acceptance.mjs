@@ -1,12 +1,8 @@
 #!/usr/bin/env node
 // Acceptance run for the Table panel (live play state) and the ?c= name
-// shortcut, against `wrangler pages dev` with a LOCAL D1 (never production)
-// that has migrations 0001 and 0002 and the seed. PINs come from the
-// environment (load your local .dev.vars first); they are typed into the page
-// and never printed. Run it on a freshly seeded D1, before
-// forge-party-acceptance.mjs (which levels Kaelen to 4).
+// shortcut against freshly seeded local fixtures. Run before the party
+// acceptance test, which levels Kaelen to 4.
 //
-//   set -a; . ./.dev.vars; set +a
 //   node scripts/forge-live-acceptance.mjs http://127.0.0.1:8788 [shots-dir]
 //
 // Flow: ?c=Kaelen and ?c=kaelen open Kaelen's party sheet in two browser
@@ -23,8 +19,7 @@ import { chromium } from 'playwright-core';
 
 const BASE = (process.argv[2] || 'http://127.0.0.1:8788').replace(/\/$/, '');
 const SHOTS = process.argv[3] || '';
-const { FORGE_PARTY_PIN: PARTY, FORGE_DM_PIN: DM } = process.env;
-if (!PARTY || !DM) { console.error('Set FORGE_PARTY_PIN and FORGE_DM_PIN (load .dev.vars).'); process.exit(2); }
+if (!['127.0.0.1', 'localhost', '[::1]'].includes(new URL(BASE).hostname)) throw new Error('Local preview only.');
 
 const CHROME = [process.env.CHROME_PATH, '/usr/bin/google-chrome', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].find((p) => p && existsSync(p));
 const FORGE = `${BASE}/ravenloft-forge/`;
@@ -42,11 +37,9 @@ async function context(label, viewport = { width: 1280, height: 900 }) {
   page.on('dialog', (d) => d.accept());
   return { ctx, page };
 }
-async function openWithPin(page, c, pin = PARTY) {
+async function openCharacter(page, c) {
   await page.goto(FORGE + '?c=' + encodeURIComponent(c));
-  await page.waitForSelector('[data-party-bar]');
-  await page.fill('#party-pin-input', pin);
-  await page.click('.party-pin button[type=submit]');
+  await page.click('[data-party-roster] a[aria-current=true]');
   await page.waitForSelector('[data-party-table]:not([hidden])');
 }
 const hp = (page) => page.textContent('[data-live-hp]');
@@ -65,11 +58,11 @@ try {
   await A.page.evaluate((s) => localStorage.setItem('character-forge-v1', s), SOLO);
 
   // 1. ?c=Kaelen and ?c=kaelen open the party sheet; the address shows the slug.
-  await openWithPin(A.page, 'Kaelen');
+  await openCharacter(A.page, 'Kaelen');
   assert.equal(new URL(A.page.url()).searchParams.get('c'), 'kaelen-nightshade');
   assert.equal(await A.page.evaluate(() => window.RF_APP.getState().name), 'Kaelen Nightshade');
   const B = await context('B');
-  await openWithPin(B.page, 'kaelen');
+  await openCharacter(B.page, 'kaelen');
   assert.equal(await hp(A.page), '24 / 24 HP');
   assert.equal(await hp(B.page), '24 / 24 HP');
   assert.match(await A.page.textContent('[data-live-slot="pact"]'), /Pact Magic \(level 2\).*2 of 2 left/);
@@ -153,13 +146,13 @@ try {
   assert.ok(await B.page.isDisabled('[data-live-long]'), 'Long Rest disabled at 0 HP');
   assert.match(await B.page.textContent('[data-live-long-why]'), /at least 1 HP/);
   assert.equal(await B.page.isVisible('[data-live-long-why]'), true);
-  const refused = await B.page.evaluate(async (pin) => {
+  const refused = await B.page.evaluate(async () => {
     const r = await fetch('/api/forge/c/kaelen-nightshade/live', {
-      method: 'POST', headers: { authorization: 'Bearer ' + pin, 'content-type': 'application/json' },
+      method: 'POST', headers: { 'x-forge-actor': 'kaelen-nightshade', 'content-type': 'application/json' },
       body: JSON.stringify({ op: 'long_rest', maxHp: 24 }),
     });
     return { status: r.status, body: await r.json() };
-  }, PARTY);
+  });
   assert.equal(refused.status, 409);
   assert.equal(refused.body.live.hpDamage, 24, 'refused Long Rest changed nothing');
   await shot(B.page, 'live-1b-kaelen-long-rest-at-0-hp');
@@ -173,7 +166,7 @@ try {
 
   // 9. A Bard's slots stay used through a Short Rest; ?c=KAELEN opens Kaelen.
   const C = await context('C');
-  await openWithPin(C.page, 'Karne Blackbeard');
+  await openCharacter(C.page, 'Karne Blackbeard');
   assert.equal(new URL(C.page.url()).searchParams.get('c'), 'karne-blackbeard');
   await C.page.click('[data-live-use="1"]');
   await waitText(C.page, '[data-live-slot="1"]', '3 of 4 left');
@@ -183,8 +176,9 @@ try {
   await C.page.click('[data-live-long]');
   await waitText(C.page, '[data-live-slot="1"]', '4 of 4 left');
   log('Karne (Bard, "Karne Blackbeard"): a used level 1 slot stays used through a Short Rest, back on a Long Rest');
-  await C.page.goto(FORGE + '?c=KAELEN');
-  await C.page.waitForSelector('[data-party-table]:not([hidden])'); // PIN kept for this tab
+  await C.page.click('[data-switch]');
+  await C.page.waitForSelector('[data-login-dm]');
+  await openCharacter(C.page, 'KAELEN');
   assert.equal(await C.page.evaluate(() => window.RF_APP.getState().name), 'Kaelen Nightshade');
   await C.page.goto(FORGE + '?c=Kaelen%20Nightshade');
   await C.page.waitForSelector('[data-party-table]:not([hidden])');
@@ -202,18 +196,17 @@ try {
   assert.equal(solo.level, 2);
   log('?c=mortimer: solo Forge, no party bar, solo character still in localStorage');
 
-  // 11. A surname shared by two: a chooser, nothing loaded, no PIN asked.
+  // 11. A surname shared by two: a chooser, nothing loaded.
   await A.page.goto(FORGE + '?c=eisenstrom');
   await A.page.waitForSelector('[data-party-choose]');
   const links = await A.page.$$eval('[data-party-choose] a.btn', (as) => as.map((a) => [a.textContent, a.getAttribute('href')]));
   assert.deepEqual(links, [['Baldwin Eisenstrom', '?c=baldwin-eisenstrom'], ['Erwin Eisenstrom', '?c=erwin-eisenstrom']]);
-  assert.equal(await A.page.$('#party-pin-input'), null);
   assert.equal(await A.page.$('[data-party-table]'), null);
   log('?c=eisenstrom: a chooser of Baldwin and Erwin, nothing loaded');
 
   // 12. The panel on a phone: no sideways scroll, buttons reachable.
   const P = await context('phone', { width: 390, height: 844 });
-  await openWithPin(P.page, 'kaelen');
+  await openCharacter(P.page, 'kaelen');
   await P.page.locator('[data-party-table]').scrollIntoViewIfNeeded();
   const overflow = await P.page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   assert.ok(overflow <= 0, `sideways scroll on a phone: ${overflow}px`);
@@ -222,10 +215,13 @@ try {
   await P.page.locator('[data-party-table]').screenshot({ path: SHOTS ? join(SHOTS, 'live-2-phone-table.png') : undefined });
   log('phone 390x844: Table panel without sideways scroll, 44px buttons');
 
-  // 13. A request without a PIN is refused.
-  const noPin = await A.page.evaluate(async () => (await fetch('/ravenloft-forge/api/forge/c/kaelen-nightshade/live')).status);
-  assert.equal(noPin, 401);
-  log('live API without a PIN: 401');
+  // 13. Reads are public. Writes need an explicit choice.
+  const status = await A.page.evaluate(async () => {
+    const url = '/ravenloft-forge/api/forge/c/kaelen-nightshade/live';
+    return [(await fetch(url)).status, (await fetch(url, { method: 'POST' })).status];
+  });
+  assert.deepEqual(status, [200, 403]);
+  log('public live read and unscoped write refusal');
 
   assert.deepEqual(errors, [], 'no page errors');
   console.log('\nLIVE ACCEPTANCE PASSED');

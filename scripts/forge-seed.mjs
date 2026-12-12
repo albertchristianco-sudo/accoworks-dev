@@ -1,8 +1,7 @@
 #!/usr/bin/env node
 // Builds the seed SQL for the Barovia party sheets from data/barovia/*.json.
 // The seed only inserts: a character already in the database (with its
-// players' saves) is never overwritten. PINs are not part of the seed; they
-// are Pages secrets (see data/barovia/forge-party.md).
+// players' saves) is never overwritten.
 //
 //   node scripts/forge-seed.mjs                 write .wrangler/forge-seed.sql, print the commands
 //   node scripts/forge-seed.mjs --apply-local   also run it against the local D1 (wrangler pages dev)

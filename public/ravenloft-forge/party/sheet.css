@@ -110,7 +110,6 @@
 .chip{border-radius:var(--r-inner)}
 .chip[aria-pressed=true]{background:var(--gold)}
 .chip[aria-pressed=true]:hover:not(:disabled){background:var(--blue-press)}
-input[type=password]{padding:8px 12px; min-height:44px; border-radius:var(--r-inner); background:var(--paper); border:1px solid #77736c}
 input[type=text], input[type=number], select, textarea{border:1px solid #77736c}
 input[type=text]:hover, input[type=number]:hover, select:hover, textarea:hover{border-color:var(--slate)}
 input:focus-visible, select:focus-visible, textarea:focus-visible{outline:2px solid var(--gold); outline-offset:2px}

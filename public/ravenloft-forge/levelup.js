@@ -8,7 +8,7 @@
    still open), then an Ability Score Increase (+2 to one score, or +1 to
    two, never above 20) or a feat (a name and a link). Confirming sends the
    pick to the server as pending: nothing on the sheet changes until the DM
-   approves it with the DM PIN. With the DM PIN the badge opens the list of
+   approves it. Signed in as the DM, the badge opens the list of
    pending picks to approve or reject. Race, class, subclass and background
    are shown locked. All text goes in with textContent. */
 (function () {
