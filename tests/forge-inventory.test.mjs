@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { onRequest, INVENTORY_LIMITS } from '../functions/api/forge/[[path]].js';
+import { onRequest, INVENTORY_LIMITS, INVENTORY_BYTES, LIMITS } from '../functions/api/forge/[[path]].js';
 import { buildSeedSQL } from '../scripts/forge-seed.mjs';
 import { createD1 } from './support/d1-fake.mjs';
 
@@ -19,8 +19,8 @@ function setup() {
   return { DB };
 }
 let ip = 0;
-async function call(env, method, path, actor, body) {
-  const headers = { 'cf-connecting-ip': `192.0.2.${(ip++ % 250) + 1}` };
+async function call(env, method, path, actor, body, fixedIp) {
+  const headers = { 'cf-connecting-ip': fixedIp || `192.0.2.${(ip++ % 250) + 1}` };
   if (actor) headers['x-forge-actor'] = actor;
   if (body !== undefined) headers['content-type'] = 'application/json';
   const res = await onRequest({
@@ -43,10 +43,10 @@ test('add an item, change its quantity, remove it; each change is a new sheet ve
   // The same name again adds up.
   const b = await inv(env, { op: 'item_add', name: 'silver DAGGER', qty: 1 });
   assert.equal(b.json.inventory.items[0].qty, 3);
-  const q = await inv(env, { op: 'item_qty', id: 'i1', qty: 1 });
+  const q = await inv(env, { op: 'item_qty', id: 'i1', delta: -2 });
   assert.equal(q.status, 200);
   assert.equal(q.json.inventory.items[0].qty, 1);
-  const r = await inv(env, { op: 'item_remove', id: 'i1', reason: 'sold' });
+  const r = await inv(env, { op: 'item_remove', id: 'i1', expectedQty: 1, reason: 'sold' });
   assert.equal(r.status, 200);
   assert.deepEqual(r.json.inventory.items, []);
   const s = await sheetOf(env);
@@ -66,9 +66,11 @@ test('quantities and items are bounded; an unknown or stale item is refused', as
   }
   assert.equal((await inv(env, { op: 'item_add', name: 'Torch', qty: INVENTORY_LIMITS.qty })).status, 200);
   assert.equal((await inv(env, { op: 'item_add', name: 'Torch', qty: 1 })).status, 409, 'would pass the cap');
-  assert.equal((await inv(env, { op: 'item_qty', id: 'i1', qty: 0 })).status, 400, 'remove, not zero');
-  assert.equal((await inv(env, { op: 'item_qty', id: 'i99', qty: 2 })).status, 409);
-  assert.equal((await inv(env, { op: 'item_remove', id: 'x1' })).status, 400);
+  assert.equal((await inv(env, { op: 'item_qty', id: 'i1', delta: 0 })).status, 400);
+  assert.equal((await inv(env, { op: 'item_qty', id: 'i1', delta: -INVENTORY_LIMITS.qty })).status, 409, 'remove, not zero');
+  assert.equal((await inv(env, { op: 'item_qty', id: 'i99', delta: 1 })).status, 409);
+  assert.equal((await inv(env, { op: 'item_remove', id: 'x1', expectedQty: 1 })).status, 400);
+  assert.equal((await inv(env, { op: 'item_remove', id: 'i1' })).status, 400, 'a removal names the quantity seen');
   for (let i = 1; i < INVENTORY_LIMITS.items; i++) {
     assert.equal((await inv(env, { op: 'item_add', name: 'Thing ' + i, qty: 1 })).status, 200);
   }
@@ -99,6 +101,11 @@ test('hostile input: unknown ops and keys, long or control text, prototype names
     { op: 'item_add', name: 'Bag (constructor)' },
     { op: 'item_add', name: 'Rope', note: 'hasOwnProperty' },
     { op: 'item_add', name: { a: 1 } },
+    { op: 'item_qty', id: 'i1', qty: 2 },
+    { op: 'item_qty', id: 'i1', delta: 1.5 },
+    { op: 'coin', change: 'add', coins: { gp: 1 }, start: { pp: 0, gp: 999999, ep: 0, sp: 0, cp: 0 } },
+    { op: 'coin', change: 'add', coins: { gp: 1 }, start: { pp: 1, gp: 0, ep: 0, sp: 0, cp: 0 } },
+    { op: 'coin', change: 'add', coins: { gp: 1 }, start: { gp: 10, sp: 10 } },
     { op: 'coin', change: 'add', coins: JSON.parse('{"gp":1,"__proto__":1}'), start: START },
     { op: 'coin', change: 'add', coins: { gp: 1, dollars: 2 }, start: START },
     { op: 'coin', change: 'steal', coins: { gp: 1 }, start: START },
@@ -135,10 +142,11 @@ test('coin: the first change seeds the purse from the starting coin; add and spe
   assert.equal(a.status, 200, JSON.stringify(a.json));
   assert.deepEqual(a.json.inventory.coins, { pp: 1, gp: 35, ep: 2, sp: 3, cp: 7 });
   // Once seeded, a start sent again changes nothing.
-  const b = await inv(env, { op: 'coin', change: 'spend', coins: { gp: 10 }, start: { pp: 0, gp: 999, ep: 0, sp: 0, cp: 0 } });
+  const b = await inv(env, { op: 'coin', change: 'spend', coins: { gp: 10 }, start: { pp: 0, gp: 300, ep: 0, sp: 0, cp: 0 } });
   assert.deepEqual(b.json.inventory.coins, { pp: 1, gp: 25, ep: 2, sp: 3, cp: 7 });
   const s = await sheetOf(env);
-  assert.deepEqual(s.sheet.inventory.log.map((x) => x.text), ['Spent 10 GP', 'Added 1 PP, 5 GP, 2 EP, 3 SP, 7 CP']);
+  // The seeding is in the log, so the purse's start is never hidden.
+  assert.deepEqual(s.sheet.inventory.log.map((x) => x.text), ['Spent 10 GP', 'Added 1 PP, 5 GP, 2 EP, 3 SP, 7 CP (purse started at 30 GP)']);
 });
 
 test('coin: a spend that would go below zero is refused and changes nothing', async () => {
@@ -157,8 +165,10 @@ test('coin: a spend that would go below zero is refused and changes nothing', as
   assert.deepEqual(ok.json.inventory.coins, { pp: 0, gp: 0, ep: 0, sp: 0, cp: 0 });
   // The balance cap holds.
   const env3 = setup();
-  await inv(env3, { op: 'coin', change: 'add', coins: { cp: INVENTORY_LIMITS.coinOp }, start: { pp: 0, gp: 0, ep: 0, sp: 0, cp: INVENTORY_LIMITS.coinMax - 5 } })
-    .then((x) => assert.equal(x.status, 409));
+  for (let i = 0; i < 10; i++) {
+    assert.equal((await inv(env3, { op: 'coin', change: 'add', coins: { cp: INVENTORY_LIMITS.coinOp }, start: { pp: 0, gp: 0, ep: 0, sp: 0, cp: 0 } })).status, 200);
+  }
+  assert.equal((await inv(env3, { op: 'coin', change: 'add', coins: { cp: 10 } })).status, 409);
 });
 
 /* ---------- starting gear used up ---------- */
@@ -289,4 +299,71 @@ test('poll reports the new sheet version, so other pages refresh', async () => {
   const p = await call(env, 'GET', '/poll?since=0', SILAS);
   assert.equal(p.status, 200);
   assert.equal(p.json.sheets.find((x) => x.slug === KARNE).sheetVersion, 2);
+});
+
+test('quantity changes add up and a stale removal is refused (no lost loot)', async () => {
+  const env = setup();
+  await inv(env, { op: 'item_add', name: 'Torch', qty: 3 });
+  // Karne's page shows 3. The DM adds 2 meanwhile.
+  await inv(env, { op: 'item_add', name: 'Torch', qty: 2 }, 'dm');
+  const plus = await inv(env, { op: 'item_qty', id: 'i1', delta: 1 });
+  assert.equal(plus.json.inventory.items[0].qty, 6, 'the DM\'s two torches are kept');
+  const stale = await inv(env, { op: 'item_remove', id: 'i1', expectedQty: 3 });
+  assert.equal(stale.status, 409);
+  assert.match(stale.json.error, /changed to 6/);
+  assert.equal(stale.json.inventory.items[0].qty, 6);
+  assert.equal((await inv(env, { op: 'item_remove', id: 'i1', expectedQty: 6 })).status, 200);
+});
+
+function storeInventory(env, inventory, slug = KARNE) {
+  const row = env.DB.raw.prepare('SELECT sheet_json FROM characters WHERE slug = ?').get(slug);
+  const sheet = JSON.parse(row.sheet_json);
+  sheet.inventory = inventory;
+  env.DB.raw.prepare('UPDATE characters SET sheet_json = ? WHERE slug = ?').run(JSON.stringify(sheet), slug);
+}
+
+test('past its size budget the pack refuses growth but removals still work', async () => {
+  const env = setup();
+  const items = Array.from({ length: 60 }, (_, i) => ({ id: 'i' + (i + 1), name: 'Heavy thing ' + i, qty: 1, note: 'n'.repeat(600) }));
+  storeInventory(env, { items, next: 61, coins: null, used: [], log: [] });
+  assert.ok(JSON.stringify(items).length > INVENTORY_BYTES);
+  const grow = await inv(env, { op: 'item_qty', id: 'i1', delta: 1, reason: 'r'.repeat(80) });
+  assert.equal(grow.status, 409);
+  assert.match(grow.json.error, /no room/);
+  const drop = await inv(env, { op: 'item_remove', id: 'i2', expectedQty: 1 });
+  assert.equal(drop.status, 200, JSON.stringify(drop.json));
+});
+
+test('a large inventory never makes a builder save too large', async () => {
+  const env = setup();
+  const items = Array.from({ length: 60 }, (_, i) => ({ id: 'i' + (i + 1), name: 'Thing ' + i, qty: 1, note: 'n'.repeat(500) }));
+  storeInventory(env, { items, next: 61, coins: null, used: [], log: [] });
+  const copy = await builderCopy(env);
+  for (const k of ['appearance', 'trait', 'ideal', 'bond', 'flaw']) copy.sheet[k] = 'x'.repeat(7000);
+  const r = await put(env, copy.sheet, copy.version);
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.equal((await sheetOf(env)).sheet.inventory.items.length, 60);
+});
+
+test('poll: editVersion is the last change to the sheet itself, so the builder can ignore loot', async () => {
+  const env = setup();
+  const sheets = async () => (await call(env, 'GET', '/poll?since=0', SILAS)).json.sheets.find((x) => x.slug === KARNE);
+  assert.deepEqual(await sheets(), { slug: KARNE, sheetVersion: 1, editVersion: 1 });
+  await inv(env, { op: 'item_add', name: 'Rope', qty: 1 });
+  assert.deepEqual(await sheets(), { slug: KARNE, sheetVersion: 2, editVersion: 1 });
+  const copy = await builderCopy(env);
+  copy.sheet.bond = 'New bond';
+  assert.equal((await put(env, copy.sheet, copy.version)).status, 200);
+  assert.deepEqual(await sheets(), { slug: KARNE, sheetVersion: 3, editVersion: 3 });
+  await inv(env, { op: 'coin', change: 'add', coins: { gp: 1 }, start: START });
+  assert.deepEqual(await sheets(), { slug: KARNE, sheetVersion: 4, editVersion: 3 });
+});
+
+test('inventory changes count against the sheet-write budget (each writes history)', async () => {
+  const env = setup();
+  const one = '198.51.100.77';
+  for (let i = 0; i < LIMITS.writes.max; i++) {
+    assert.equal((await call(env, 'POST', `/c/${KARNE}/inventory`, KARNE, { op: 'item_add', name: 'Pebble', qty: 1 }, one)).status, 200);
+  }
+  assert.equal((await call(env, 'POST', `/c/${KARNE}/inventory`, KARNE, { op: 'item_add', name: 'Pebble', qty: 1 }, one)).status, 429);
 });

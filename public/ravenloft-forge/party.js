@@ -292,7 +292,9 @@
   /* ================= Live panel (HP, slots, rests) =================
      Shared by the Forge's party sheet and the play-sheet hub
      (party/sheet/). ctx: { slug, canWrite, name(), ready(), maxima(),
-     say(text, warn), newer(version) -> true once handled, magicHost? }.
+     say(text, warn), newer(version, editVersion) -> true once handled,
+     magicHost? }. editVersion is the last version that changed the sheet
+     itself (a loot or coin change on the hub bumps only the version).
      Without canWrite the values show and the controls stay hidden (the
      server refuses those writes anyway). magicHost, when given, takes the
      spell slot block instead of the panel. */
@@ -426,7 +428,7 @@
           (r.data.live || []).forEach(function (x) { if (x.slug === slug) take(x); });
           (r.data.sheets || []).forEach(function (x) {
             if (x.slug !== slug || x.sheetVersion === newerShown) return;
-            if (ctx.newer(x.sheetVersion)) newerShown = x.sheetVersion;
+            if (ctx.newer(x.sheetVersion, x.editVersion)) newerShown = x.sheetVersion;
           });
         }
         schedule();
@@ -831,8 +833,11 @@
         try { return liveMaxima(APP.compute(state.saved)); } catch (e) { return null; }
       },
       say: say,
-      newer: function (v) {
+      newer: function (v, edit) {
         if (v <= state.version) return false;
+        /* Only loot or coin changed (the hub): nothing here is out of date,
+           and Save to party still works (the server keeps the inventory). */
+        if (typeof edit === 'number' && edit <= state.version) return true;
         say('Someone saved a newer version of ' + state.name + ' (version ' + v + '). Press Reload to get it.', true);
         return true;
       }

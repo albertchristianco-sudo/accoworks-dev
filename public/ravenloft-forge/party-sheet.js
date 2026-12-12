@@ -155,7 +155,8 @@
        (its id in inventory.used), never edited. Coin lines are coin. */
     function start(kind) {
       return function (n) {
-        var id = kind + ':' + n;
+        /* The id the server stores: whitespace runs as one space, trimmed. */
+        var id = kind + ':' + String(n).replace(/\s+/g, ' ').trim();
         return { name: n, note: '', pkg: isCoinLine(n) ? '' : id, used: has(inv.used, id) };
       };
     }
@@ -328,10 +329,12 @@
         try { return window.RF_PARTY_MAXIMA(state.R); } catch (e) { return null; }
       },
       say: say,
+      /* Never marked as handled here: until this page holds version v, every
+         poll asks again, so a reload that failed (429, offline) is retried. */
       newer: function (v) {
         if (!state || v <= state.version) return false;
-        load();
-        return true;
+        if (!loading) load();
+        return false;
       },
       magicHost: $('[data-hub-slots]')
     });
@@ -519,10 +522,10 @@
             var less = small('−', 'step');
             less.setAttribute('aria-label', 'One fewer ' + it.name);
             less.disabled = it.qty <= 1;
-            less.addEventListener('click', function () { send({ op: 'item_qty', id: it.id, qty: it.qty - 1 }); });
+            less.addEventListener('click', function () { send({ op: 'item_qty', id: it.id, delta: -1 }); });
             var more = small('+', 'step');
             more.setAttribute('aria-label', 'One more ' + it.name);
-            more.addEventListener('click', function () { send({ op: 'item_qty', id: it.id, qty: it.qty + 1 }); });
+            more.addEventListener('click', function () { send({ op: 'item_qty', id: it.id, delta: 1 }); });
             qty.appendChild(less);
             qty.appendChild(el('strong', { 'data-qty': '' }, String(it.qty)));
             qty.appendChild(more);
@@ -530,7 +533,7 @@
             drop.setAttribute('aria-label', 'Remove ' + it.name);
             drop.addEventListener('click', function () {
               if (!window.confirm('Remove ' + it.qty + ' ' + it.name + ' from the pack?')) return;
-              send({ op: 'item_remove', id: it.id });
+              send({ op: 'item_remove', id: it.id, expectedQty: it.qty });
             });
             li.appendChild(qty);
             li.appendChild(drop);

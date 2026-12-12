@@ -379,6 +379,14 @@ test('gear controls are textContent only and send the server ops', () => {
   const js = read('../public/ravenloft-forge/party-sheet.js');
   for (const op of ['item_add', 'item_qty', 'item_remove', 'coin', 'pkg_used']) assert.match(js, new RegExp(`op: '${op}'`));
   assert.match(js, /call\('POST', 'c\/' \+ slug \+ '\/inventory', body\)/);
+  // Quantities change by one (they add up with others), a removal names the
+  // quantity shown, and a loot-only version does not tell the builder to reload.
+  assert.match(js, /op: 'item_qty', id: it\.id, delta: -1/);
+  assert.match(js, /op: 'item_qty', id: it\.id, delta: 1/);
+  assert.match(js, /op: 'item_remove', id: it\.id, expectedQty: it\.qty/);
+  const party = read('../public/ravenloft-forge/party.js');
+  assert.match(party, /ctx\.newer\(x\.sheetVersion, x\.editVersion\)/);
+  assert.match(party, /if \(typeof edit === 'number' && edit <= state\.version\) return true;/);
   assert.match(js, /if \(!can\.write \|\| !state \|\| gearBusy\)/);
   assert.match(js, /if \(!can\.write \|\| box\.firstChild\) return;/);
   assert.doesNotMatch(js, /innerHTML|outerHTML|insertAdjacentHTML/);
