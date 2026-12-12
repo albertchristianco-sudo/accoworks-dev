@@ -2327,6 +2327,36 @@ var forgeRules = (() => {
     'Devouring Blade': [12, 'Strike a third time with your pact weapon.', 'Thirsting Blade'],
     'Witch Sight': [15, 'See through deception with short-range Truesight.']
   };
+  // The picker and the builder must exclude the same grants at the target
+  // level. Keep the source labels for the play sheet and innate spell blocks.
+  const elven = {
+    Drow: ['Dancing Lights', 'Faerie Fire', 'Darkness'],
+    'High Elf': ['Prestidigitation', 'Detect Magic', 'Misty Step'],
+    'Wood Elf': ['Druidcraft', 'Longstrider', 'Pass without Trace']
+  };
+  const fiendish = {
+    Abyssal: ['Poison Spray', 'Ray of Sickness', 'Hold Person'],
+    Chthonic: ['Chill Touch', 'False Life', 'Ray of Enfeeblement'],
+    Infernal: ['Fire Bolt', 'Hellish Rebuke', 'Darkness']
+  };
+  function speciesGrants({ species, speciesChoice = {} }, level) {
+    const { lineage, legacy } = speciesChoice;
+    const out = [];
+    function add(source, ...names) {
+      for (const name of names) out.push({ name, source });
+    }
+    const count = level >= 5 ? 3 : level >= 3 ? 2 : 1;
+    if (species === 'Aasimar') add(species, 'Light');
+    if (species === 'Elf' && Object.hasOwn(elven, lineage)) add('Elven Lineage', ...elven[lineage].slice(0, count));
+    if (species === 'Gnome' && lineage === 'Forest Gnome') add(lineage, 'Minor Illusion', 'Speak with Animals');
+    if (species === 'Gnome' && lineage === 'Rock Gnome') add(lineage, 'Mending', 'Prestidigitation');
+    if (species === 'Tiefling') {
+      add(species, 'Thaumaturgy');
+      if (Object.hasOwn(fiendish, legacy)) add('Fiendish Legacy', ...fiendish[legacy].slice(0, count));
+    }
+    return out;
+  }
+
   const grants = {
     Paladin: { 2: ['Divine Smite'], 5: ['Find Steed'] },
     'Oath of Devotion': {
@@ -2812,12 +2842,15 @@ var forgeRules = (() => {
     const known = new Map(D.SPELLS.map(s => [s.n, s]));
     for (const spell of spells) {
       const entry = known.get(spell.n);
-      if (entry) entry.s = spell.s;
-      else D.SPELLS.push(spell);
+      if (entry) {
+        entry.s = spell.s;
+        entry.c ??= spell.c;
+        entry.r ??= spell.r;
+      } else D.SPELLS.push(spell);
     }
-    D.progression = { supports, stats };
+    D.progression = { supports, stats, speciesGrants };
   }
-  return { install, supports, stats, features, grants, spells, laterInvocations };
+  return { install, supports, stats, features, grants, speciesGrants, spells, laterInvocations };
 })();
 
 forgeRules.install(RF_DATA);
@@ -3957,7 +3990,7 @@ var RF_APP = (function (D) {
      are collected once and split by the level recorded in the spell data. A
      cantrip granted by a subclass is an extra cantrip, never a prepared spell. */
   function grantedRaw(st) {
-    var out = [], c = CLS(st), sub = SUB(st), sp = SPC(st);
+    var out = [], c = CLS(st), sub = SUB(st);
     function add(name, src, origin) { out.push({ name: name, source: src, origin: origin }); }
 
     /* Spell grants that arrive at a specific level: a Paladin's Find Steed at
@@ -3991,34 +4024,9 @@ var RF_APP = (function (D) {
     var ci = casterInfo(st);
     if (ci && ci.fixedCantrip) add(ci.fixedCantrip, st.subclass, 'subclass');
 
-    if (sp && sp.grantsCantrip) add(sp.grantsCantrip, st.species, 'species');
-    /* A species lineage grants its cantrip at level 1 and its spell at
-       level 3, so the spell only appears once the character is level 3. */
-    var lineageSpells = levelOf(st) >= 3, lineageSpells5 = levelOf(st) >= 5;
-    if (st.species === 'Elf' && st.speciesChoice.lineage) {
-      var EC = { 'Drow': 'Dancing Lights', 'High Elf': 'Prestidigitation', 'Wood Elf': 'Druidcraft' };
-      var ES = { 'Drow': 'Faerie Fire', 'High Elf': 'Detect Magic', 'Wood Elf': 'Longstrider' };
-      var E5 = { 'Drow': 'Darkness', 'High Elf': 'Misty Step', 'Wood Elf': 'Pass without Trace' };
-      if (EC[st.speciesChoice.lineage]) add(EC[st.speciesChoice.lineage], 'Elven Lineage', 'species');
-      if (lineageSpells && ES[st.speciesChoice.lineage]) add(ES[st.speciesChoice.lineage], 'Elven Lineage', 'species');
-      if (lineageSpells5 && E5[st.speciesChoice.lineage]) add(E5[st.speciesChoice.lineage], 'Elven Lineage', 'species');
-    }
-    if (st.species === 'Gnome' && st.speciesChoice.lineage === 'Forest Gnome') {
-      add('Minor Illusion', 'Forest Gnome', 'species');
-      add('Speak with Animals', 'Forest Gnome', 'species');
-    }
-    if (st.species === 'Gnome' && st.speciesChoice.lineage === 'Rock Gnome') {
-      add('Mending', 'Rock Gnome', 'species');
-      add('Prestidigitation', 'Rock Gnome', 'species');
-    }
-    if (st.species === 'Tiefling' && st.speciesChoice.legacy) {
-      var TC = { 'Abyssal': 'Poison Spray', 'Chthonic': 'Chill Touch', 'Infernal': 'Fire Bolt' };
-      var TS = { 'Abyssal': 'Ray of Sickness', 'Chthonic': 'False Life', 'Infernal': 'Hellish Rebuke' };
-      var T5 = { 'Abyssal': 'Hold Person', 'Chthonic': 'Ray of Enfeeblement', 'Infernal': 'Darkness' };
-      if (TC[st.speciesChoice.legacy]) add(TC[st.speciesChoice.legacy], 'Fiendish Legacy', 'species');
-      if (lineageSpells && TS[st.speciesChoice.legacy]) add(TS[st.speciesChoice.legacy], 'Fiendish Legacy', 'species');
-      if (lineageSpells5 && T5[st.speciesChoice.legacy]) add(T5[st.speciesChoice.legacy], 'Fiendish Legacy', 'species');
-    }
+    D.progression.speciesGrants(st, levelOf(st)).forEach(function (g) {
+      add(g.name, g.source, 'species');
+    });
 
     magicInitiateLists(st).forEach(function (L) {
       var e = miEntry(st, L);
@@ -4901,8 +4909,7 @@ var RF_APP = (function (D) {
       '</div>' +
       '<div class="note">When you finish, use <b>Save as PDF</b> in the toolbar. Your browser print dialog will produce a two page character sheet. ' +
       'Choose "Save as PDF" as the destination.</div>' +
-      '<div class="note warn">The builder starts at levels 1 to 6. Use Level up on your party sheet to advance through 20. Cantrips and level 1 to 2 spells carry their full description; level 3 spells are listed by name, school, ' +
-      'and class list, so look their text up in the Player\'s Handbook.</div>' +
+      '<div class="note warn">The builder starts at levels 1 to 6. Use Level up on your party sheet to advance through 20. Spells of levels 3 to 9 show their names, schools and class lists. See the Player\'s Handbook for descriptions.</div>' +
       '</div></div>';
     return h;
   };
@@ -5470,11 +5477,12 @@ var RF_APP = (function (D) {
       }
 
       if (ci.spellbook) {
-        var cap2 = spellbookLevel2Cap(S), cap3 = spellbookCapAtOrAbove(S, 3);
+        var caps = Object.keys(R2.caster.slots).map(Number).filter(function (sl) { return sl > 1; })
+          .map(function (sl) { return 'Level ' + sl + ' or higher: ' + spellbookCapAtOrAbove(S, sl); });
         h += '<h3 style="margin-top:22px">Spellbook ' + counterHTML(S.spellbook.length, ci.spellbook) + '</h3>' +
-          '<p class="muted small">Six level 1 spells at level 1, then two more at every level after that, so ' + ci.spellbook + ' at level ' + lv + '. ' +
-          'A spell you add must be of a level you can already prepare: at most ' + cap2 + ' of the book can be level 2 or higher' +
-          (cap3 ? ', of which at most ' + cap3 + ' can be level 3' : '') + '.</p>';
+          '<p class="muted small">Start with six level 1 spells and add two at each new Wizard level. ' +
+          'At level ' + lv + ' your book holds ' + ci.spellbook + ' spells before Savant additions.</p>';
+        if (caps.length) h += '<p class="muted small">Spellbook limits. ' + caps.join('. ') + '.</p>';
         h += '<div class="spelllist">';
         Object.keys(R2.caster.slots).map(Number).forEach(function (sl) {
           if (sl > R2.caster.pickableLevel) return;

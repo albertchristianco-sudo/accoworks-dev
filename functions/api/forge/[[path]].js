@@ -548,7 +548,7 @@ async function putSheet(DB, role, slug, request) {
 // save should be checked again.
 async function saveSheetOnce(DB, role, slug, body, sheet) {
   const at = nowIso();
-  const cur = await DB.prepare('SELECT id, sheet_version, sheet_json FROM characters WHERE slug = ?1').bind(slug).first();
+  const cur = await DB.prepare('SELECT * FROM characters WHERE slug = ?1').bind(slug).first();
   if (!cur) return fail(404, 'No such character.');
   const id = cur.id, from = cur.sheet_version, version = from + 1;
   const stale = () => DB.prepare('SELECT sheet_version FROM characters WHERE id = ?1').bind(id).first()
@@ -578,7 +578,7 @@ async function saveSheetOnce(DB, role, slug, body, sheet) {
   if (role === 'party' && (await levelUpReady(DB))) {
     let stored = {};
     try { stored = JSON.parse(cur.sheet_json); } catch { /* every field reads as blank */ }
-    if (progressChanged(stored, sheet)) return fail(400, 'Use Level up to send your level and spell choices to the DM.');
+    if (cur.progress_pick != null && progressChanged(stored, sheet)) return fail(400, 'Use Level up to send your level and spell choices to the DM.');
     if (improvementFieldsChanged(stored, sheet)) {
       return fail(400, 'Ability Score Increases and feats are chosen with the Level up button on your sheet, and the DM approves them there. Press Reload to undo the change here.');
     }
@@ -832,7 +832,9 @@ async function getLevelUp(DB, role, slug) {
   const { sheet, slots, picks } = ctx;
   const progress = ctx.row.progress_pick == null ? null : progressFor(sheet);
   const previous = JSON.parse(ctx.row.progress_pick || '{}');
-  const progressPick = ['pending','rejected'].includes(previous.status) ? previous : null;
+  // Keep stale pending requests visible so the DM can reject them.
+  const rejectedHere = previous.status === 'rejected' && previous.from === Number(sheet.level);
+  const progressPick = previous.status === 'pending' || rejectedHere ? previous : null;
   const scores = {};
   for (const s of slots) scores[s.slot] = scoresWithout(sheet, s.slot);
   return json({

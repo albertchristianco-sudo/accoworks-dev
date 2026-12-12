@@ -1,15 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { onRequest } from '../functions/api/forge/[[path]].js';
 import { buildSeedSQL, ROSTER } from '../scripts/forge-seed.mjs';
 import { createD1 } from './support/d1-fake.mjs';
 import { loadForge, clone } from './support/load-forge.mjs';
-
-function forge() {
-  const file = (name) => readFileSync(new URL('../public/ravenloft-forge/' + name, import.meta.url), 'utf8');
-  return loadForge(file('index.html').replace('<script src="progression.js"></script>', () => '<script>' + file('progression.js') + '</script>'));
-}
 
 function hero(slug, level = 4) {
   const DB = createD1();
@@ -24,11 +18,11 @@ function hero(slug, level = 4) {
     const res = await onRequest({ request, env: { DB }, params: {} });
     return { status: res.status, ...await res.json() };
   }
-  return { sheet, api };
+  return { sheet, api, DB };
 }
 
 test('2024 full and half slots, prepared, cantrips and wizard book through 20', () => {
-  const { APP, D } = forge();
+  const { APP, D } = loadForge();
   const full = '2 3 42 43 432 433 4331 4332 43331 43332 433321 433321 4333211 4333211 43332111 43332111 433321111 433331111 433332111 433332211'.split(' ');
   const counts = {
     Wizard: [4,5,6,7,9,10,11,12,14,15,16,16,17,18,19,21,22,23,24,25],
@@ -54,7 +48,7 @@ test('2024 full and half slots, prepared, cantrips and wizard book through 20', 
 });
 
 test('Pact Magic, invocations, monk and bard resources, and all six capstones', () => {
-  const { APP, D } = forge();
+  const { APP, D } = loadForge();
   assert.deepEqual(clone(D.CLASSES.Warlock.invocations.countByLevel), [1,3,3,3,5,5,6,6,7,7,7,8,8,8,9,9,9,10,10,10]);
   for (const slug of ROSTER) {
     const s = hero(slug).sheet();
@@ -123,4 +117,96 @@ test('monk advances one approved level at a time and stops at 20', async () => {
   assert.equal(sheet().level, 20);
   assert.equal((await api()).progress, null);
   assert.equal((await api({ level: 21 })).status, 400);
+});
+
+test('party saves cannot downgrade a hero to rewrite protected choices below level 4', async () => {
+  for (const level of [4, 5, 20]) {
+    const { sheet, api } = hero(kaelen, level);
+    const before = sheet();
+    const save = patch => api({ sheet: { ...before, ...patch }, expectedVersion: 1 }, kaelen, '/sheet');
+    for (const patch of [{ level: 3 }, { level: level - 1 }, { species: 'Elf' }, { background: 'Sage' }]) {
+      assert.equal((await save(patch)).status, 400, JSON.stringify(patch));
+    }
+    assert.deepEqual(sheet(), before);
+  }
+  const { sheet, api } = hero(kaelen, 3);
+  const fake = { ...sheet(), cls: 'Wizard', subclass: 'Evoker', prepared: ['Wish'], arcanum: ['Wish'] };
+  assert.equal((await api({ sheet: fake, expectedVersion: 1 }, kaelen, '/sheet')).status, 400);
+});
+
+test('High Elf cantrips and preparations respect grants at the target level and survive a builder save', async () => {
+  const slug = 'eldrad-eldradsson';
+  const { sheet, api } = hero(slug);
+  const p = (await api()).progress;
+  assert.ok(!p.options.cantrips.includes('Prestidigitation'));
+  assert.ok(!p.options.prepared.includes('Detect Magic'));
+  assert.ok(p.options.prepared.includes('Misty Step'), 'not granted until 5');
+  const pick = { level: 4, cantrips: ['Light'], spellbook: ['Detect Magic','Misty Step'], prepared: ['Misty Step'] };
+  assert.equal((await api({ ...pick, cantrips: ['Prestidigitation'] })).status, 400);
+  assert.equal((await api({ ...pick, prepared: ['Detect Magic'] })).status, 400);
+  async function approve(body) {
+    const result = await api(body);
+    assert.equal(result.status, 200, result.error);
+    const decision = await api({ rev: result.pick.rev, status: 'approved' }, 'dm', '/levelup/progress/decide');
+    assert.equal(decision.status, 200, decision.error);
+    return decision.sheetVersion;
+  }
+  await approve(pick);
+  const next = (await api()).progress;
+  assert.equal(next.level, 5);
+  assert.equal(next.needs.prepared, 3);
+  assert.ok(!next.options.prepared.includes('Misty Step'));
+  const advance = { level: 5, spellbook: ['Fly','Haste'], savant: ['Fireball'], prepared: ['Fly','Haste','Fireball'] };
+  assert.equal((await api({ ...advance, prepared: ['Misty Step','Fly','Haste'] })).status, 400);
+  const expectedVersion = await approve(advance);
+  const saved = sheet();
+  assert.ok(!saved.prepared.includes('Misty Step'));
+  assert.ok(saved.spellbook.includes('Misty Step'));
+  const { APP } = loadForge();
+  APP.setState(APP.hydrate(saved));
+  APP.normalize();
+  const state = clone(APP.getState());
+  assert.deepEqual(state.prepared, saved.prepared);
+  assert.deepEqual(state.cantrips, saved.cantrips);
+  state.trait = 'Counts stars.';
+  assert.equal((await api({ sheet: state, expectedVersion }, slug, '/sheet')).status, 200);
+});
+
+test('level 3 stubs show SRD concentration and ritual flags', () => {
+  const { D } = loadForge();
+  const spell = name => D.SPELLS.find(s => s.n === name);
+  assert.ok(spell('Fly').c);
+  assert.ok(spell('Phantom Steed').r);
+  assert.ok(spell('Water Breathing').r);
+});
+
+test('before 0005 a normal spell save still works and ASIs remain protected', async () => {
+  const { DB, sheet, api } = hero(kaelen);
+  DB.raw.exec('ALTER TABLE characters DROP COLUMN progress_pick');
+  assert.equal((await api()).progress, null);
+  assert.equal((await api(choices)).status, 503);
+  const edited = { ...sheet(), prepared: [...sheet().prepared, 'Darkness'] };
+  assert.equal((await api({ sheet: edited, expectedVersion: 1 }, kaelen, '/sheet')).status, 200);
+  edited.asiMode = 'plus2';
+  edited.asiBumpA = 'cha';
+  assert.equal((await api({ sheet: edited, expectedVersion: 2 }, kaelen, '/sheet')).status, 400);
+});
+
+test('Cloud of Daggers counts against catch-up spellbook caps without entering the SRD picker', async () => {
+  const { api, DB } = hero('eldrad-eldradsson');
+  DB.raw.exec("UPDATE characters SET sheet_json=json_set(sheet_json,'$.spellbook[0]','Blur')");
+  const p = (await api()).progress;
+  assert.ok(!p.options.spellbook.includes('Cloud of Daggers'));
+  const pick = { level: 4, cantrips: ['Light'], spellbook: ['Invisibility','Web'], prepared: ['Web'] };
+  assert.equal((await api(pick)).status, 400);
+  assert.equal((await api({ ...pick, spellbook: ['Shield','Web'] })).status, 200);
+});
+
+test('a rejected progression request is hidden when the DM changes the level', async () => {
+  const { api, sheet } = hero(kaelen);
+  const { pick } = await api(choices);
+  assert.equal((await api({ status: 'rejected', rev: pick.rev }, 'dm', '/levelup/progress/decide')).status, 200);
+  assert.equal((await api()).progressPick.status, 'rejected');
+  assert.equal((await api({ sheet: { ...sheet(), level: 5 }, expectedVersion: 1 }, 'dm', '/sheet')).status, 200);
+  assert.equal((await api()).progressPick, null);
 });

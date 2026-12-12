@@ -1,6 +1,6 @@
 import { rules } from './forge-rules.js';
 
-const { supports, stats, grants, features, spells, laterInvocations } = rules;
+const { supports, stats, grants, speciesGrants, features, spells, laterInvocations } = rules;
 export { supports };
 const weapons = [
   'Club', 'Dagger', 'Greatclub', 'Handaxe', 'Javelin', 'Light Hammer', 'Mace', 'Quarterstaff', 'Sickle',
@@ -44,12 +44,17 @@ function invocationEntry(choice) {
 
 const fields = ['cantrips', 'spellbook', 'savant', 'prepared', 'masteries', 'invocations', 'arcanum'];
 const spellLevel = new Map(spells.map(s => [s.n, s.l]));
+// Existing book entries count toward the cap even outside the SRD picker.
+spellLevel.set('Cloud of Daggers', 2);
 
 export function progressChanged(before, after) {
-  if (supports(before) && Number(before.level) >= 4 && (after.cls !== before.cls || after.subclass !== before.subclass)) return true;
   if (!supports(before) && !supports(after)) return false;
-  if (Number(after.level) > Math.max(4, Number(before.level))) return true;
-  if (Number(before.level) < 4 && Number(after.level) < 4) return false;
+  const from = Number(before.level), to = Number(after.level);
+  // The original builder can bring the level 3 seed to 4. Thereafter
+  // every level change needs the DM. Protect picks even below level 4.
+  if (from !== to && !(from === 3 && to === 4)) return true;
+  if (['cls', 'subclass', 'species', 'background'].some(k => before[k] !== after[k])) return true;
+  if (['lineage', 'legacy'].some(k => before.speciesChoice?.[k] !== after.speciesChoice?.[k])) return true;
   return fields.some(k => JSON.stringify(before[k] || []) !== JSON.stringify(after[k] || [])) ||
     (before.phbSpells || '') !== (after.phbSpells || '');
 }
@@ -65,11 +70,13 @@ function plan(sheet, level) {
   };
   const granted = [cls, subclass].flatMap(name => Object.entries(grants[name] || {})
     .filter(([at]) => Number(at) <= level).flatMap(([, names]) => names));
+  granted.push(...speciesGrants(sheet, level).map(g => g.name));
   const needs = {};
   for (const k of fields) {
     if (!due[k]) continue;
     const held = sheet[k] || [];
-    const n = due[k] - (k === 'prepared' ? held.filter(name => !granted.includes(name)).length : held.length);
+    const counted = k === 'prepared' || k === 'cantrips' ? held.filter(name => !granted.includes(name)) : held;
+    const n = due[k] - counted.length;
     if (n > 0) needs[k] = n;
   }
   const book = [...(sheet.spellbook || []), ...(sheet.savant || [])];
@@ -82,7 +89,7 @@ function plan(sheet, level) {
       if (!secrets && !cl.includes(cls.slice(0,2))) return false;
       if (sheet[key]?.includes(n)) return false;
       if (key === 'arcanum') return l >= 6 && l <= due.arcanum + 5 && !sheet.arcanum?.some(a => spellLevel.get(a) === l);
-      if (key === 'cantrips') return l === 0;
+      if (key === 'cantrips') return l === 0 && !granted.includes(n);
       if (!l || l > top) return false;
       if (key === 'prepared') return !granted.includes(n);
       return !book.includes(n) && (key !== 'savant' || s === 'Evocation');
@@ -109,8 +116,10 @@ export function applyProgress(sheet, body) {
   if (!p || !body || body.level !== p.level || Object.keys(body).some(k => k !== 'level' && !Object.hasOwn(p.needs, k))) return null;
   const next = structuredClone(sheet);
   next.level = p.level;
-  // Class grants move out of the counted list, but stay on the sheet.
-  if (next.prepared) next.prepared = next.prepared.filter(n => !p.granted.includes(n));
+  // Grants free counted choices. A Wizard can still keep a copy in the book.
+  for (const k of ['prepared', 'cantrips']) {
+    if (next[k]) next[k] = next[k].filter(n => !p.granted.includes(n));
+  }
   for (const [key, n] of Object.entries(p.needs)) {
     const picks = body[key];
     if (!Array.isArray(picks) || picks.length !== n || new Set(picks).size !== n || picks.some(x => !p.options[key].includes(x))) return null;

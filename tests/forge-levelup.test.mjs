@@ -375,9 +375,9 @@ test('review round 2: after the level drops below a slot, party saves keep worki
   const p = await call(env, 'POST', `/c/${K}/levelup/asi`, { actor: K, body: { mode: 'plus2', a: 'cha' } });
   await call(env, 'POST', `/c/${K}/levelup/asi/decide`, { actor: DM, body: { status: 'approved', rev: p.json.pick.rev } });
   const got = await call(env, 'GET', `/c/${K}`, { actor: K });
-  // The Forge clears an unreached slot when the level drops (normalize()).
+  // The DM changes the level. The player can still save edits below the slot.
   Object.assign(got.json.sheet, { level: 3, asiMode: '', asiBumpA: '' });
-  const r1 = await call(env, 'PUT', `/c/${K}/sheet`, { actor: K, body: { sheet: got.json.sheet, expectedVersion: got.json.sheetVersion } });
+  const r1 = await call(env, 'PUT', `/c/${K}/sheet`, { actor: DM, body: { sheet: got.json.sheet, expectedVersion: got.json.sheetVersion } });
   assert.equal(r1.status, 200, r1.text);
   got.json.sheet.trait = 'Counts the bells.';
   const r2 = await call(env, 'PUT', `/c/${K}/sheet`, { actor: K, body: { sheet: got.json.sheet, expectedVersion: r1.json.sheetVersion } });

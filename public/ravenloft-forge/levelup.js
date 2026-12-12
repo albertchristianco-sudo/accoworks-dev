@@ -345,7 +345,7 @@
       if (t.pactLevel) gain('Pact Magic · ' + t.pactSlots + ' level ' + t.pactLevel + ' slots');
       if (t.slots.length) gain('Slots by spell level · ' + t.slots.join(' / '));
       ['cantrips','prepared','spellbook'].forEach(function (k) { if (t[k]) gain(labels[k] + ' · ' + t[k]); });
-      if (p.granted.length) gain('Always prepared · ' + p.granted.join(', '));
+      if (p.granted.length) gain('Granted spells · ' + p.granted.join(', '));
       body.appendChild(list);
       if (ui.data.progressPick) body.appendChild(el('p', { class: 'lu-warn' }, ui.data.progressPick.status === 'rejected'
         ? 'The DM sent this back. Choose again.' : 'Confirming replaces the request waiting for the DM.'));

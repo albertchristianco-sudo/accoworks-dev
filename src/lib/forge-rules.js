@@ -26,6 +26,36 @@ export const rules = (() => {
     'Devouring Blade': [12, 'Strike a third time with your pact weapon.', 'Thirsting Blade'],
     'Witch Sight': [15, 'See through deception with short-range Truesight.']
   };
+  // The picker and the builder must exclude the same grants at the target
+  // level. Keep the source labels for the play sheet and innate spell blocks.
+  const elven = {
+    Drow: ['Dancing Lights', 'Faerie Fire', 'Darkness'],
+    'High Elf': ['Prestidigitation', 'Detect Magic', 'Misty Step'],
+    'Wood Elf': ['Druidcraft', 'Longstrider', 'Pass without Trace']
+  };
+  const fiendish = {
+    Abyssal: ['Poison Spray', 'Ray of Sickness', 'Hold Person'],
+    Chthonic: ['Chill Touch', 'False Life', 'Ray of Enfeeblement'],
+    Infernal: ['Fire Bolt', 'Hellish Rebuke', 'Darkness']
+  };
+  function speciesGrants({ species, speciesChoice = {} }, level) {
+    const { lineage, legacy } = speciesChoice;
+    const out = [];
+    function add(source, ...names) {
+      for (const name of names) out.push({ name, source });
+    }
+    const count = level >= 5 ? 3 : level >= 3 ? 2 : 1;
+    if (species === 'Aasimar') add(species, 'Light');
+    if (species === 'Elf' && Object.hasOwn(elven, lineage)) add('Elven Lineage', ...elven[lineage].slice(0, count));
+    if (species === 'Gnome' && lineage === 'Forest Gnome') add(lineage, 'Minor Illusion', 'Speak with Animals');
+    if (species === 'Gnome' && lineage === 'Rock Gnome') add(lineage, 'Mending', 'Prestidigitation');
+    if (species === 'Tiefling') {
+      add(species, 'Thaumaturgy');
+      if (Object.hasOwn(fiendish, legacy)) add('Fiendish Legacy', ...fiendish[legacy].slice(0, count));
+    }
+    return out;
+  }
+
   const grants = {
     Paladin: { 2: ['Divine Smite'], 5: ['Find Steed'] },
     'Oath of Devotion': {
@@ -511,10 +541,13 @@ export const rules = (() => {
     const known = new Map(D.SPELLS.map(s => [s.n, s]));
     for (const spell of spells) {
       const entry = known.get(spell.n);
-      if (entry) entry.s = spell.s;
-      else D.SPELLS.push(spell);
+      if (entry) {
+        entry.s = spell.s;
+        entry.c ??= spell.c;
+        entry.r ??= spell.r;
+      } else D.SPELLS.push(spell);
     }
-    D.progression = { supports, stats };
+    D.progression = { supports, stats, speciesGrants };
   }
-  return { install, supports, stats, features, grants, spells, laterInvocations };
+  return { install, supports, stats, features, grants, speciesGrants, spells, laterInvocations };
 })();
