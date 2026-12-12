@@ -12,21 +12,21 @@ import { buildSeedSQL, ROSTER } from '../scripts/forge-seed.mjs';
 import { createD1 } from './support/d1-fake.mjs';
 import { loadForge } from './support/load-forge.mjs';
 
-const PARTY = 'test-party-pin-4821';
-const DM = 'test-dm-pin-9917';
+const PLAYER = 'kaelen-nightshade';
+const DM = 'dm';
 
 function setup(overrides = {}) {
   const DB = createD1();
   DB.raw.exec(buildSeedSQL());
-  return { DB, FORGE_PARTY_PIN: PARTY, FORGE_DM_PIN: DM, ...overrides };
+  return { DB, ...overrides };
 }
 
 let ipCounter = 0;
 const freshIp = () => `198.51.100.${(ipCounter++ % 250) + 1}`;
 
-async function call(env, method, path, { pin, body, raw, ip = freshIp(), headers = {} } = {}) {
+async function call(env, method, path, { actor, body, raw, ip = freshIp(), headers = {} } = {}) {
   const h = { 'cf-connecting-ip': ip, ...headers };
-  if (pin !== undefined) h.authorization = `Bearer ${pin}`;
+  if (actor !== undefined) h['x-forge-actor'] = actor;
   let payload;
   if (raw !== undefined) payload = raw;
   else if (body !== undefined) payload = JSON.stringify(body);
@@ -39,8 +39,8 @@ async function call(env, method, path, { pin, body, raw, ip = freshIp(), headers
   return { status: res.status, headers: res.headers, json, text };
 }
 
-const live = (env, slug, opts = {}) => call(env, 'GET', `/c/${slug}/live`, { pin: PARTY, ...opts });
-const op = (env, slug, body, opts = {}) => call(env, 'POST', `/c/${slug}/live`, { pin: PARTY, body, ...opts });
+const live = (env, slug, opts = {}) => call(env, 'GET', `/c/${slug}/live`, { actor: slug, ...opts });
+const op = (env, slug, body, opts = {}) => call(env, 'POST', `/c/${slug}/live`, { actor: slug, body, ...opts });
 
 // The engine and party.js's maxima, as the browser runs them.
 const { APP } = loadForge();
@@ -63,25 +63,23 @@ const maxima = (slug) => partyWindow.RF_PARTY_MAXIMA(computed(slug));
 
 /* ---------- access ---------- */
 
-test('live routes need a PIN (401), never cache, and the party PIN or the DM PIN both work', async () => {
+test('live reads are public and uncached, only the selected character or DM can change HP', async () => {
   const env = setup();
-  for (const [method, path, body] of [
-    ['GET', '/c/kaelen-nightshade/live'], ['POST', '/c/kaelen-nightshade/live', { op: 'long_rest' }], ['GET', '/poll?since=0'],
-  ]) {
-    const r = await call(env, method, path, { body });
-    assert.equal(r.status, 401, `${method} ${path}`);
-    assert.equal(r.headers.get('cache-control'), 'no-store');
-    const wrong = await call(env, method, path, { body, pin: 'not-the-pin-123' });
-    assert.equal(wrong.status, 401);
+  const target = 'silas-crane';
+  const r = await live(env, target, { actor: undefined });
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get('cache-control'), 'no-store');
+  for (const actor of [undefined, PLAYER, 'party']) {
+    const refused = await op(env, target, { op: 'temp', amount: 8 }, { actor });
+    assert.equal(refused.status, 403);
+    assert.equal(refused.headers.get('cache-control'), 'no-store');
   }
-  for (const pin of [PARTY, DM]) {
-    const r = await live(env, 'kaelen-nightshade', { pin });
-    assert.equal(r.status, 200);
-    assert.equal(r.headers.get('cache-control'), 'no-store');
-    const w = await op(env, 'kaelen-nightshade', { op: 'temp', amount: 3 }, { pin });
-    assert.equal(w.status, 200);
+  assert.equal((await live(env, target)).json.live.rev, 0);
+  for (const actor of [target, DM]) {
+    assert.equal((await op(env, target, { op: 'temp', amount: 3 }, { actor })).status, 200);
   }
 });
+
 
 test('a fresh character has nothing used: full HP, no temp, no slots or hit dice spent', async () => {
   const env = setup();
@@ -92,16 +90,16 @@ test('a fresh character has nothing used: full HP, no temp, no slots or hit dice
   });
   assert.equal(r.json.slug, 'karne-blackbeard');
   assert.equal(typeof r.json.clock, 'number');
-  assert.equal(typeof r.json.pollToken, 'string');
+  assert.ok(!('pollToken' in r.json));
 });
 
 test('unknown or malformed characters are 404; wrong methods 405', async () => {
   const env = setup();
   assert.equal((await live(env, 'mortimer-vale')).status, 404);
   assert.equal((await op(env, 'mortimer-vale', { op: 'long_rest' })).status, 404);
-  assert.equal((await call(env, 'GET', '/c/Bad_Slug/live', { pin: PARTY })).status, 404);
-  assert.equal((await call(env, 'PUT', '/c/kaelen-nightshade/live', { pin: PARTY, body: {} })).status, 405);
-  assert.equal((await call(env, 'POST', '/poll', { pin: PARTY, body: {} })).status, 405);
+  assert.equal((await call(env, 'GET', '/c/Bad_Slug/live', { actor: PLAYER })).status, 404);
+  assert.equal((await call(env, 'PUT', '/c/kaelen-nightshade/live', { actor: PLAYER, body: {} })).status, 405);
+  assert.equal((await call(env, 'POST', '/poll', { actor: PLAYER, body: {} })).status, 405);
 });
 
 /* ---------- maxima come from compute(), never from storage ---------- */
@@ -354,11 +352,11 @@ test('every write bumps rev; a stale expectedRev gets 409 with the current state
   assert.equal(stale.json.live.tempHp, 3);
 });
 
-test('poll returns only what changed since a clock, with every sheet version, using a poll token', async () => {
+test('poll returns only what changed since a clock, with every sheet version, using the poll marker', async () => {
   const env = setup();
   const first = await live(env, 'kaelen-nightshade');
-  const { clock, pollToken } = first.json;
-  const pollWith = (since, token = pollToken) => call(env, 'GET', `/poll?since=${since}`, { headers: { 'x-forge-poll': token } });
+  const { clock } = first.json;
+  const pollWith = (since) => call(env, 'GET', `/poll?since=${since}`, { headers: { 'x-forge-poll': '1' } });
   let p = await pollWith(clock);
   assert.equal(p.status, 200);
   assert.deepEqual(p.json.live, []);
@@ -371,42 +369,30 @@ test('poll returns only what changed since a clock, with every sheet version, us
   assert.ok(p.json.clock > clock);
   const again = await pollWith(p.json.clock);
   assert.deepEqual(again.json.live, []);
-  // The PIN path works for poll too.
-  assert.equal((await call(env, 'GET', `/poll?since=${clock}`, { pin: PARTY })).status, 200);
+  // An ordinary GET works for poll too.
+  assert.equal((await call(env, 'GET', `/poll?since=${clock}`, { actor: PLAYER })).status, 200);
   for (const since of ['-1', 'abc', '1e3', '']) {
     assert.equal((await pollWith(since)).status, 400, since);
   }
 });
 
-test('a poll with a token writes nothing to D1 (no PIN check, no counters)', async () => {
+test('a background poll writes nothing to D1', async () => {
   const env = setup();
-  const { pollToken } = (await live(env, 'kaelen-nightshade')).json;
   const writes = [];
   const prepare = env.DB.prepare.bind(env.DB);
   env.DB.prepare = (sql) => { if (/^\s*(INSERT|UPDATE|DELETE)/i.test(sql)) writes.push(sql); return prepare(sql); };
-  for (let i = 0; i < 5; i++) assert.equal((await call(env, 'GET', '/poll?since=0', { headers: { 'x-forge-poll': pollToken } })).status, 200);
+  for (let i = 0; i < 5; i++) assert.equal((await call(env, 'GET', '/poll?since=0', { headers: { 'x-forge-poll': '1' } })).status, 200);
   assert.deepEqual(writes, []);
 });
 
-test('a forged, tampered, expired or rotated-PIN poll token is 401', async () => {
+test('a poll marker cannot grant write access or evade the live write budget', async () => {
   const env = setup();
-  const { pollToken } = (await live(env, 'kaelen-nightshade')).json;
-  const pollWith = (token, e = env) => call(e, 'GET', '/poll?since=0', { headers: { 'x-forge-poll': token } });
-  const [role, exp, sig] = pollToken.split('.');
-  assert.match(sig, /^[0-9a-f]{64}$/);
-  for (const t of ['', 'x', `dm.${exp}.${sig}`, `${role}.${Number(exp) + 1}.${sig}`, `${role}.${exp}.${'0'.repeat(64)}`, pollToken + '0']) {
-    assert.equal((await pollWith(t)).status, 401, t);
-  }
-  const rotated = setup({ FORGE_PARTY_PIN: 'another-party-pin-77' });
-  assert.equal((await pollWith(pollToken, rotated)).status, 401, 'a new PIN ends every token');
-  const realNow = Date.now;
-  try {
-    Date.now = () => realNow() + (LIMITS.pollTokenSeconds + 60) * 1000;
-    assert.equal((await pollWith(pollToken)).status, 401, 'expired');
-  } finally { Date.now = realNow; }
+  const opts = { ip: '198.51.100.118', headers: { 'x-forge-poll': '1' } };
+  const temp = { op: 'temp', amount: 1 };
+  assert.equal((await op(env, PLAYER, temp, { ...opts, actor: undefined })).status, 403);
+  for (let i = 0; i < LIMITS.liveWrites.max; i++) assert.equal((await op(env, PLAYER, temp, opts)).status, 200);
+  assert.equal((await op(env, PLAYER, temp, opts)).status, 429);
 });
-
-/* ---------- missing table ---------- */
 
 test('before migration 0002 is applied, live routes answer 503 (not 500) and party mode still works', async () => {
   const env = setup();
@@ -414,13 +400,13 @@ test('before migration 0002 is applied, live routes answer 503 (not 500) and par
   for (const r of [
     await live(env, 'kaelen-nightshade'),
     await op(env, 'kaelen-nightshade', { op: 'temp', amount: 1 }),
-    await call(env, 'GET', '/poll?since=0', { pin: PARTY }),
+    await call(env, 'GET', '/poll?since=0', { actor: PLAYER }),
   ]) {
     assert.equal(r.status, 503);
     assert.match(r.json.error, /live state is not set up yet/i);
   }
-  assert.equal((await call(env, 'GET', '/c/kaelen-nightshade', { pin: PARTY })).status, 200);
-  assert.equal((await call(env, 'GET', '/party', { pin: PARTY })).status, 200);
+  assert.equal((await call(env, 'GET', '/c/kaelen-nightshade', { actor: PLAYER })).status, 200);
+  assert.equal((await call(env, 'GET', '/party', { actor: PLAYER })).status, 200);
 });
 
 /* ---------- rate limits ---------- */
@@ -435,17 +421,17 @@ test('live writes have their own, larger per-address budget, still capped', asyn
   assert.equal(last.status, 429);
   assert.ok(Number(last.headers.get('retry-after')) > 0);
   // A sheet save from the same address is a different budget.
-  const got = await call(env, 'GET', '/c/kaelen-nightshade', { pin: PARTY, ip });
-  const put = await call(env, 'PUT', '/c/kaelen-nightshade/sheet', { pin: PARTY, ip, body: { sheet: got.json.sheet, expectedVersion: got.json.sheetVersion } });
+  const got = await call(env, 'GET', '/c/kaelen-nightshade', { actor: PLAYER, ip });
+  const put = await call(env, 'PUT', '/c/kaelen-nightshade/sheet', { actor: PLAYER, ip, body: { sheet: got.json.sheet, expectedVersion: got.json.sheetVersion } });
   assert.equal(put.status, 200);
 });
 
 test('live writes never touch the sheet, its version or its feat choices', async () => {
   const env = setup();
-  const before = await call(env, 'GET', '/c/kaelen-nightshade', { pin: PARTY });
+  const before = await call(env, 'GET', '/c/kaelen-nightshade', { actor: PLAYER });
   await op(env, 'kaelen-nightshade', { op: 'damage', amount: 4, maxHp: 24 });
   await op(env, 'kaelen-nightshade', { op: 'long_rest', maxHp: 24 });
-  const after = await call(env, 'GET', '/c/kaelen-nightshade', { pin: PARTY });
+  const after = await call(env, 'GET', '/c/kaelen-nightshade', { actor: PLAYER });
   assert.equal(after.json.sheetVersion, before.json.sheetVersion);
   assert.deepEqual(after.json.sheet, before.json.sheet);
 });

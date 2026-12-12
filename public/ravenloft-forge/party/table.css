@@ -14,7 +14,7 @@ header > span{color:var(--gold); font-size:13px; text-transform:uppercase; lette
 h1,h2{margin:0; line-height:1.06; letter-spacing:-.02em; font-weight:500}
 h1{font-size:clamp(40px,4.6vw,74px)}
 a{color:inherit; text-underline-offset:4px}
-a:hover{color:var(--gold); text-decoration:underline}
+a[href]:hover{color:var(--gold); text-decoration:underline}
 [data-msg]:empty{display:none}
 [data-table]{display:grid; grid-template-columns:minmax(0,2.2fr) minmax(330px,1fr); gap:clamp(18px,2vw,36px); align-items:start}
 [aria-label="Party HP"]{display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px}
@@ -70,7 +70,11 @@ li button:hover{color:var(--ember); background:var(--soft)}
 [data-add-name]{flex:1 1 50%}
 [data-add-init]{width:5.5em}
 footer{grid-column:1/-1; gap:18px; margin:0}
-footer button{margin-left:auto}
+.session{display:flex; align-items:center; flex-wrap:wrap; gap:8px 20px; font-size:16px; margin-bottom:16px}
+.session a{color:var(--gold)}
+.session button{margin-left:auto}
+article a[href]{text-decoration:underline; text-decoration-thickness:1px; text-decoration-color:#88765b}
+article a[href]:hover{text-decoration-color:currentColor}
 @media(min-width:990px) and (max-height:815px){
   header{padding:15px 0}
   h1{font-size:48px}

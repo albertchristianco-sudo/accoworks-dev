@@ -25,12 +25,12 @@
 <body>
 <div class="wrap">
   <header><span>Character Forge</span><h1>Barovia table</h1></header>
-  <form data-pin-form class="row" autocomplete="off" hidden>
-    <label for="table-pin">Party PIN (the DM enters the DM PIN)</label>
-    <input type="password" id="table-pin" autocomplete="current-password" required>
-    <button type="submit" class="primary">Open table</button>
-    <button type="button" data-retry hidden>Retry</button>
-  </form>
+  <nav aria-label="Party" class="session">
+    <span data-actor></span>
+    <a href="../">Party roster</a>
+    <button type="button" data-switch>Switch / log out</button>
+  </nav>
+  <button type="button" data-retry hidden>Retry</button>
   <p data-msg class="muted" role="status" aria-live="polite"></p>
 
   <div data-table hidden>
@@ -104,7 +104,7 @@
         </details>
       </div>
     </section>
-    <footer class="muted"><a href="../">Party roster</a> <span>Updates every few seconds</span> <button type="button" data-forget>Forget PIN</button></footer>
+    <footer class="muted">Updates every few seconds</footer>
   </div>
 </div>
 <script src="../../party.js" defer></script>

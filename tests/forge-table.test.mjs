@@ -9,21 +9,21 @@ import { onRequest as mirrored } from '../functions/ravenloft-forge/api/forge/[[
 import { buildSeedSQL } from '../scripts/forge-seed.mjs';
 import { createD1 } from './support/d1-fake.mjs';
 
-const PARTY = 'test-party-pin-4821';
-const DM = 'test-dm-pin-9917';
+const PLAYER = 'kaelen-nightshade';
+const DM = 'dm';
 
 function setup(overrides = {}) {
   const DB = createD1();
   DB.raw.exec(buildSeedSQL());
-  return { DB, FORGE_PARTY_PIN: PARTY, FORGE_DM_PIN: DM, ...overrides };
+  return { DB, ...overrides };
 }
 
 let ipCounter = 0;
 const freshIp = () => `203.0.113.${(ipCounter++ % 250) + 1}`;
 
-async function call(env, method, path, { pin, body, ip = freshIp(), headers = {}, handler = onRequest, host = 'https://accoworks.dev/api/forge' } = {}) {
+async function call(env, method, path, { actor, body, ip = freshIp(), headers = {}, handler = onRequest, host = 'https://accoworks.dev/api/forge' } = {}) {
   const h = { 'cf-connecting-ip': ip, ...headers };
-  if (pin !== undefined) h.authorization = `Bearer ${pin}`;
+  if (actor !== undefined) h['x-forge-actor'] = actor;
   let payload;
   if (body !== undefined) { payload = JSON.stringify(body); h['content-type'] = 'application/json'; }
   const res = await handler({ request: new Request(`${host}${path}`, { method, headers: h, body: payload }), env, params: {} });
@@ -34,24 +34,22 @@ async function call(env, method, path, { pin, body, ip = freshIp(), headers = {}
 }
 
 const view = (env, opts = {}) => call(env, 'GET', '/initiative', opts);
-const save = (env, body, opts = {}) => call(env, 'POST', '/initiative', { pin: DM, body, ...opts });
+const save = (env, body, opts = {}) => call(env, 'POST', '/initiative', { actor: DM, body, ...opts });
 const ORDER = [
   { name: 'Karne Blackbeard', init: 18 },
   { name: 'Strahd', init: 22 },
   { name: 'Wolf 1', init: 9 },
 ];
 
-test('viewing initiative needs the party or DM PIN; none or a wrong one is refused', async () => {
+test('initiative reads are public, uncached and report the selected role', async () => {
   const env = setup();
-  assert.equal((await view(env)).status, 401);
-  assert.equal((await view(env, { pin: 'not-the-pin-123' })).status, 401);
-  for (const pin of [PARTY, DM]) {
-    const r = await view(env, { pin });
+  for (const actor of [undefined, PLAYER, DM]) {
+    const r = await view(env, { actor });
     assert.equal(r.status, 200);
     assert.equal(r.headers.get('cache-control'), 'no-store');
     assert.deepEqual(r.json.initiative, { round: 1, turn: 0, order: [], rev: 0, updatedAt: null });
-    assert.equal(r.json.role, pin === DM ? 'dm' : 'party');
-    assert.match(r.json.pollToken, /^(party|dm)\.\d+\.[0-9a-f]{64}$/);
+    assert.equal(r.json.role, actor === DM ? 'dm' : 'party');
+    assert.ok(!('pollToken' in r.json));
   }
 });
 
@@ -64,34 +62,34 @@ test('the DM sets the order and advances turns; everyone sees it', async () => {
   const b = await save(env, { round: 2, turn: 1, order: ORDER });
   assert.equal(b.status, 200);
   assert.equal(b.json.initiative.rev, 2);
-  const seen = await view(env, { pin: PARTY });
+  const seen = await view(env, { actor: PLAYER });
   assert.equal(seen.json.initiative.round, 2);
   assert.equal(seen.json.initiative.turn, 1);
   assert.deepEqual(seen.json.initiative.order, ORDER);
   assert.ok(seen.json.initiative.updatedAt);
 });
 
-test('the party PIN cannot change initiative (403) and nothing is stored', async () => {
+test('a player cannot change initiative (403) and nothing is stored', async () => {
   const env = setup();
-  const r = await save(env, { round: 3, turn: 0, order: ORDER }, { pin: PARTY });
+  const r = await save(env, { round: 3, turn: 0, order: ORDER }, { actor: PLAYER });
   assert.equal(r.status, 403);
-  assert.equal((await view(env, { pin: PARTY })).json.initiative.rev, 0);
-  assert.equal((await save(env, { round: 1, turn: 0, order: ORDER }, { pin: undefined })).status, 401);
-  assert.equal((await save(env, { round: 1, turn: 0, order: ORDER }, { pin: 'not-the-pin-123' })).status, 401);
+  assert.equal((await view(env, { actor: PLAYER })).json.initiative.rev, 0);
+  for (const actor of [undefined, 'party', 'DM']) {
+    assert.equal((await save(env, { round: 1, turn: 0, order: ORDER }, { actor })).status, 403);
+  }
 });
 
-test('the poll token from #33 reads initiative without a PIN, never writes it', async () => {
+test('initiative polling is read only and skipping counters never grants DM controls', async () => {
   const env = setup();
   await save(env, { round: 4, turn: 2, order: ORDER });
-  const { pollToken } = (await view(env, { pin: PARTY })).json;
-  const r = await view(env, { headers: { 'x-forge-poll': pollToken } });
+  const headers = { 'x-forge-poll': '1' };
+  const before = env.DB.raw.prepare('SELECT total_changes() AS n').get().n;
+  const r = await view(env, { headers });
   assert.equal(r.status, 200);
   assert.equal(r.json.initiative.round, 4);
-  assert.equal((await view(env, { headers: { 'x-forge-poll': 'party.1.' + '0'.repeat(64) } })).status, 401);
-  const w = await call(env, 'POST', '/initiative', { body: { round: 1, turn: 0, order: [] }, headers: { 'x-forge-poll': pollToken } });
-  assert.equal(w.status, 401);
-  // The same token still polls live state, as before.
-  assert.equal((await call(env, 'GET', '/poll?since=0', { headers: { 'x-forge-poll': pollToken } })).status, 200);
+  assert.equal(env.DB.raw.prepare('SELECT total_changes() AS n').get().n, before);
+  const w = await call(env, 'POST', '/initiative', { body: { round: 1, turn: 0, order: [] }, headers });
+  assert.equal(w.status, 403);
 });
 
 test('initiative input is validated on the server', async () => {
@@ -122,7 +120,7 @@ test('initiative input is validated on the server', async () => {
     const r = await save(env, body);
     assert.equal(r.status, 400, JSON.stringify(body).slice(0, 80));
   }
-  assert.equal((await view(env, { pin: DM })).json.initiative.rev, 0);
+  assert.equal((await view(env, { actor: DM })).json.initiative.rev, 0);
   // At the limits is fine, and markup in a name is stored as text.
   const forty = Array.from({ length: 40 }, (_, i) => ({ name: `<img src=x onerror=alert(${i})>`.slice(0, 40), init: i % 2 ? 99 : -20 }));
   const ok = await save(env, { round: 9999, turn: 39, order: forty });
@@ -136,20 +134,20 @@ test('initiative input is validated on the server', async () => {
 test('before migration 0003 is applied, initiative answers 503 and the rest of the Forge still works', async () => {
   const env = setup();
   env.DB.raw.exec('DROP TABLE initiative');
-  const v = await view(env, { pin: PARTY });
+  const v = await view(env, { actor: PLAYER });
   assert.equal(v.status, 503);
   assert.match(v.json.error, /initiative is not set up yet/i);
   assert.equal((await save(env, { round: 1, turn: 0, order: ORDER })).status, 503);
-  assert.equal((await call(env, 'GET', '/party', { pin: PARTY })).status, 200);
-  assert.equal((await call(env, 'GET', '/c/kaelen-nightshade/live', { pin: PARTY })).status, 200);
-  assert.equal((await call(env, 'GET', '/poll?since=0', { pin: PARTY })).status, 200);
+  assert.equal((await call(env, 'GET', '/party', { actor: PLAYER })).status, 200);
+  assert.equal((await call(env, 'GET', '/c/kaelen-nightshade/live', { actor: PLAYER })).status, 200);
+  assert.equal((await call(env, 'GET', '/poll?since=0', { actor: PLAYER })).status, 200);
 });
 
 test('the forge subdomain mount serves the same initiative route', async () => {
   const env = setup();
-  const r = await call(env, 'GET', '/initiative', { pin: PARTY, handler: mirrored, host: 'https://accoworks.dev/ravenloft-forge/api/forge' });
+  const r = await call(env, 'GET', '/initiative', { actor: PLAYER, handler: mirrored, host: 'https://accoworks.dev/ravenloft-forge/api/forge' });
   assert.equal(r.status, 200);
-  assert.equal((await call(env, 'PUT', '/initiative', { pin: DM, body: {} })).status, 405);
+  assert.equal((await call(env, 'PUT', '/initiative', { actor: DM, body: {} })).status, 405);
 });
 
 test('the table page is plain HTML + party-table.js and never writes names with innerHTML', () => {
@@ -159,7 +157,9 @@ test('the table page is plain HTML + party-table.js and never writes names with 
   assert.match(html, /src="\.\.\/\.\.\/party-table\.js"/);
   const js = readFileSync(new URL('../public/ravenloft-forge/party-table.js', import.meta.url), 'utf8');
   assert.doesNotMatch(js, /innerHTML|outerHTML|insertAdjacentHTML|document\.write/);
-  assert.match(js, /x-forge-poll/);
+  const shared = readFileSync(new URL('../public/ravenloft-forge/party.js', import.meta.url), 'utf8');
+  assert.match(shared, /x-forge-poll/);
+  assert.match(js, /access.call/);
   for (const slug of ['karne-blackbeard', 'baldwin-eisenstrom', 'erwin-eisenstrom', 'eldrad-eldradsson', 'kaelen-nightshade', 'silas-crane']) {
     assert.match(html, new RegExp(`data-slug="${slug}"`));
   }

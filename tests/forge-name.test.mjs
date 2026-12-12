@@ -9,10 +9,10 @@ import vm from 'node:vm';
 
 import { readParty, ROSTER } from '../scripts/forge-seed.mjs';
 
-function party() {
-  const window = {};
+function party(localStorage = {}, location = { href: 'https://accoworks.dev/ravenloft-forge/', search: '' }) {
+  const window = { RF_APP: {} };
   vm.runInContext(readFileSync(new URL('../public/ravenloft-forge/party.js', import.meta.url), 'utf8'), vm.createContext({
-    window, URL, URLSearchParams, location: { href: 'https://accoworks.dev/ravenloft-forge/', search: '' },
+    window, URL, URLSearchParams, location, localStorage,
     document: {
       currentScript: { src: 'https://example.org/ravenloft-forge/party.js' },
       querySelector: () => null,
@@ -63,4 +63,41 @@ test('a name that fits more than one character is not guessed: the matches come 
   const twins = [...plain(roster), { slug: 'kaelen-ashgrove', name: 'Kaelen Ashgrove' }];
   assert.deepEqual(plain(resolve('Kaelen', twins)), { choices: ['kaelen-nightshade', 'kaelen-ashgrove'] });
   assert.deepEqual(plain(resolve('kaelen-nightshade', twins)), { slug: 'kaelen-nightshade' }, 'a full slug is still exact');
+});
+
+test('the dedicated Forge root opens the roster while ?solo keeps the local builder', () => {
+  let destination;
+  const location = { hostname: 'forge.accoworks.dev', search: '', replace(url) { destination = url; } };
+  const root = party({}, location);
+  assert.equal(root.RF_PARTY?.active, true, 'skip solo autosave while redirecting');
+  assert.equal(destination, 'https://example.org/ravenloft-forge/party/');
+  destination = null;
+  party({}, { ...location, search: '?solo' });
+  assert.equal(destination, null);
+  const link = party({}, { ...location, search: '?c=Silas' });
+  assert.equal(link.RF_PARTY?.active, true);
+  assert.equal(destination, 'https://example.org/ravenloft-forge/party/?character=silas-crane');
+});
+
+test('only a remembered DM or roster slug enables edits, and stale tabs refuse writes before fetch', async () => {
+  let choice;
+  const storage = { getItem(key) { return key === 'forge-party-actor' ? choice : null; } };
+  for (choice of [null, 'unknown', 'DM', '__proto__', 'karne']) {
+    const access = party(storage).RF_PARTY_ACCESS;
+    assert.equal(access.actor, '');
+    assert.equal(access.canEdit(ROSTER[0]), false);
+    assert.equal((await access.call('POST', 'initiative', {})).status, 403);
+  }
+  for (choice of ROSTER) {
+    const access = party(storage).RF_PARTY_ACCESS;
+    assert.deepEqual(ROSTER.filter(access.canEdit), [choice]);
+  }
+  choice = 'dm';
+  const dm = party(storage).RF_PARTY_ACCESS;
+  assert.ok(ROSTER.every(dm.canEdit));
+  choice = ROSTER[0];
+  assert.equal((await dm.call('POST', 'initiative', {})).status, 403);
+  const first = party(storage).RF_PARTY_ACCESS;
+  choice = ROSTER[1];
+  assert.equal((await first.call('PUT', 'c/' + ROSTER[0] + '/sheet', {})).status, 403);
 });

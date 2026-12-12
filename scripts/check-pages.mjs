@@ -39,7 +39,7 @@ const VIEWPORTS = [
 const PAGES = [
   { name: 'home', path: '/' },
   { name: 'forge', path: '/ravenloft-forge/' },
-  // Barovia party mode: the roster, and a sheet before the PIN (no API call yet).
+  // Barovia party mode: the public chooser and both unselected entry points.
   { name: 'forge-party', path: '/ravenloft-forge/party/' },
   { name: 'forge-party-sheet', path: '/ravenloft-forge/?c=kaelen-nightshade' },
   { name: 'forge-party-table', path: '/ravenloft-forge/party/table/' },
@@ -138,6 +138,9 @@ async function openPage(browser, base, viewport, path, reducedMotion) {
     if (url.origin !== base) {
       if (!/^(data|blob|about):/.test(url.protocol)) report.blocked.push(url.href);
       return route.abort();
+    }
+    if (url.pathname === '/ravenloft-forge/api/forge/party') {
+      return route.fulfill({ json: { characters: [] } });
     }
     if (url.pathname.startsWith('/api/')) {
       const stub = apiStub(url, route.request().method());
