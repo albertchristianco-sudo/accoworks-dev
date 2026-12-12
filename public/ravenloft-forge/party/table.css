@@ -19,11 +19,13 @@ a:hover{color:var(--gold); text-decoration:underline}
 [aria-label="Party HP"]{display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px}
 article, [aria-label=Initiative]{background:#1b2027; border:1px solid var(--line); border-radius:var(--r-tile); padding:clamp(14px,1.15vw,20px)}
 article{
-  --tone:#92d5b6; display:grid; grid-template-columns:1fr auto;
+  --tone:#92d5b6; display:grid; grid-template-columns:minmax(0,1fr) auto;
   align-items:center; background:linear-gradient(120deg,#222932,#191e25);
 }
-article img{width:clamp(52px,4.6vw,78px); grid-area:1/2/3; justify-self:end}
-article .portrait{aspect-ratio:1; object-fit:cover; object-position:40%; border:1px solid var(--gold); border-radius:50%}
+article .portrait{
+  grid-area:1/2/4; justify-self:end; width:clamp(80px,7vw,118px); aspect-ratio:4/5;
+  object-fit:cover; object-position:41% top; border:1px solid #f2d49d99; border-radius:60px 60px 8px 8px;
+}
 article h2{font-size:clamp(26px,2.3vw,40px)}
 article a{text-decoration:none}
 [data-class], .muted{color:var(--dim); font-size:16px}
@@ -31,8 +33,10 @@ article a{text-decoration:none}
 [data-hp]::after{content:" HP"; font-size:.45em; letter-spacing:0; color:var(--dim)}
 [data-health="Damage taken"] [data-hp]::after{content:""}
 [data-health="Damage taken"] progress, [data-health=Loading] progress{visibility:hidden}
-[data-temp]{color:#aad3ff; font-weight:600; align-self:end; padding-bottom:6px}
-progress{grid-column:1/-1; appearance:none; height:11px; width:100%; margin:6px 0 12px; border:0; border-radius:10px; overflow:hidden; background:#ffffff21}
+.extras{display:grid; justify-items:end; max-width:9em}
+.extras :empty{display:none}
+[data-temp]{color:#aad3ff; font-weight:600}
+progress{grid-column:1/-1; appearance:none; height:11px; width:100%; margin:10px 0; border:0; border-radius:10px; overflow:hidden; background:#ffffff21}
 progress::-webkit-progress-bar{background:transparent}
 progress::-webkit-progress-value{background:var(--tone); border-radius:10px}
 progress::-moz-progress-bar{background:var(--tone)}
@@ -40,7 +44,7 @@ progress::-moz-progress-bar{background:var(--tone)}
 [data-saves]{color:#f1d9da; font-size:16px}
 [data-health=Bloodied]{--tone:#ffac83; background:linear-gradient(115deg,#41292a,#261f24); border-color:#8e5244}
 [data-health=Down]{--tone:#ff9498; background:#21191e; border-color:#8d404c}
-[data-health=Down] img{opacity:.5; filter:grayscale(1)}
+[data-health=Down] img{opacity:.75; filter:grayscale(1)}
 [data-health="Damage taken"], [data-health=Loading]{--tone:var(--dim)}
 @media(prefers-reduced-motion:no-preference){
   header::after{animation:mist 14s ease-in-out infinite alternate}
@@ -71,7 +75,7 @@ footer button{margin-left:auto}
   header{padding:15px 0}
   h1{font-size:48px}
   article{padding:12px 16px}
-  article img{width:52px}
+  article .portrait{width:76px}
   article h2{font-size:26px}
   [data-hp]{margin-top:2px; font-size:32px}
   li{padding:1px 8px}

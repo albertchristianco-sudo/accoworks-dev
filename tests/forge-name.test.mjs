@@ -13,12 +13,26 @@ function party() {
   const window = {};
   vm.runInContext(readFileSync(new URL('../public/ravenloft-forge/party.js', import.meta.url), 'utf8'), vm.createContext({
     window, URL, URLSearchParams, location: { href: 'https://accoworks.dev/ravenloft-forge/', search: '' },
-    document: { currentScript: null, querySelector: () => null },
+    document: {
+      currentScript: { src: 'https://example.org/ravenloft-forge/party.js' },
+      querySelector: () => null,
+      createElement: (tag) => ({ tag, setAttribute(key, value) { this[key] = value; } }),
+    },
   }));
   return window;
 }
-const { RF_PARTY_RESOLVE: resolve, RF_PARTY_ROSTER: roster } = party();
+const { RF_PARTY_RESOLVE: resolve, RF_PARTY_ROSTER: roster, RF_PARTY_PORTRAIT: portrait } = party();
 const plain = (x) => JSON.parse(JSON.stringify(x));
+
+test('shared sheets and dashboard resolve a local WebP for each roster slug', () => {
+  for (const slug of ROSTER) {
+    const image = portrait(slug);
+    assert.equal(image.tag, 'img');
+    assert.equal(image.src, `https://example.org/ravenloft-forge/party/${slug}.webp`);
+    const file = readFileSync(new URL('../public' + new URL(image.src).pathname, import.meta.url));
+    assert.equal(file.toString('ascii', 8, 12), 'WEBP');
+  }
+});
 
 test("party.js's roster is the seed's six, with the sheets' own names", () => {
   assert.equal(typeof resolve, 'function');

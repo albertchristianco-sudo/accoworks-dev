@@ -112,18 +112,17 @@
   }
   window.RF_PARTY_HEALTH = health;
 
-  function badge(slug) {
-    var portrait = slug === 'karne-blackbeard';
-    var file = portrait ? slug + '.webp' : 'crests.svg#' + slug;
-    return el('img', { class: portrait ? 'portrait' : 'crest', src: new URL('party/' + file, BASE).href, alt: '' });
+  // Both views use the canonical roster slug. The adjacent heading names the hero.
+  function portrait(slug) {
+    return el('img', { class: 'portrait', src: new URL('party/' + slug + '.webp', BASE).href, alt: '' });
   }
-  window.RF_PARTY_BADGE = badge;
+  window.RF_PARTY_PORTRAIT = portrait;
 
   function signed(value) { return value >= 0 ? '+' + value : String(value); }
 
   function buildReference(slug, name, R) {
     var hero = el('header', { class: 'party-hero' });
-    hero.appendChild(badge(slug));
+    hero.appendChild(portrait(slug));
     var title = el('div');
     title.appendChild(el('span', { class: 'caption' }, 'Level ' + R.level + ' · ' + R.species + ' ' + R.cls));
     title.appendChild(el('h1', {}, name));

@@ -19,7 +19,7 @@
   var rows = {};
   document.querySelectorAll('article[data-slug]').forEach(function (card) {
     var slug = card.getAttribute('data-slug');
-    card.prepend(window.RF_PARTY_BADGE(slug));
+    card.prepend(window.RF_PARTY_PORTRAIT(slug));
     rows[slug] = { card: card, max: null, version: null, live: null };
   });
 
