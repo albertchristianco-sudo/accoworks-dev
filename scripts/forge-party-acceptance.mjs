@@ -10,7 +10,9 @@
 // reason in the feat step, saves; a second browser context
 // opens the sheet and sees level 4 with the feat pending; the party PIN
 // trying to approve gets 403; the DM PIN approves; a stale save gets 409; the
-// solo Forge's own localStorage character is never touched.
+// solo Forge's own localStorage character is never touched; a stored sheet
+// the engine cannot read shows "could not be read" with Reload; a DM decision
+// on a choice the player changed since is refused (409) until a Reload.
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -188,6 +190,58 @@ try {
   assert.equal(await E.page.locator('#steps img[src=x]').count(), 0, 'no injected element in the builder');
   await shot(E.page, '5-xss-payload-inert');
   log('a sheet with HTML in rolls/hpRolls/assign/pointBuy/step renders inert');
+
+  // 10. A stored sheet the Forge engine cannot read (review round 2): the page
+  //     says so and keeps Reload, instead of throwing. The GET is rewritten.
+  const F = await context('F');
+  let breakSheet = true;
+  await F.page.route('**/api/forge/c/kaelen-nightshade', async (route) => {
+    if (route.request().method() !== 'GET' || !breakSheet) return route.continue();
+    const res = await route.fetch();
+    const data = await res.json();
+    data.sheet.mi = { Wizard: 'not an entry' };
+    await route.fulfill({ response: res, json: data });
+  });
+  await F.page.goto(SHEET);
+  await F.page.waitForSelector('[data-party-bar]');
+  await F.page.fill('#party-pin-input', PARTY);
+  await F.page.click('.party-pin button[type=submit]');
+  await F.page.waitForSelector('.party-msg:has-text("could not be read")');
+  assert.ok(await F.page.isVisible('[data-party-reload]'), 'Reload stays reachable');
+  assert.ok(!(await F.page.isVisible('[data-party-save]')), 'no Save for a sheet that was not read');
+  await shot(F.page, '6-unreadable-sheet');
+  breakSheet = false;
+  await F.page.click('[data-party-reload]');
+  await F.page.waitForSelector('[data-party-save]:not([hidden])');
+  assert.equal((await state(F.page)).name, 'Kaelen Nightshade');
+  log('an unreadable sheet shows "could not be read" with Reload; Reload then opens the good sheet');
+
+  // 11. The DM decides only the choice they saw (review round 2). C still
+  //     shows War Caster approved; the player switches to Lucky; C's Reject
+  //     is refused, Lucky stays pending; after Reload the DM approves Lucky.
+  got = await api(B.page, 'GET', 'c/kaelen-nightshade', PARTY);
+  const swapped = await api(B.page, 'PUT', 'c/kaelen-nightshade/sheet', PARTY, {
+    sheet: { ...got.data.sheet, asiFeat: 'Lucky' }, expectedVersion: got.data.sheetVersion,
+  });
+  assert.equal(swapped.status, 200);
+  assert.equal(swapped.data.feats[0].status, 'pending');
+  await C.page.click('[data-party-feat="asi"] [data-decide="rejected"]');
+  await C.page.waitForSelector('.party-msg:has-text("changed this choice")');
+  got = await api(B.page, 'GET', 'c/kaelen-nightshade', PARTY);
+  assert.equal(got.data.feats[0].featName, 'Lucky');
+  assert.equal(got.data.feats[0].status, 'pending', 'the stale decision changed nothing');
+  await shot(C.page, '7-dm-stale-decision-409');
+  await Promise.all([
+    C.page.waitForResponse((r) => r.url().endsWith('/c/kaelen-nightshade') && r.request().method() === 'GET'),
+    C.page.click('[data-party-reload]'),
+  ]);
+  await C.page.waitForSelector('[data-party-feat="asi"]:has-text("Lucky") [data-decide="approved"]');
+  await C.page.click('[data-party-feat="asi"] [data-decide="approved"]');
+  await C.page.waitForSelector('[data-party-feat="asi"] [data-status="approved"]');
+  got = await api(B.page, 'GET', 'c/kaelen-nightshade', PARTY);
+  assert.equal(got.data.feats[0].featName, 'Lucky');
+  assert.equal(got.data.feats[0].status, 'approved');
+  log('a DM decision on a choice the player changed is refused (409); after Reload the DM approves the new one');
 
   assert.deepEqual(errors, [], 'no page errors');
   console.log('\nACCEPTANCE PASSED');

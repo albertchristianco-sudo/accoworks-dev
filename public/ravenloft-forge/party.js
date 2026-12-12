@@ -13,7 +13,11 @@
    The PIN is kept in sessionStorage (this tab only) and sent as
    Authorization: Bearer. The feat step's own Status field is locked here:
    the server owns each choice's status (featNotes[slot].status and
-   featNoteFor), and only the DM PIN can change it, from the panel below. */
+   featNoteFor), and only the DM PIN can change it, from the panel below.
+   A decision carries the signature of the choice the DM was shown; if the
+   player has changed it since, the server answers 409 and nothing changes.
+   A stored sheet the Forge cannot read is reported, with Reload still
+   available, instead of breaking the page. */
 (function () {
   'use strict';
 
@@ -163,7 +167,7 @@
           [['approved', 'Approve'], ['rejected', 'Reject']].forEach(function (p) {
             if (f.status === p[0]) return;
             var b = el('button', { type: 'button', 'data-decide': p[0] }, p[1]);
-            b.addEventListener('click', function () { decide(f.slot, p[0], b); });
+            b.addEventListener('click', function () { decide(f, p[0], b); });
             row.appendChild(b);
           });
         }
@@ -182,14 +186,33 @@
       showDirty();
     }
 
+    /* The sheet arrived but the Forge cannot read it: keep what was on the
+       page, say so, and leave Reload and Forget PIN within reach. The DM can
+       restore an earlier version (data/barovia/forge-party.md). */
+    function unreadable(detail) {
+      say('This party sheet could not be read' + (detail ? ': ' + detail + (/[.!?]$/.test(detail) ? '' : '.') : '.') +
+        ' Press Reload to try again. If it keeps failing, ask the DM to restore an earlier version.', true);
+      bar.querySelector('.party-pin').hidden = true;
+      bar.querySelectorAll('[data-party-reload], [data-party-lock]').forEach(function (n) { n.hidden = false; });
+    }
+
     function apply(data) {
-      var r = APP.parseImport(JSON.stringify(cleanSheet(data.sheet)));
-      if (!r.ok) { say('This party sheet could not be read: ' + r.error, true); return false; }
+      var prev = APP.getState(), wasLoaded = state.loaded;
       state.loaded = false;
+      try {
+        var r = APP.parseImport(JSON.stringify(cleanSheet(data.sheet)));
+        if (!r.ok) throw new Error(r.error);
+        APP.setState(r.state);
+        APP.normalize();
+        APP.render();
+      } catch (e) {
+        APP.setState(prev);
+        state.loaded = wasLoaded;
+        try { APP.render(); } catch (e2) { /* the party bar still works */ }
+        unreadable(e && e.message ? String(e.message).slice(0, 200) : '');
+        return false;
+      }
       state.version = data.sheetVersion; state.role = data.role; state.feats = data.feats || []; state.name = data.name || slug;
-      APP.setState(r.state);
-      APP.normalize();
-      APP.render();
       state.baseline = snapshot();
       state.loaded = true;
       showSheet();
@@ -242,10 +265,15 @@
       open(pin);
     }
 
-    function decide(slot, status, btn) {
+    function decide(f, status, btn) {
+      var slot = f.slot;
       btn.disabled = true;
-      call('POST', 'c/' + slug + '/feat/' + slot, getPin(), { status: status }).then(function (r) {
+      call('POST', 'c/' + slug + '/feat/' + slot, getPin(), { status: status, signature: f.signature }).then(function (r) {
         btn.disabled = false;
+        if (r.status === 409) {
+          say('Not changed. The player changed this choice after you opened it. Press Reload to see it, then decide again.', true);
+          return;
+        }
         if (r.status !== 200) { say(errorText(r, slug), true); return; }
         state.feats = state.feats.map(function (f) { return f.slot === slot ? r.data.feat : f; });
         var clean = !isDirty();

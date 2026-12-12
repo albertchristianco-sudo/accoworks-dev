@@ -5,13 +5,15 @@
 //   GET  /api/forge/c/:slug                -> { slug, sheet, sheetVersion, feats[], role }
 //   PUT  /api/forge/c/:slug/sheet          body { sheet, expectedVersion }  party or DM PIN
 //        -> { sheetVersion, feats[] } | 409 { sheetVersion } when expectedVersion is stale
-//   POST /api/forge/c/:slug/feat/:slot     body { status }                DM PIN only
+//   POST /api/forge/c/:slug/feat/:slot     body { status, signature }     DM PIN only
+//        -> { feat } | 409 when the choice is no longer the one the DM saw
 //
 // The same handler is mounted at /ravenloft-forge/api/forge/* because
 // forge.accoworks.dev is a Cloudflare URL rewrite onto /ravenloft-forge/*.
 //
 // Access: Authorization: Bearer <PIN>. FORGE_PARTY_PIN and FORGE_DM_PIN are
-// Pages secrets read from `env`; they are never stored, logged or echoed.
+// Pages secrets read from `env`; they are never stored, logged or echoed. The
+// API answers 503 until both are set, differ, and are at least 8 characters.
 // Both are compared in constant time (SHA-256 digests, XOR fold). Only the DM
 // PIN can decide a feat; a sheet save never sets a feat's status.
 // Storage: D1 binding DB (migrations/0001_forge.sql), which also holds the
@@ -20,9 +22,11 @@
 // Wrong PINs: every PIN check first reserves a slot in its address's bucket
 // (IPv4 address, or IPv6 /64) and in one global bucket, in one atomic batch,
 // and only then compares. A correct PIN gives its slots back, so only wrong
-// PINs count. Over the per-address limit the address gets 429, whatever PIN
-// it sends: letting a right PIN through a lockout would tell a guesser which
-// guess was right, and the lockout would limit nothing. While the global
+// PINs count, and a check refused with 429 gives its global slot back, so
+// one locked-out address cannot raise the alarm for everyone. Over the
+// per-address limit the address gets 429, whatever PIN it sends: letting a
+// right PIN through a lockout would tell a guesser which guess was right,
+// and the lockout would limit nothing. While the global
 // count is over its alarm level every address gets a smaller allowance, so a
 // guesser spread over many addresses is slowed too, and an address that has
 // not sent wrong PINs keeps working.
@@ -43,6 +47,15 @@ const ASI_MODES = ['plus2', 'plus1plus1', 'feat'];
 const ABILITY_RE = /^(str|dex|con|int|wis|cha)$/;
 const MAX_LEVEL = 6;
 const ABILITIES = ['str', 'dex', 'con', 'int', 'wis', 'cha'];
+export const MIN_PIN_LENGTH = 8;
+const MAX_FEAT_NAME = 120;
+
+// The improvement slots the Forge uses (IMPROVEMENT_SLOTS in index.html) and
+// the level each arrives at (D.ASI_LEVELS). "asi2" is the class extra: its
+// level is the class's extraASI (CLASS_EXTRA_ASI). Same test as SHEET_SHAPE.
+export const IMPROVEMENT_SLOT_LEVELS = { asi: 4, asi8: 8, asi12: 12, asi16: 16, asi19: 19, asi2: null };
+export const CLASS_EXTRA_ASI = { Fighter: 6 };
+const isSlot = (slot) => Object.prototype.hasOwnProperty.call(IMPROVEMENT_SLOT_LEVELS, slot);
 
 // The Forge v3 state's fields and their JSON types: BLANK() in
 // public/ravenloft-forge/index.html (tests/forge-api.test.mjs checks they agree).
@@ -65,7 +78,8 @@ export const SHEET_SHAPE = {
   trait: 'string', ideal: 'string', bond: 'string', flaw: 'string',
 };
 // The improvements past level 4 ("asi8Mode"...) and the feat step's notes.
-const LATER_SLOT_FIELD_RE = /^asi\d{1,2}(Mode|BumpA|BumpB|Feat|FeatOpts)$/;
+const LATER_SLOT_FIELD_RE = /^asi(8|12|16|19)(Mode|BumpA|BumpB|Feat|FeatOpts)$/;
+const SLOT_FIELD_RE = /^(asi(?:2|8|12|16|19)?)(Mode|BumpA|BumpB|Feat|FeatOpts)$/;
 // Lists the Forge's own data names (RF_DATA in index.html); same test.
 export const FORGE_LISTS = {
   cls: ['Barbarian', 'Bard', 'Cleric', 'Druid', 'Fighter', 'Monk', 'Paladin', 'Ranger', 'Rogue', 'Sorcerer', 'Warlock', 'Wizard'],
@@ -77,7 +91,36 @@ const ABILITY_METHODS = ['array', 'pointbuy', 'roll'];
 const HP_MODES = ['average', 'roll'];
 // Arrays whose entries are not plain names.
 const NUMBER_ARRAYS = ['rolls', 'hpRolls'];
-const OBJECT_ARRAYS = ['invocations'];
+
+// The nested values, in the shapes the Forge's hydrate()/normalize() and the
+// sheet read (see BLANK(), miEntry(), invEntry() and featChoicesHTML() in
+// index.html): anything else is refused, so one save cannot leave a sheet
+// that throws in every party member's browser.
+const MAX_KEYS = 50;
+const isText = (v, max = 200) => typeof v === 'string' && v.length <= max;
+const textList = (v) => Array.isArray(v) && v.length <= 200 && v.every((x) => isText(x));
+const abilityOrBlank = (v) => v === '' || (typeof v === 'string' && ABILITY_RE.test(v));
+const onlyKeys = (o, keys) => Object.keys(o).every((k) => keys.includes(k));
+const mapOf = (v, ok) => isObj(v) && Object.keys(v).length <= MAX_KEYS && Object.entries(v).every(([k, x]) => k.length <= 80 && ok(x));
+// A General feat's own choices (featChoicesHTML): +1 ability, skill,
+// expertise, spell, rituals, damage type, weapon.
+const FEAT_OPT_KEYS = ['ability', 'skill', 'expertise', 'spell', 'spells', 'damage', 'weapon'];
+const featOptsOk = (v) => isObj(v) && onlyKeys(v, FEAT_OPT_KEYS) &&
+  Object.entries(v).every(([k, x]) => (k === 'spells' ? textList(x) : k === 'ability' ? abilityOrBlank(x) : isText(x)));
+const NESTED = {
+  speciesChoice: (v) => mapOf(v, isText),
+  classChoice: (v) => mapOf(v, isText),
+  subChoice: (v) => mapOf(v, isText),
+  bgAssign: (v) => onlyKeys(v, ['two', 'one']) && Object.values(v).every(abilityOrBlank),
+  skillPicks: (v) => mapOf(v, textList),
+  expertise: (v) => mapOf(v, textList),
+  // Magic Initiate, per spell list: { c: cantrips, s: spell, a: ability }.
+  mi: (v) => mapOf(v, (e) => isObj(e) && onlyKeys(e, ['c', 's', 'a']) && textList(e.c) && isText(e.s) && abilityOrBlank(e.a)),
+  // Eldritch Invocations: { n: name, t: target, c: cantrips, s: spells }.
+  invocations: (v) => v.length <= 50 && v.every((e) => isObj(e) && onlyKeys(e, ['n', 't', 'c', 's']) &&
+    isText(e.n) && (e.t === undefined || isText(e.t)) && textList(e.c) && textList(e.s)),
+  featNoteFor: (v) => mapOf(v, isText) && Object.keys(v).every(isSlot),
+};
 
 const HEADERS = {
   'content-type': 'application/json; charset=utf-8',
@@ -140,9 +183,14 @@ async function roleFor(env, pin) {
   const isParty = sameBytes(given, party);
   return isDm ? 'dm' : isParty ? 'party' : null;
 }
-function configured(env) {
+// '' when both PINs are usable, else what the operator must fix (no PIN in it).
+function setupProblem(env) {
   const p = env.FORGE_PARTY_PIN, d = env.FORGE_DM_PIN;
-  return typeof p === 'string' && typeof d === 'string' && p.length > 0 && d.length > 0 && p !== d;
+  if (!env.DB || typeof p !== 'string' || typeof d !== 'string' || !p || !d || p === d) return 'The party sheets are not set up yet.';
+  if (p.length < MIN_PIN_LENGTH || d.length < MIN_PIN_LENGTH) {
+    return `The party sheets are not set up yet: each PIN must be at least ${MIN_PIN_LENGTH} characters.`;
+  }
+  return '';
 }
 
 /* ---------- rate limits (D1, fixed window per hashed address) ---------- */
@@ -199,13 +247,18 @@ async function reservePinCheck(DB, who) {
   const m = mine.results[0], g = all.results[0];
   // The global count includes this check and others still in flight.
   const allowance = g.count > LIMITS.failedAuthGlobal.alarm ? LIMITS.failedAuthGlobal.perAddressUnderAlarm : LIMITS.failedAuth.max;
-  return m.count > allowance ? Math.max(1, m.reset_at - now) : 0;
+  if (m.count <= allowance) return 0;
+  // Refused without comparing: it gives its global slot back, so the global
+  // count holds only PINs that were actually compared.
+  await DB.prepare(GIVE_BACK).bind('auth-global').run();
+  return Math.max(1, m.reset_at - now);
 }
+
+const GIVE_BACK = 'UPDATE rate_limits SET count = count - 1 WHERE key = ?1 AND count > 0';
 
 // A correct PIN hands its reserved slots back: only wrong PINs count.
 async function releasePinCheck(DB, who) {
-  const give = 'UPDATE rate_limits SET count = count - 1 WHERE key = ?1 AND count > 0';
-  await DB.batch([DB.prepare(give).bind(`auth:${who}`), DB.prepare(give).bind('auth-global')]);
+  await DB.batch([DB.prepare(GIVE_BACK).bind(`auth:${who}`), DB.prepare(GIVE_BACK).bind('auth-global')]);
 }
 
 const tooMany = (seconds) => fail(429, 'Too many requests from this connection. Try again later.', { 'retry-after': String(Math.max(1, seconds)) });
@@ -227,7 +280,7 @@ function sheetProblem(sheet) {
   if (sheet.featNotes !== undefined) {
     if (!isObj(sheet.featNotes)) return 'featNotes must be an object.';
     for (const [slot, n] of Object.entries(sheet.featNotes)) {
-      if (!SLOT_RE.test(slot) || !isObj(n)) return 'featNotes holds an unknown slot.';
+      if (!isSlot(slot) || !isObj(n)) return 'featNotes holds an unknown slot.';
       const link = n.link ?? '', why = n.why ?? '';
       if (typeof link !== 'string' || link.length > 500 || (link && !/^https?:\/\//i.test(link))) return 'A feat link must be an http(s) address.';
       if (typeof why !== 'string' || why.length > 4000) return 'A feat note is too long.';
@@ -251,9 +304,21 @@ function sheetShapeProblem(sheet, level) {
     if (kindOf(val) !== want) return `The sheet field ${k} must be ${want === 'array' ? 'a list' : want === 'object' ? 'an object' : want}.`;
     if (want === 'array' && val.length > 200) return `The sheet field ${k} is too long.`;
     if (want === 'string' && val.length > 8000) return `The sheet field ${k} is too long.`;
-    if (want === 'array' && !NUMBER_ARRAYS.includes(k)) {
-      const ok = OBJECT_ARRAYS.includes(k) ? val.every(isObj) : val.every((x) => typeof x === 'string' && x.length <= 200);
-      if (!ok) return `The sheet field ${k} holds an entry of the wrong kind.`;
+    if (want === 'array' && !NUMBER_ARRAYS.includes(k) && !NESTED[k]) {
+      if (!val.every((x) => isText(x))) return `The sheet field ${k} holds an entry of the wrong kind.`;
+    }
+    const nested = k.endsWith('FeatOpts') ? featOptsOk : NESTED[k];
+    if (nested && !nested(val)) return `The sheet field ${k} holds a value the Forge does not use.`;
+    const slotField = SLOT_FIELD_RE.exec(k);
+    if (slotField) {
+      const [, , part] = slotField;
+      if (part === 'Mode' && val !== '' && !ASI_MODES.includes(val)) return `${k} is not a choice the Forge uses.`;
+      if ((part === 'BumpA' || part === 'BumpB') && !abilityOrBlank(val)) return `${k} is not an ability.`;
+      if (part === 'Feat') {
+        const name = val.replace(/\s+/g, ' ').trim();
+        if (name.length > MAX_FEAT_NAME) return `A feat name can be at most ${MAX_FEAT_NAME} characters.`;
+        if (name && !featKey(name)) return 'A feat name needs at least one letter or digit.';
+      }
     }
   }
   const rolls = sheet.rolls ?? [];
@@ -278,27 +343,67 @@ function sheetShapeProblem(sheet, level) {
   return '';
 }
 
-const slotLevel = (slot) => {
-  if (slot === 'asi') return 4;
-  const n = Number(slot.slice(3));
-  return n >= 4 ? n : null; // "asi2" is a class extra whose level depends on the class
-};
+// The level a slot arrives at for this sheet's class, or null if never.
+function slotLevel(sheet, slot) {
+  if (slot === 'asi2') return CLASS_EXTRA_ASI[sheet.cls] || null;
+  return IMPROVEMENT_SLOT_LEVELS[slot];
+}
 
-// The improvement slots the sheet has spent, with the choice and the note.
+// A feat name as one key: whitespace and case folded, every Unicode letter,
+// mark and digit kept, nothing cut. '' when it has none (see featSignature).
+function featKey(name) {
+  return String(name || '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, '');
+}
+
+// The same value whatever order its keys or list entries came in, without
+// blank entries, so only a real change counts as one.
+function canonical(v) {
+  if (Array.isArray(v)) return v.map(canonical).sort((a, b) => (JSON.stringify(a) < JSON.stringify(b) ? -1 : 1));
+  if (isObj(v)) {
+    const out = {};
+    for (const k of Object.keys(v).sort()) {
+      const x = canonical(v[k]);
+      if (x === '' || x === null || x === undefined || (Array.isArray(x) && !x.length) || (isObj(x) && !Object.keys(x).length)) continue;
+      out[k] = x;
+    }
+    return out;
+  }
+  return v;
+}
+
+// What the DM approves for a feat: the whole name (featKey) and every choice
+// that comes with it: the slot's FeatOpts (ability, skill, spells...), the
+// Magic Initiate entry for the list the name gives, and Skilled's picks. A
+// change to any of them is a new choice. A name with no letters or digits
+// (refused on save) never matches, not even itself.
+function featSignature(sheet, slot, name) {
+  const key = featKey(name);
+  if (!key) return 'feat-unkeyed:' + crypto.randomUUID();
+  const parts = { name: key, opts: canonical(sheet[slot + 'FeatOpts'] ?? {}) };
+  const list = name.startsWith('Magic Initiate') ? /\(([^)]+)\)/.exec(name) : null;
+  if (list && isObj(sheet.mi)) parts.mi = canonical(sheet.mi[list[1]] ?? {});
+  if (isObj(sheet.skillPicks)) parts.skilled = canonical(sheet.skillPicks['skilled:' + slot] ?? []);
+  return 'feat:' + JSON.stringify(parts);
+}
+
+// The improvement slots the sheet has reached and spent, with the choice and
+// the note. Slots the Forge does not use, or above the sheet's level, are
+// not choices.
 function featChoicesOf(sheet) {
   const notes = isObj(sheet.featNotes) ? sheet.featNotes : {};
+  const level = Number(sheet.level);
   const out = [];
-  for (const key of Object.keys(sheet)) {
-    const m = /^(asi\d{0,2})Mode$/.exec(key);
-    if (!m || !ASI_MODES.includes(sheet[key])) continue;
-    const slot = m[1], mode = sheet[key];
+  for (const slot of Object.keys(IMPROVEMENT_SLOT_LEVELS)) {
+    const at = slotLevel(sheet, slot);
+    const mode = sheet[slot + 'Mode'];
+    if (!at || at > level || !ASI_MODES.includes(mode)) continue;
     const a = String(sheet[slot + 'BumpA'] || ''), b = String(sheet[slot + 'BumpB'] || '');
     let kind, featName, signature;
     if (mode === 'feat') {
-      featName = String(sheet[slot + 'Feat'] || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+      featName = String(sheet[slot + 'Feat'] || '').replace(/\s+/g, ' ').trim();
       if (!featName) continue;
       kind = 'feat';
-      signature = 'feat:' + featName.toLowerCase().replace(/[^a-z0-9]+/g, '');
+      signature = featSignature(sheet, slot, featName);
     } else if (mode === 'plus2') {
       if (!ABILITY_RE.test(a)) continue;
       kind = 'asi'; featName = `+2 ${a.toUpperCase()}`; signature = 'plus2:' + a;
@@ -307,7 +412,7 @@ function featChoicesOf(sheet) {
       kind = 'asi'; featName = `+1 ${a.toUpperCase()}, +1 ${b.toUpperCase()}`; signature = 'plus1plus1:' + [a, b].sort().join(',');
     }
     const n = isObj(notes[slot]) ? notes[slot] : {};
-    out.push({ slot, level: slotLevel(slot), kind, featName, signature, link: String(n.link || ''), why: String(n.why || '') });
+    out.push({ slot, level: at, kind, featName, signature, link: String(n.link || ''), why: String(n.why || '') });
   }
   return out.sort((x, y) => x.slot.localeCompare(y.slot));
 }
@@ -331,6 +436,8 @@ function featOut(r) {
   return {
     slot: r.slot, level: r.level, kind: r.kind, featName: r.feat_name, link: r.link, why: r.why,
     status: r.status, decidedAt: r.decided_at, updatedAt: r.updated_at,
+    // The DM sends this back with a decision: it must still be the choice on the sheet.
+    signature: r.signature,
   };
 }
 
@@ -421,6 +528,9 @@ async function putSheet(DB, role, slug, request) {
   // history row and the feat_choices sync. Each later statement runs only if
   // this save's own update landed (same version, time and sheet), so a lost
   // race or a failure can never leave the sheet and its choices out of step.
+  // Two saves of the same sheet at the same version in the same millisecond
+  // both pass that check: the loser's history row is skipped (DO NOTHING),
+  // its feat_choices writes repeat the winner's exactly, and it gets 409.
   const ours = 'EXISTS (SELECT 1 FROM characters WHERE id = ?1 AND sheet_version = ?2 AND updated_at = ?3 AND sheet_json = ?4)';
   const choices = featChoicesOf(sheet);
   const results = await DB.batch([
@@ -429,7 +539,8 @@ async function putSheet(DB, role, slug, request) {
        WHERE id = ?4 AND sheet_version = ?5 RETURNING sheet_version`,
     ).bind(sheetJson, sheet.name.trim(), at, id, body.expectedVersion),
     DB.prepare(`INSERT INTO sheet_versions (character_id, version, sheet_json, saved_by, created_at)
-      SELECT ?1, ?2, ?4, ?5, ?3 WHERE ${ours}`).bind(id, version, at, sheetJson, role),
+      SELECT ?1, ?2, ?4, ?5, ?3 WHERE ${ours}
+      ON CONFLICT(character_id, version) DO NOTHING`).bind(id, version, at, sheetJson, role),
     DB.prepare(`DELETE FROM feat_choices WHERE character_id = ?1 AND slot NOT IN (SELECT value FROM json_each(?5)) AND ${ours}`)
       .bind(id, version, at, sheetJson, JSON.stringify(choices.map((c) => c.slot))),
     ...choices.map((c) => DB.prepare(
@@ -453,12 +564,20 @@ async function postFeat(DB, slug, slot, request) {
   if (error) return error;
   const status = isObj(body) ? body.status : undefined;
   if (!STATUSES.includes(status)) return fail(400, 'status must be pending, approved or rejected.');
+  // The signature of the choice the DM was looking at: the decision applies
+  // only while that is still the choice on the sheet.
+  const signature = body.signature;
+  if (typeof signature !== 'string' || !signature || signature.length > 4000) {
+    return fail(400, 'signature is required: reload the sheet and decide again.');
+  }
+  const where = 'character_id = (SELECT id FROM characters WHERE slug = ?1) AND slot = ?2';
   const row = await DB.prepare(
-    `UPDATE feat_choices SET status = ?1, decided_at = ?2, updated_at = ?3
-     WHERE character_id = (SELECT id FROM characters WHERE slug = ?4) AND slot = ?5 RETURNING *`,
-  ).bind(status, status === 'pending' ? null : nowIso(), nowIso(), slug, slot).first();
-  if (!row) return fail(404, 'That character has no choice in this slot.');
-  return json({ slug, feat: featOut(row) });
+    `UPDATE feat_choices SET status = ?3, decided_at = ?4, updated_at = ?5 WHERE ${where} AND signature = ?6 RETURNING *`,
+  ).bind(slug, slot, status, status === 'pending' ? null : nowIso(), nowIso(), signature).first();
+  if (row) return json({ slug, feat: featOut(row) });
+  const now = await DB.prepare(`SELECT * FROM feat_choices WHERE ${where}`).bind(slug, slot).first();
+  if (!now) return fail(404, 'That character has no choice in this slot.');
+  return fail(409, 'The player changed this choice after you opened it. Reload to see it, then decide again.', {}, { feat: featOut(now) });
 }
 
 export async function onRequest(context) {
@@ -470,9 +589,10 @@ export async function onRequest(context) {
     if (r.name === 'health') return json({ ok: true });
 
     const DB = env.DB;
-    if (!DB || !configured(env)) {
-      console.error('forge api: DB binding or FORGE_PARTY_PIN / FORGE_DM_PIN missing or identical');
-      return fail(503, 'The party sheets are not set up yet.');
+    const setup = setupProblem(env);
+    if (setup) {
+      console.error('forge api: DB binding or FORGE_PARTY_PIN / FORGE_DM_PIN missing, identical or shorter than ' + MIN_PIN_LENGTH);
+      return fail(503, setup);
     }
 
     // A missing or oversized PIN is refused before any D1 work.

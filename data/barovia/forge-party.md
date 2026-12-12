@@ -28,7 +28,8 @@
   only) and sends it as `Authorization: Bearer <PIN>`.
 - **Checking it:** the server compares SHA-256 digests in constant time.
 - **Errors:** no PIN or a wrong PIN gets 401. A party PIN on a DM route gets
-  403. A missing or identical pair of secrets gets 503.
+  403. A missing or identical pair of secrets gets 503, and so does a PIN
+  shorter than 8 characters ("each PIN must be at least 8 characters").
 - **Reads need a PIN too:** the site is public.
 - **Who owns a choice's status:** the server, never the sheet.
   - A save stores every `featNotes[slot].status` as pending and drops
@@ -37,6 +38,21 @@
     approved feats.
   - An approval survives later saves while the choice stays the same. A
     different feat or different ability bumps reset it to pending.
+  - "The same" is the choice's signature: the whole feat name (case and
+    spacing folded, every letter and digit in any script kept, nothing cut)
+    plus the feat's own options: `<slot>FeatOpts` (ability, skill, spells...),
+    the Magic Initiate entry in `mi` for the list the name gives, and
+    Skilled's picks (`skillPicks["skilled:<slot>"]`). Changing any of them
+    resets the approval. Feat names are capped at 120 characters and need a
+    letter or digit; a longer name, or one with no letters or digits, is
+    refused, not cut.
+  - The DM's Approve or Reject sends the signature of the choice the DM was
+    shown. If the player changed the choice since, the server answers 409,
+    nothing changes, and the panel says to Reload. A decision without a
+    signature gets 400.
+  - Only slots the Forge uses (`asi`, `asi8`, `asi12`, `asi16`, `asi19`, and
+    `asi2` for a Fighter's level 6) that the sheet's level has reached
+    become choices.
   - A note reads approved only while the sheet holds the exact choice the DM
     approved.
   - A save is one D1 batch: the sheet, its history row and its feat choices
@@ -46,15 +62,23 @@
     "Rejected by the DM".
 - **Sheets are checked on save:** every field must have the type the Forge
   gives it, rolled scores and hit point rolls must be small whole numbers,
-  and class, species and background must be ones the Forge knows. A save also
-  drops the builder's step. The page cleans a loaded sheet the same way
-  before it reads it.
+  and class, species and background must be ones the Forge knows. Nested
+  values must have the shapes the Forge reads: choice maps of text
+  (`speciesChoice`, `classChoice`, `subChoice`), lists of text
+  (`skillPicks`, `expertise`), `bgAssign` `{ two, one }` abilities,
+  invocations `{ n, t?, c: [], s: [] }`, `mi` entries `{ c: [], s, a }` and
+  feat options with only the Forge's keys. A save also drops the builder's
+  step. The page cleans a loaded sheet the same way before it reads it.
+- **A sheet the page cannot read** (it should not happen, given the checks)
+  shows "This party sheet could not be read" with Reload and Forget PIN
+  still there. Roll it back with the commands under "Restore an earlier
+  version".
 - **Limits, in D1:**
   - Address = the IPv4 address, or the IPv6 /64, hashed.
   - 10 wrong PINs per address per 15 minutes; after that every PIN from that
     address gets 429 until the window ends, the right PIN too (letting it
     through would tell a guesser which guess was right). Right PINs never
-    count.
+    count, and neither do checks refused with 429.
   - Each PIN check is counted before the PIN is compared, so a burst of
     parallel guesses cannot test more than the limit.
   - Over 60 wrong PINs across all addresses in 15 minutes, each address gets
@@ -74,7 +98,7 @@
 | `GET /api/forge/party` | party/DM | `{ role, characters: [{ slug, name, level, cls, subclass, sheetVersion, updatedAt, pendingChoices }] }` |
 | `GET /api/forge/c/:slug` | party/DM | `{ slug, name, role, sheet, sheetVersion, updatedAt, feats }` |
 | `PUT /api/forge/c/:slug/sheet` | party/DM | body `{ sheet, expectedVersion }` returns `{ sheetVersion, feats }`; a stale version gets 409 `{ sheetVersion }` |
-| `POST /api/forge/c/:slug/feat/:slot` | DM | body `{ status: approved, rejected or pending }` returns `{ feat }` |
+| `POST /api/forge/c/:slug/feat/:slot` | DM | body `{ status: approved, rejected or pending, signature }` (the `signature` from the loaded `feats[]`) returns `{ feat }`; a changed choice gets 409 `{ feat }`, a missing signature 400 |
 
 ## Routing (forge.accoworks.dev)
 
@@ -109,10 +133,37 @@ forge.accoworks.dev and under `wrangler pages dev` alike.
    `curl -s https://forge.accoworks.dev/api/forge/health` returns
    `{"ok":true}`.
 
+## Restore an earlier version (AC or the DM, by hand)
+
+Every save is kept in `sheet_versions`. To roll a sheet back to version `N`
+(replace `kaelen-nightshade` and `3` below; run the list first):
+
+1. List the versions:
+
+   ```sh
+   npx wrangler d1 execute forge --remote --command "SELECT sv.version, sv.saved_by, sv.created_at FROM sheet_versions sv JOIN characters c ON c.id = sv.character_id WHERE c.slug = 'kaelen-nightshade' ORDER BY sv.version"
+   ```
+
+2. Restore version 3 as a new version (the history keeps the bad one):
+
+   <!-- restore-command: tests/forge-api.test.mjs runs this SQL -->
+   ```sh
+   npx wrangler d1 execute forge --remote --command "UPDATE characters SET sheet_json = (SELECT sv.sheet_json FROM sheet_versions sv WHERE sv.character_id = characters.id AND sv.version = 3), sheet_version = sheet_version + 1, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE slug = 'kaelen-nightshade'; INSERT INTO sheet_versions (character_id, version, sheet_json, saved_by, created_at) SELECT id, sheet_version, sheet_json, 'dm', updated_at FROM characters WHERE slug = 'kaelen-nightshade'"
+   ```
+
+   If version 3 does not exist the UPDATE fails (`sheet_json` cannot be
+   NULL) and nothing changes.
+3. Open the sheet and press **Save to party** once, so its level-up choices
+   are rebuilt from the restored sheet. Until then an approval shows only if
+   it matches the restored choice.
+
+For a local D1 (`wrangler pages dev`), use `--local --persist-to <dir>`
+instead of `--remote`.
+
 ## Local run
 
 1. Put test PINs in `.dev.vars` (git-ignored):
-   `FORGE_PARTY_PIN=...` and `FORGE_DM_PIN=...`.
+   `FORGE_PARTY_PIN=...` and `FORGE_DM_PIN=...`, 8 characters or more.
 2. `npm run build`
 3. `node scripts/forge-seed.mjs --apply-local --persist-to /tmp/forge-d1`
 4. `npx wrangler pages dev dist --persist-to /tmp/forge-d1`

@@ -49,6 +49,16 @@ async function levelUpKaelen(env, { feat = 'War Caster', why = 'He keeps casting
   });
 }
 
+// The DM's decision on a slot, sent with the signature of the choice the DM
+// loaded (as party.js does): the server refuses it if the choice changed.
+async function dmDecide(env, status, { slot = 'asi', slug = 'kaelen-nightshade', signature } = {}) {
+  if (signature === undefined) {
+    const got = await call(env, 'GET', '/c/' + slug, { pin: DM });
+    signature = (got.json.feats.find((f) => f.slot === slot) || {}).signature;
+  }
+  return call(env, 'POST', `/c/${slug}/feat/${slot}`, { pin: DM, body: { status, signature } });
+}
+
 test('health answers without a PIN, so the routing can be checked from outside', async () => {
   const env = setup();
   const r = await call(env, 'GET', '/health');
@@ -192,7 +202,7 @@ test('featNoteFor (the approved feat name) is server-owned: a spoofed one is dro
   assert.equal(read.json.sheet.featNoteFor, undefined);
   assert.equal(read.json.sheet.featNotes.asi.status, 'pending');
 
-  await call(env, 'POST', '/c/kaelen-nightshade/feat/asi', { pin: DM, body: { status: 'approved' } });
+  await dmDecide(env, 'approved');
   read = await call(env, 'GET', '/c/kaelen-nightshade', { pin: PARTY });
   assert.deepEqual(read.json.sheet.featNoteFor, { asi: 'War Caster' });
   assert.equal(read.json.sheet.featNotes.asi.status, 'approved');
@@ -210,7 +220,7 @@ test('the party PIN trying to approve a feat gets 403 and changes nothing', asyn
 test('the DM PIN approves a feat; the sheet then reads approved, without a version bump', async () => {
   const env = setup();
   await levelUpKaelen(env);
-  const r = await call(env, 'POST', '/c/kaelen-nightshade/feat/asi', { pin: DM, body: { status: 'approved' } });
+  const r = await dmDecide(env, 'approved');
   assert.equal(r.status, 200, r.text);
   assert.equal(r.json.feat.status, 'approved');
   assert.ok(r.json.feat.decidedAt);
@@ -228,20 +238,20 @@ test('the DM can reject, and can set a decision back to pending', async () => {
   const env = setup();
   await levelUpKaelen(env);
   for (const status of ['rejected', 'pending']) {
-    const r = await call(env, 'POST', '/c/kaelen-nightshade/feat/asi', { pin: DM, body: { status } });
+    const r = await dmDecide(env, status);
     assert.equal(r.status, 200);
     assert.equal(r.json.feat.status, status);
   }
   const bad = await call(env, 'POST', '/c/kaelen-nightshade/feat/asi', { pin: DM, body: { status: 'maybe' } });
   assert.equal(bad.status, 400);
-  const none = await call(env, 'POST', '/c/kaelen-nightshade/feat/asi8', { pin: DM, body: { status: 'approved' } });
+  const none = await call(env, 'POST', '/c/kaelen-nightshade/feat/asi8', { pin: DM, body: { status: 'approved', signature: 'feat:warcaster' } });
   assert.equal(none.status, 404);
 });
 
 test('an approved feat stays approved when the player edits the note, and resets when the feat changes', async () => {
   const env = setup();
   await levelUpKaelen(env);
-  await call(env, 'POST', '/c/kaelen-nightshade/feat/asi', { pin: DM, body: { status: 'approved' } });
+  await dmDecide(env, 'approved');
 
   const same = await levelUpKaelen(env, { why: 'Reworded reason.', status: 'pending' });
   assert.equal(same.status, 200);
@@ -508,7 +518,7 @@ test('many wrong PINs across addresses raise a global alarm; a correct PIN still
 test('a failed save changes nothing: the sheet, its history and its feat choices move together', async () => {
   const env = setup();
   await levelUpKaelen(env);
-  await call(env, 'POST', '/c/kaelen-nightshade/feat/asi', { pin: DM, body: { status: 'approved' } });
+  await dmDecide(env, 'approved');
   // The feat_choices sync fails inside the save (as a D1 error would).
   const real = env.DB;
   env.DB = {
@@ -529,7 +539,7 @@ test('a failed save changes nothing: the sheet, its history and its feat choices
 test('a note reads approved only while the approved choice is the one on the sheet', async () => {
   const env = setup();
   await levelUpKaelen(env);
-  await call(env, 'POST', '/c/kaelen-nightshade/feat/asi', { pin: DM, body: { status: 'approved' } });
+  await dmDecide(env, 'approved');
   // The sheet and the feat_choices row disagree (e.g. a save that half failed before this fix).
   const row = env.DB.raw.prepare("SELECT sheet_json FROM characters WHERE slug = 'kaelen-nightshade'").get();
   const s = JSON.parse(row.sheet_json);
@@ -564,4 +574,375 @@ test('party.js cleans a loaded sheet before the Forge hydrates it: numbers only,
   });
   assert.deepEqual(JSON.parse(JSON.stringify(clean({ v: 3, rolls: x, hpRolls: { a: 1 }, pointBuy: x, assign: [x] }))),
     { v: 3, step: 0, rolls: [], hpRolls: [] });
+});
+
+/* ---------- review round 2 ---------- */
+
+// Kaelen at level 4 with a patch on top (a feat, its options, ...).
+async function saveKaelen(env, patch, pin = PARTY) {
+  const got = await call(env, 'GET', '/c/kaelen-nightshade', { pin });
+  const sheet = { ...got.json.sheet, level: 4, ...patch };
+  return call(env, 'PUT', '/c/kaelen-nightshade/sheet', { pin, body: { sheet, expectedVersion: got.json.sheetVersion } });
+}
+const featAt = async (env, slot = 'asi', pin = PARTY) =>
+  (await call(env, 'GET', '/c/kaelen-nightshade', { pin })).json.feats.find((f) => f.slot === slot);
+
+// The Forge engine and party.js's cleaner, as the browser runs them.
+async function engine() {
+  const { readFileSync } = await import('node:fs');
+  const vm = await import('node:vm');
+  const { loadForge } = await import('./support/load-forge.mjs');
+  const { D, APP } = loadForge();
+  const window = {};
+  vm.runInContext(readFileSync(new URL('../public/ravenloft-forge/party.js', import.meta.url), 'utf8'), vm.createContext({
+    window, URL, URLSearchParams, location: { href: 'https://accoworks.dev/ravenloft-forge/', search: '' },
+    document: { currentScript: null, querySelector: () => null },
+  }));
+  const clean = window.RF_PARTY_CLEAN;
+  // What the party page does with a loaded sheet, plus everything the
+  // builder and the printed sheet compute from it. Throws if the engine does.
+  function run(sheet) {
+    const r = APP.parseImport(JSON.stringify(clean(sheet)));
+    if (!r.ok) throw new Error('parseImport refused it: ' + r.error);
+    APP.setState(r.state);
+    APP.normalize();
+    const st = APP.getState();
+    APP.compute(st);
+    for (const s of APP.STEPS) APP.stepIssues(st, s.id);
+    APP.sheetHTML();
+    APP.asText();
+  }
+  return { D, APP, run };
+}
+
+test('round 2: the DM approves only the choice they saw; a changed choice gives 409 and stays pending', async () => {
+  const env = setup();
+  await levelUpKaelen(env); // War Caster, pending
+  const seen = await featAt(env, 'asi', DM);
+  assert.equal(seen.featName, 'War Caster');
+  assert.equal(typeof seen.signature, 'string');
+  assert.ok(seen.signature.length > 0);
+
+  const lucky = await levelUpKaelen(env, { feat: 'Lucky' });
+  assert.equal(lucky.status, 200);
+
+  for (const status of ['approved', 'rejected']) {
+    const r = await dmDecide(env, status, { signature: seen.signature });
+    assert.equal(r.status, 409, `${status} with the old signature: ${r.text}`);
+  }
+  const now = await featAt(env);
+  assert.equal(now.featName, 'Lucky');
+  assert.equal(now.status, 'pending');
+  assert.equal(now.decidedAt, null);
+  const sheet = (await kaelen(env)).sheet;
+  assert.equal(sheet.featNotes.asi.status, 'pending');
+  assert.equal(sheet.featNoteFor, undefined);
+
+  // Without a signature the decision is refused outright (no old clients: unreleased).
+  const bare = await call(env, 'POST', '/c/kaelen-nightshade/feat/asi', { pin: DM, body: { status: 'approved' } });
+  assert.equal(bare.status, 400);
+  for (const signature of ['', 7, null, ['x']]) {
+    const r = await call(env, 'POST', '/c/kaelen-nightshade/feat/asi', { pin: DM, body: { status: 'approved', signature } });
+    assert.equal(r.status, 400, JSON.stringify(signature));
+  }
+  assert.equal((await featAt(env)).status, 'pending');
+
+  // With the signature of what is on the sheet now, it goes through.
+  const ok = await dmDecide(env, 'approved');
+  assert.equal(ok.status, 200, ok.text);
+  assert.equal(ok.json.feat.featName, 'Lucky');
+  assert.equal(ok.json.feat.status, 'approved');
+});
+
+test('round 2: a feat name in another script keeps its own signature (no collapse to empty)', async () => {
+  const env = setup();
+  assert.equal((await levelUpKaelen(env, { feat: 'Ωμέγα' })).status, 200);
+  assert.equal((await dmDecide(env, 'approved')).status, 200);
+  // Case and spacing alone are the same choice.
+  const same = await levelUpKaelen(env, { feat: '  ΩΜΈΓΑ ' });
+  assert.equal(same.status, 200, same.text);
+  assert.equal(same.json.feats[0].status, 'approved');
+  const other = await levelUpKaelen(env, { feat: 'Δέλτα' });
+  assert.equal(other.status, 200, other.text);
+  assert.equal(other.json.feats[0].featName, 'Δέλτα');
+  assert.equal(other.json.feats[0].status, 'pending');
+  assert.equal((await kaelen(env)).sheet.featNotes.asi.status, 'pending');
+});
+
+test('round 2: a feat name over 120 characters is refused, not cut; the whole name counts', async () => {
+  const env = setup();
+  const name = 'Feat of ' + 'x'.repeat(112); // 120 characters
+  assert.equal(name.length, 120);
+  assert.equal((await levelUpKaelen(env, { feat: name })).status, 200);
+  assert.equal((await dmDecide(env, 'approved')).status, 200);
+  // Same first 120 characters, a different tail: refused, the approval stays on the real name.
+  const longer = await levelUpKaelen(env, { feat: name + ' and a different tail' });
+  assert.equal(longer.status, 400, longer.text);
+  const kept = await featAt(env);
+  assert.equal(kept.featName, name);
+  assert.equal(kept.status, 'approved');
+  // The last character of a 120-character name still matters.
+  const last = await levelUpKaelen(env, { feat: name.slice(0, -1) + 'y' });
+  assert.equal(last.status, 200, last.text);
+  assert.equal(last.json.feats[0].status, 'pending');
+  // A later slot is capped the same way.
+  const later = await saveKaelen(env, { level: 4, asi8Mode: 'feat', asi8Feat: 'y'.repeat(121) });
+  assert.equal(later.status, 400);
+});
+
+test('round 2: a feat name with no letters or digits is refused', async () => {
+  const env = setup();
+  for (const feat of ['!!!', '—', '()']) {
+    const r = await levelUpKaelen(env, { feat });
+    assert.equal(r.status, 400, feat);
+  }
+});
+
+test("round 2: changing a feat's options resets the approval; the same options do not", async () => {
+  const env = setup();
+  const cases = [
+    ['Resilient ability', { asiMode: 'feat', asiFeat: 'Resilient', asiFeatOpts: { ability: 'con' } }, { asiFeatOpts: { ability: 'wis' } }],
+    ['Ritual Caster spells', { asiMode: 'feat', asiFeat: 'Ritual Caster', asiFeatOpts: { ability: 'cha', spells: ['Find Familiar', 'Alarm'] } },
+      { asiFeatOpts: { ability: 'cha', spells: ['Find Familiar', 'Comprehend Languages'] } }],
+    ['Magic Initiate spells', { asiMode: 'feat', asiFeat: 'Magic Initiate (Wizard)', mi: { Wizard: { c: ['Friends', 'Light'], s: 'Mage Armor', a: 'int' } } },
+      { mi: { Wizard: { c: ['Friends', 'Light'], s: 'Shield', a: 'int' } } }],
+    ['Magic Initiate ability', { asiMode: 'feat', asiFeat: 'Magic Initiate (Wizard)', mi: { Wizard: { c: ['Friends', 'Light'], s: 'Mage Armor', a: 'int' } } },
+      { mi: { Wizard: { c: ['Friends', 'Light'], s: 'Mage Armor', a: 'cha' } } }],
+    ['Skilled picks', { asiMode: 'feat', asiFeat: 'Skilled', skillPicks: { 'skilled:asi': ['Arcana', 'History', 'Nature'] } },
+      { skillPicks: { 'skilled:asi': ['Arcana', 'History', 'Stealth'] } }],
+  ];
+  for (const [label, first, change] of cases) {
+    const base = (await kaelen(env)).sheet;
+    const r1 = await saveKaelen(env, { ...first, skillPicks: { ...base.skillPicks, ...(first.skillPicks || {}) }, featNotes: {} });
+    assert.equal(r1.status, 200, `${label}: ${r1.text}`);
+    assert.equal((await dmDecide(env, 'approved')).status, 200, label);
+    // The same options again, keys in another order: still approved.
+    const reordered = JSON.parse(JSON.stringify(first, (k, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).reverse()) : v)));
+    const r2 = await saveKaelen(env, { ...reordered, skillPicks: { ...base.skillPicks, ...(first.skillPicks || {}) } });
+    assert.equal(r2.status, 200, `${label}: ${r2.text}`);
+    assert.equal(r2.json.feats[0].status, 'approved', `${label}: same options keep the approval`);
+    const r3 = await saveKaelen(env, { ...first, ...change, skillPicks: { ...base.skillPicks, ...(change.skillPicks || first.skillPicks || {}) } });
+    assert.equal(r3.status, 200, `${label}: ${r3.text}`);
+    assert.equal(r3.json.feats[0].status, 'pending', `${label}: changed options reset the approval`);
+  }
+});
+
+test('round 2: nested sheet values must have the shapes the Forge reads', async () => {
+  const env = setup();
+  const base = (await kaelen(env)).sheet;
+  const bad = [
+    ['invocation name not text', { invocations: [{ n: 7, t: '', c: [], s: [] }] }],
+    ['invocation cantrips not a list', { invocations: [{ n: 'Pact of the Tome', t: '', c: 'Guidance', s: [] }] }],
+    ['invocation spells hold an object', { invocations: [{ n: 'Pact of the Tome', t: '', c: [], s: [{}] }] }],
+    ['invocation target not text', { invocations: [{ n: 'Agonizing Blast', t: 5, c: [], s: [] }] }],
+    ['invocation target an object', { invocations: [{ n: 'Agonizing Blast', t: {}, c: [], s: [] }] }],
+    ['invocation without lists', { invocations: [{ n: 'Agonizing Blast' }] }],
+    ['invocation with a null in its list', { invocations: [{ n: 'Pact of the Tome', t: '', c: [null], s: [] }] }],
+    ['invocation with an unknown key', { invocations: [{ n: 'Agonizing Blast', t: '', c: [], s: [], x: 1 }] }],
+    ['mi entry text', { mi: { Wizard: 'x' } }],
+    ['mi entry null', { mi: { Wizard: null } }],
+    ['mi cantrips text', { mi: { Wizard: { c: 'Friends', s: '', a: 'int' } } }],
+    ['mi spell a list', { mi: { Wizard: { c: [], s: ['Shield'], a: 'int' } } }],
+    ['mi ability unknown', { mi: { Wizard: { c: [], s: '', a: 'luck' } } }],
+    ['mi nested object', { mi: { Wizard: { c: [], s: '', a: 'int', x: { y: 1 } } } }],
+    ['speciesChoice value a list', { speciesChoice: { lineage: ['High Elf'] } }],
+    ['speciesChoice value null', { speciesChoice: { lineage: null } }],
+    ['classChoice value an object', { classChoice: { order: {} } }],
+    ['subChoice value a number', { subChoice: { pick: 3 } }],
+    ['bgAssign value an object', { bgAssign: { two: {}, one: 'int' } }],
+    ['bgAssign unknown key', { bgAssign: { two: 'cha', one: 'int', three: 'str' } }],
+    ['bgAssign unknown ability', { bgAssign: { two: 'luck', one: 'int' } }],
+    ['skillPicks value text', { skillPicks: { class: 'Insight' } }],
+    ['skillPicks value holds an object', { skillPicks: { class: [{}] } }],
+    ['expertise value null', { expertise: { class: null } }],
+    ['FeatOpts ability a list', { asiMode: 'feat', asiFeat: 'Resilient', asiFeatOpts: { ability: ['con'] } }],
+    ['FeatOpts spells text', { asiMode: 'feat', asiFeat: 'Ritual Caster', asiFeatOpts: { spells: 'Alarm' } }],
+    ['FeatOpts spells hold an object', { asiMode: 'feat', asiFeat: 'Ritual Caster', asiFeatOpts: { spells: [{}] } }],
+    ['FeatOpts unknown key', { asiMode: 'feat', asiFeat: 'Resilient', asiFeatOpts: { nested: { a: 1 } } }],
+    ['later FeatOpts spells text', { level: 6, cls: 'Fighter', asi2Mode: 'feat', asi2Feat: 'Ritual Caster', asi2FeatOpts: { spells: 'Alarm' } }],
+    ['featNoteFor value an object', { featNoteFor: { asi: {} } }],
+    ['too many keys in a choice map', { speciesChoice: Object.fromEntries(Array.from({ length: 60 }, (_, i) => ['k' + i, 'v'])) }],
+  ];
+  for (const [label, patch] of bad) {
+    const r = await putKaelen(env, { ...base, level: 4, ...patch });
+    assert.equal(r.status, 400, `${label}: ${r.text}`);
+  }
+  assert.equal((await kaelen(env)).sheetVersion, 1, 'nothing was saved');
+});
+
+test('round 2: every shape the server accepts loads in the Forge engine without throwing', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { loadFixtures } = await import('./support/load-forge.mjs');
+  const { run } = await engine();
+  const env = setup();
+  const sheets = [];
+  for (const slug of ROSTER) sheets.push([slug, slug, (await call(env, 'GET', '/c/' + slug, { pin: PARTY })).json.sheet]);
+  for (const fx of loadFixtures()) sheets.push(['fixture ' + fx.slug, 'kaelen-nightshade', fx.sheet]);
+  const silas = JSON.parse(readFileSync(new URL('./fixtures/character-forge/silas-crane.json', import.meta.url), 'utf8'));
+  sheets.push(['fixture silas-crane', 'silas-crane', silas.sheet]);
+  const k = sheets.find((s) => s[0] === 'kaelen-nightshade')[2];
+  const shaped = [
+    ['Resilient with its ability', { level: 4, asiMode: 'feat', asiFeat: 'Resilient', asiFeatOpts: { ability: 'con' } }],
+    ['Ritual Caster with rituals', { level: 4, asiMode: 'feat', asiFeat: 'Ritual Caster', asiFeatOpts: { ability: 'cha', spells: ['Find Familiar', 'Alarm'] } }],
+    ['Magic Initiate with its spells', { level: 4, asiMode: 'feat', asiFeat: 'Magic Initiate (Wizard)', mi: { Wizard: { c: ['Friends', 'Light'], s: 'Mage Armor', a: 'int' } } }],
+    ['Skilled with its picks', { level: 4, asiMode: 'feat', asiFeat: 'Skilled', skillPicks: { ...k.skillPicks, 'skilled:asi': ['Arcana', 'History', 'Nature'] } }],
+    ['Pact of the Tome with its lists', { invocations: [{ n: 'Pact of the Tome', t: '', c: ['Guidance', 'Light', 'Thaumaturgy'], s: ['Find Familiar', 'Alarm'] }] }],
+    ['an invocation with no target key', { invocations: [{ n: 'Armor of Shadows', c: [], s: [] }] }],
+    ['a typed-in feat with a note', { level: 4, asiMode: 'feat', asiFeat: 'Gift of the Metallic Dragon', featNotes: { asi: { link: 'https://5e.tools/feats.html', why: 'Because.' } } }],
+    ['a Fighter 6 with both improvements', { level: 6, cls: 'Fighter', subclass: '', asiMode: 'plus2', asiBumpA: 'str', asi2Mode: 'feat', asi2Feat: 'Tough', asi2FeatOpts: {} }],
+    ['an empty FeatOpts with blank fields', { level: 4, asiMode: 'feat', asiFeat: 'Resilient', asiFeatOpts: { ability: '', spells: [] } }],
+  ];
+  for (const [label, patch] of shaped) sheets.push([label, 'kaelen-nightshade', { ...k, ...patch }]);
+
+  for (const [label, slug, sheet] of sheets) {
+    const cur = (await call(env, 'GET', '/c/' + slug, { pin: PARTY })).json;
+    const put = await call(env, 'PUT', `/c/${slug}/sheet`, { pin: PARTY, body: { sheet, expectedVersion: cur.sheetVersion } });
+    assert.equal(put.status, 200, `${label}: ${put.text}`);
+    const stored = (await call(env, 'GET', '/c/' + slug, { pin: PARTY })).json.sheet;
+    assert.doesNotThrow(() => run(stored), `${label} loads in the engine`);
+  }
+});
+
+test('round 2: malformed nested values are either refused or load in the engine without throwing', async () => {
+  const { run } = await engine();
+  const env = setup();
+  const base = { ...(await kaelen(env)).sheet, level: 4, asiMode: 'feat', asiFeat: 'Magic Initiate (Wizard)' };
+  const junk = [null, 'x', 5, true, [], ['x'], [null], [{}], [['x']], {}, { a: null }, { a: 'x' }, { a: 5 }, { a: ['x'] }, { a: [null] },
+    { a: {} }, { a: { b: { c: 1 } } }, { a: { c: 'x', s: [], a: 'int' } }, { lineage: ['High Elf'] }, { two: {} }, { class: 'Insight' },
+    { Wizard: 'x' }, { Wizard: { c: 'Friends', s: '', a: 'int' } }, { Wizard: { c: [], s: [], a: 'int' } }, { Wizard: { c: [{}], s: '', a: 'int' } },
+    { ability: ['con'] }, { spells: 'Alarm' }, { spells: [{}] }, [{ n: 'Pact of the Tome', c: 'x', s: [] }], [{ n: 'Pact of the Tome' }],
+    [{ n: {}, c: [], s: [] }], [{ n: 'Agonizing Blast', t: [], c: [], s: [] }]];
+  const fields = ['speciesChoice', 'classChoice', 'subChoice', 'bgAssign', 'skillPicks', 'expertise', 'mi', 'invocations',
+    'asiFeatOpts', 'asi2FeatOpts', 'featNotes', 'featNoteFor', 'assign', 'pointBuy', 'cantrips', 'masteries'];
+  let accepted = 0, refused = 0, version = 1;
+  for (const field of fields) {
+    for (const value of junk) {
+      const label = `${field} = ${JSON.stringify(value)}`;
+      const r = await putKaelen(env, { ...base, [field]: value }, version);
+      if (r.status === 400) { refused++; continue; }
+      assert.equal(r.status, 200, `${label}: ${r.status} ${r.text}`);
+      accepted++;
+      version = r.json.sheetVersion;
+      const stored = (await kaelen(env)).sheet;
+      assert.doesNotThrow(() => run(stored), `${label} was accepted, so the engine must load it`);
+    }
+  }
+  assert.ok(refused > 0 && accepted > 0, `refused ${refused}, accepted ${accepted}`);
+});
+
+test('round 2: a refused (429) PIN check does not count toward the global alarm', async () => {
+  const env = setup();
+  const { alarm } = LIMITS.failedAuthGlobal;
+  const ip = '198.51.100.90';
+  for (let i = 0; i < alarm + 20; i++) await call(env, 'GET', '/party', { pin: 'hammer' + i, ip });
+  const other = '198.51.100.91';
+  const tries = [];
+  for (let i = 0; i < LIMITS.failedAuth.max; i++) tries.push((await call(env, 'GET', '/party', { pin: 'other' + i, ip: other })).status);
+  assert.equal(tries.filter((s) => s === 401).length, LIMITS.failedAuth.max, `another address keeps its full allowance: ${tries}`);
+  assert.equal((await call(env, 'GET', '/party', { pin: 'again', ip })).status, 429, 'the hammering address is still locked');
+});
+
+test('round 2: PINs shorter than 8 characters are refused with 503 and a clear message', async () => {
+  for (const env of [setup({ FORGE_PARTY_PIN: '1234567' }), setup({ FORGE_DM_PIN: 'short' })]) {
+    const pin = env.FORGE_PARTY_PIN.length < 8 ? env.FORGE_PARTY_PIN : env.FORGE_DM_PIN;
+    const r = await call(env, 'GET', '/party', { pin });
+    assert.equal(r.status, 503);
+    assert.match(r.json.error, /at least 8 characters/);
+    assert.ok(!r.text.includes(pin));
+  }
+  const ok = setup({ FORGE_PARTY_PIN: '12345678', FORGE_DM_PIN: 'abcdefgh' });
+  assert.equal((await call(ok, 'GET', '/party', { pin: '12345678' })).status, 200);
+});
+
+test('round 2: two saves of the same version in the same millisecond give one 200 and one 409, never 500', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-12T10:00:00.000Z') });
+  const env = setup();
+  const base = (await kaelen(env)).sheet;
+  const real = env.DB;
+  // Hold each save's batch until both saves have read the version.
+  const held = [];
+  env.DB = {
+    ...real,
+    batch(stmts) {
+      if (!/UPDATE characters SET sheet_json/.test(stmts[0].sql)) return real.batch(stmts);
+      return new Promise((resolve, reject) => {
+        held.push(() => real.batch(stmts).then(resolve, reject));
+        // Then run them one after the other, as D1 does (the fake cannot nest transactions).
+        if (held.length === 2) held.reduce((p, go) => p.then(go), Promise.resolve());
+      });
+    },
+  };
+  const [a, b] = await Promise.all([putKaelen(env, base, 1), putKaelen(env, base, 1)]);
+  assert.deepEqual([a.status, b.status].sort(), [200, 409], `${a.text} / ${b.text}`);
+  env.DB = real;
+  const hist = env.DB.raw.prepare("SELECT version FROM sheet_versions sv JOIN characters c ON c.id = sv.character_id WHERE c.slug = 'kaelen-nightshade' ORDER BY version").all();
+  assert.deepEqual(hist.map((h) => h.version), [1, 2]);
+  assert.equal((await kaelen(env)).sheetVersion, 2);
+});
+
+test('round 2: only improvement slots the character has reached, with names the Forge uses, become choices', async () => {
+  const env = setup();
+  const level1 = await saveKaelen(env, { level: 1, hpRolls: [], asiMode: 'feat', asiFeat: 'Lucky' });
+  assert.equal(level1.status, 200, level1.text);
+  assert.deepEqual(level1.json.feats, [], 'a level 1 sheet has no level 4 improvement');
+
+  const level4 = await saveKaelen(env, { level: 4, asiMode: 'feat', asiFeat: 'Lucky', asi8Mode: 'feat', asi8Feat: 'Tough', asi2Mode: 'feat', asi2Feat: 'Alert' });
+  assert.equal(level4.status, 200, level4.text);
+  assert.deepEqual(level4.json.feats.map((f) => [f.slot, f.level]), [['asi', 4]], 'no level 8 slot at level 4, no Fighter extra on a Warlock');
+
+  const fighter = await saveKaelen(env, { level: 6, cls: 'Fighter', subclass: '', invocations: [], asiMode: 'plus2', asiBumpA: 'str', asi2Mode: 'feat', asi2Feat: 'Alert' });
+  assert.equal(fighter.status, 200, fighter.text);
+  assert.deepEqual(fighter.json.feats.map((f) => [f.slot, f.level, f.kind]), [['asi', 4, 'asi'], ['asi2', 6, 'feat']]);
+
+  const unknown = await saveKaelen(env, { level: 4, asi3Mode: 'feat', asi3Feat: 'Lucky' });
+  assert.equal(unknown.status, 400, 'a slot the Forge never uses is refused');
+});
+
+test("round 2: the server's improvement slots and class extras match the Forge's own", async () => {
+  const api = await import('../functions/api/forge/[[path]].js');
+  const { D } = await engine();
+  const slots = [...D.ASI_LEVELS].map((l, i) => (i === 0 ? 'asi' : 'asi' + l)).concat(['asi2']);
+  assert.deepEqual(Object.keys(api.IMPROVEMENT_SLOT_LEVELS).sort(), slots.sort());
+  D.ASI_LEVELS.forEach((l, i) => assert.equal(api.IMPROVEMENT_SLOT_LEVELS[i === 0 ? 'asi' : 'asi' + l], l));
+  const extras = Object.fromEntries(Object.entries(D.CLASSES).filter(([, c]) => c.extraASI).map(([n, c]) => [n, c.extraASI]));
+  assert.deepEqual({ ...api.CLASS_EXTRA_ASI }, extras);
+});
+
+test('round 2: the documented restore command rolls a broken sheet back to an earlier version', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { run } = await engine();
+  const doc = readFileSync(new URL('../data/barovia/forge-party.md', import.meta.url), 'utf8');
+  const block = doc.slice(doc.indexOf('<!-- restore-command'));
+  const sql = /--command "([^"]+)"/.exec(block)[1];
+  assert.match(sql, /version = 3\b/);
+  assert.match(sql, /slug = 'kaelen-nightshade'/);
+
+  const env = setup();
+  await levelUpKaelen(env); // v2
+  const v3 = await saveKaelen(env, { appearance: 'Scar over the left eye.' });
+  assert.equal(v3.json.sheetVersion, 3);
+  const good = (await kaelen(env)).sheet;
+  // A broken v4, written straight into D1 (the API itself refuses it).
+  const raw = env.DB.raw;
+  const row = raw.prepare("SELECT id, sheet_json FROM characters WHERE slug = 'kaelen-nightshade'").get();
+  const bad = JSON.stringify({ ...JSON.parse(row.sheet_json), mi: { Wizard: 'not an entry' } });
+  raw.prepare("UPDATE characters SET sheet_json = ?, sheet_version = 4 WHERE id = ?").run(bad, row.id);
+  raw.prepare("INSERT INTO sheet_versions (character_id, version, sheet_json, saved_by, created_at) VALUES (?, 4, ?, 'party', 'x')").run(row.id, bad);
+  assert.throws(() => run(JSON.parse(bad)), 'the broken sheet throws in the engine');
+
+  // A version that does not exist changes nothing.
+  assert.throws(() => raw.exec(sql.replace('version = 3', 'version = 99')));
+  assert.equal((await kaelen(env)).sheetVersion, 4);
+
+  raw.exec(sql);
+  const restored = await kaelen(env);
+  assert.equal(restored.sheetVersion, 5);
+  assert.deepEqual(restored.sheet, good);
+  assert.doesNotThrow(() => run(restored.sheet));
+  const hist = raw.prepare('SELECT version, saved_by FROM sheet_versions WHERE character_id = ? ORDER BY version').all(row.id);
+  assert.deepEqual(hist.map((h) => [h.version, h.saved_by]), [[1, 'seed'], [2, 'party'], [3, 'party'], [4, 'party'], [5, 'dm']]);
+  // The page can save on top of it.
+  const next = await putKaelen(env, restored.sheet, 5);
+  assert.equal(next.status, 200, next.text);
+  assert.equal(next.json.sheetVersion, 6);
 });
