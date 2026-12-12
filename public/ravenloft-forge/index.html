@@ -5718,13 +5718,6 @@ var RF_APP = (function (D) {
     }
     return d[a.length][b.length];
   }
-  /* How many edits still count as a typo, by the shorter name's letters:
-     none below 10, 1 up to 15, 2 from 16. Short names are too close to each
-     other ("Charmer", "Charger") for any edit to be safe. */
-  function typoAllowance(ka, kb) {
-    var n = Math.min(ka.length, kb.length);
-    return n >= 16 ? 2 : (n >= 10 ? 1 : 0);
-  }
   /* How many edits a name may be from a known feat to be read as that feat:
      1, or 2 from 16 letters. Short names (under 10 letters) are close to
      other real names, so there the one edit must look like a slip: the
@@ -5761,21 +5754,17 @@ var RF_APP = (function (D) {
     });
     return tie ? '' : best;
   }
-  function parenKey(name) { var m = /\(([^)]*)\)/.exec(String(name || '')); return m ? featKey(m[1]) : null; }
-  /* Whether a new name is the same feat as the old one. Names compare by
-     their letters and digits. Known feats are matched first: if either name
-     is, or is a typo of, a feat the builder knows, both must be that same
-     feat. Otherwise names whose parentheticals differ are different feats,
-     and the rest match within the typo allowance. */
+  /* Whether a new name is the same feat as the old one, so it keeps the DM
+     status: equal by letters and digits (case, spacing and punctuation do
+     not count), or both names are, or are a typo of, the same 2024 PHB feat.
+     Any other change, a typo of a custom or other-book feat included, is a
+     different feat. */
   function sameFeatName(a, b) {
     var ka = featKey(a), kb = featKey(b);
     if (!ka || !kb) return false;
     if (ka === kb) return true;
-    var na = nearestKnownFeat(a), nb = nearestKnownFeat(b);
-    if (na || nb) return na === nb;
-    var pa = parenKey(a), pb = parenKey(b);
-    if (pa !== null && pb !== null && pa !== pb) return false;
-    return editDistance(ka, kb) <= typoAllowance(ka, kb);
+    var na = nearestKnownFeat(a);
+    return !!na && isFeat(na) && na === nearestKnownFeat(b);
   }
   /* Whether a link points at this feat: the builder's own link for it, or a
      5e.tools style "#feat%20name_source" page anchor naming it. */
@@ -5788,14 +5777,13 @@ var RF_APP = (function (D) {
   }
   /* The feat typed or picked for an improvement slot, resolved to the feat
      the builder knows it is (canonicalFeatName). Changing the feat drops its
-     old choices. The note follows one rule. The new name is compared with
-     the name the DM approved while the note is approved (so small edits
-     cannot chain the approval onto another feat), or with the previous name
-     while it is pending (so a draft note survives a run of small fixes).
-     The same feat (sameFeatName) keeps the why-note, the DM status and the
-     link; a different feat clears the why-note, resets the status to
-     pending and keeps the link only if it points at the new feat. A builder
-     link always follows the name. */
+     old choices. A new name keeps the why-note. The DM status stays only for
+     the same feat (sameFeatName), compared with the name the DM approved, so
+     small edits cannot chain the approval onto another feat; any other name
+     resets it to pending. The link is kept if it names the new feat, or if
+     the feat is the same and the link was typed; otherwise it becomes the
+     builder's link for the new feat, or empty. Clearing the name clears the
+     note, as the feat is gone. */
   function setImprovementFeat(slot, value) {
     if (!has(IMPROVEMENT_SLOTS, slot)) return;
     var name = canonicalFeatName(value), before = S[slot + 'Feat'] || '';
@@ -5805,16 +5793,11 @@ var RF_APP = (function (D) {
     clearPick(skilledKey(slot));
     var n = featNoteRef(S, slot), approved = n.status === 'approved';
     var saved = isPlainObject(S.featNoteFor) && typeof S.featNoteFor[slot] === 'string' ? S.featNoteFor[slot] : '';
-    var anchor = approved && saved ? saved : before;
-    if (sameFeatName(anchor, name)) {
-      if (approved) featNoteAnchors(S)[slot] = anchor;
-      if (!n.link || n.link === featLink(before)) n.link = featLink(name) || n.link;
-    } else {
-      n.status = 'pending';
-      n.why = '';
-      if (!linkNamesFeat(n.link, name)) n.link = featLink(name);
-      dropAnchor(S, slot);
-    }
+    var same = sameFeatName(approved && saved ? saved : before, name);
+    if (!name) n.why = '';
+    if (!same) { n.status = 'pending'; dropAnchor(S, slot); }
+    var typed = n.link && n.link !== featLink(before);
+    if (!linkNamesFeat(n.link, name) && !(same && typed)) n.link = featLink(name);
     pruneSkillPicks(); pruneExpertise(); pruneSpellPicks(); pruneFeatPicks(); pruneGear();
   }
   /* "slot.field" with field link, why or status. */

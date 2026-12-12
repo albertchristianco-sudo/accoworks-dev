@@ -717,11 +717,11 @@ test('Import JSON refuses files it cannot read, with a reason', () => {
 
 /* ---------- Follow-up: the feat note when the feat name changes ---------- */
 
-// Rule: a name that is the same feat apart from case, spacing, punctuation or
-// a small typo keeps the note, the DM status and the link. A different feat
-// clears the note, resets the status to pending and drops a link that does not
-// point at the new feat. Two different feats the builder knows are never
-// treated as a typo of each other.
+// Rule (as changed in round 5, see there): a new name always keeps the
+// why-note. The same feat (case, spacing, punctuation, or a typo of the same
+// PHB feat) keeps the DM status and the link; any other name resets the
+// status to pending and drops a link that does not point at the new feat. Two
+// different feats the builder knows are never treated as a typo of each other.
 const GIANT_LINK = 'https://5e.tools/feats.html#ember%20of%20the%20fire%20giant_bmt';
 function noteFor(feat, note, level = 4) {
   const st = setLevel(boot(fixture('baldwin-eisenstrom').sheet), level);
@@ -734,10 +734,12 @@ function noteFor(feat, note, level = 4) {
 const asiNote = () => clone(APP.getState().featNotes.asi);
 
 test('fixing a typo in a feat name keeps the note, the status and the link', () => {
+  // Round 5: Ember is not a PHB feat, so a typo fix resets the approval.
   noteFor('Ember of the Fire Gaint', { why: 'Her mother was a fire giant.', status: 'approved', link: GIANT_LINK });
   APP.setImprovementFeat('asi', 'Ember of the Fire Giant');
   assert.equal(APP.getState().asiFeat, 'Ember of the Fire Giant');
-  assert.deepEqual(asiNote(), { why: 'Her mother was a fire giant.', status: 'approved', link: GIANT_LINK });
+  assert.deepEqual(asiNote(), { why: 'Her mother was a fire giant.', status: 'pending', link: GIANT_LINK });
+  APP.setFeatNote('asi.status', 'approved');
   APP.setImprovementFeat('asi', 'ember of the fire-giant ');
   assert.deepEqual(asiNote(), { why: 'Her mother was a fire giant.', status: 'approved', link: GIANT_LINK });
 });
@@ -755,18 +757,18 @@ test('a typo fixed into a feat the builder knows keeps the note and gains its li
 test('switching to a different feat clears the note, resets the status and drops a stale link', () => {
   noteFor('Ember of the Fire Giant', { why: 'Her mother was a fire giant.', status: 'approved', link: GIANT_LINK });
   APP.setImprovementFeat('asi', 'Moonblade Adept');
-  assert.deepEqual(asiNote(), { why: '', status: 'pending', link: '' });
+  assert.deepEqual(asiNote(), { why: 'Her mother was a fire giant.', status: 'pending', link: '' });
   // A feat the builder links to gets its own link in place of the stale one.
   noteFor('Ember of the Fire Giant', { why: 'x', status: 'approved', link: GIANT_LINK });
   APP.setImprovementFeat('asi', 'Fury of the Frost Giant');
-  assert.deepEqual(asiNote(), { why: '', status: 'pending', link: 'https://5e.tools/feats.html#fury%20of%20the%20frost%20giant_bgg' });
+  assert.deepEqual(asiNote(), { why: 'x', status: 'pending', link: 'https://5e.tools/feats.html#fury%20of%20the%20frost%20giant_bgg' });
 });
 
 test('a typed link that already points at the new feat survives the switch', () => {
   const frost = 'https://5e.tools/feats.html#moonblade%20adept_hb';
   noteFor('Ember of the Fire Giant', { why: 'x', status: 'approved', link: frost });
   APP.setImprovementFeat('asi', 'Moonblade Adept');
-  assert.deepEqual(asiNote(), { why: '', status: 'pending', link: frost });
+  assert.deepEqual(asiNote(), { why: 'x', status: 'pending', link: frost });
 });
 
 test('between two feats the builder knows, the note resets and the link follows', () => {
@@ -774,7 +776,7 @@ test('between two feats the builder knows, the note resets and the link follows'
   assert.match(asiNote().link, /#alert_xphb$/);
   APP.setImprovementFeat('asi', 'Tough');
   const n = asiNote();
-  assert.equal(n.why, '');
+  assert.equal(n.why, 'Always watching.');
   assert.equal(n.status, 'pending');
   assert.match(n.link, /#tough_xphb$/);
 });
@@ -785,7 +787,7 @@ test('no two known feats count as a typo of each other', () => {
     if (a !== b) assert.equal(APP.sameFeatName(a, b), false, `${a} / ${b}`);
   }
   assert.equal(APP.sameFeatName('Alert', 'alert.'), true);
-  assert.equal(APP.sameFeatName('Ember of the Fire Gaint', 'Ember of the Fire Giant'), true);
+  assert.equal(APP.sameFeatName('Ember of the Fire Gaint', 'Ember of the Fire Giant'), false);
   assert.equal(APP.sameFeatName('Ember of the Fire Giant', 'Fury of the Frost Giant'), false);
   assert.equal(APP.sameFeatName('Ember of the Fire Giant', ''), false);
 });
@@ -903,7 +905,9 @@ test('a loosely typed PHB feat gets its calculation, prerequisite and duplicate 
 
 /* ---------- Fix round 3: the typo rule ---------- */
 
-// The new rule: names are compared as letters and digits only. A name is
+// Superseded in round 5 for the status and note (see there); the resolving
+// of typed names below still holds. The round 3 rule: names are compared as
+// letters and digits only. A name is
 // first matched to the known feat it equals, or is a typo of (up to 1 edit in
 // a name of 10 to 15 letters, 2 in 16 or more, none below 10; a swap of two
 // neighbouring letters is one edit). If either name
@@ -917,7 +921,7 @@ test('a typo that lands on a different known feat is a switch', () => {
   APP.setImprovementFeat('asi', 'Charger');
   assert.equal(APP.getState().asiFeat, 'Charger');
   const n = asiNote();
-  assert.equal(n.why, '');
+  assert.equal(n.why, 'Smooth talker.');
   assert.equal(n.status, 'pending');
   assert.match(n.link, /#charger_xphb$/);
   assert.equal(APP.sameFeatName('Charmer', 'Charger'), false);
@@ -927,7 +931,7 @@ test('a typo that lands on a different known feat is a switch', () => {
 test('a different parenthetical is a different feat', () => {
   noteFor('Resilient (Con)', { why: 'Tough as nails.', status: 'approved', link: 'https://example.com/res' });
   APP.setImprovementFeat('asi', 'Resilient (Cha)');
-  assert.deepEqual(asiNote(), { why: '', status: 'pending', link: '' });
+  assert.deepEqual(asiNote(), { why: 'Tough as nails.', status: 'pending', link: '' });
   assert.equal(APP.sameFeatName('Resilient (Con)', 'Resilient (Cha)'), false);
   assert.equal(APP.sameFeatName('Magic Initiate (Cleric)', 'Magic Initiate (Wizard)'), false);
 });
@@ -937,35 +941,45 @@ test('small edits cannot chain the approval onto a different feat', () => {
   for (const step of ['Luckyy', 'Luckyyzz', 'Plucyyzz']) APP.setImprovementFeat('asi', step);
   const n = asiNote();
   assert.equal(n.status, 'pending');
-  assert.equal(n.why, '');
+  assert.equal(n.why, 'Born lucky.');
   assert.equal(n.link, '');
   // An unknown feat: three one-letter edits drift too far from the approved name.
   noteFor('Moonblade Adept', { why: 'Elven blade.', status: 'approved' });
   for (const step of ['Moonblade Adepts', 'Moonblade Adeptsx', 'Moonblade Adeptsxy']) APP.setImprovementFeat('asi', step);
   assert.equal(asiNote().status, 'pending');
-  assert.equal(asiNote().why, '');
+  assert.equal(asiNote().why, 'Elven blade.');
 });
 
 test('the approved name is the anchor: approving again moves it', () => {
+  // Round 5: a typo of a feat that is not in the PHB resets the approval;
+  // the note stays. Re-approving under the fixed name lets a later case or
+  // punctuation edit keep it, also after a save and reload.
   noteFor('Ember of the Fire Gaint', { why: 'Fire.', status: 'approved', link: GIANT_LINK });
   APP.setImprovementFeat('asi', 'Ember of the Fire Giant');
-  assert.deepEqual(asiNote(), { why: 'Fire.', status: 'approved', link: GIANT_LINK });
-  // Re-approving under the fixed name lets the next small fix count from it.
+  assert.deepEqual(asiNote(), { why: 'Fire.', status: 'pending', link: GIANT_LINK });
+  noteFor('Moonblade Adept', { why: 'Elven blade.', status: 'pending' });
   APP.setFeatNote('asi.status', 'approved');
-  APP.setImprovementFeat('asi', 'Ember of the Fire Giants');
+  APP.setImprovementFeat('asi', 'moonblade adept.');
   assert.equal(asiNote().status, 'approved');
   // The anchor survives a save and reload.
   const loaded = boot(clone(APP.getState()));
+  assert.deepEqual(clone(loaded.featNoteFor), { asi: 'Moonblade Adept' });
   APP.setState(loaded);
-  APP.setImprovementFeat('asi', 'Ember of the Fire Giant');
+  APP.setImprovementFeat('asi', 'Moonblade-Adept');
   assert.equal(asiNote().status, 'approved');
-  assert.equal(asiNote().why, 'Fire.');
+  assert.equal(asiNote().why, 'Elven blade.');
+  APP.setImprovementFeat('asi', 'Moonblade Adepts');
+  assert.deepEqual([asiNote().status, asiNote().why], ['pending', 'Elven blade.']);
 });
 
 test('a small typo fix of the same unknown feat keeps the note and status', () => {
+  // Round 5: a typo fix of a custom feat keeps the note but resets the
+  // approval and drops a typed link that does not name the new feat; a case
+  // or punctuation edit keeps all three.
   noteFor('Moonblade Adpet', { why: 'Elven blade.', status: 'approved', link: 'https://example.com/moonblade' });
   APP.setImprovementFeat('asi', 'Moonblade Adept');
-  assert.deepEqual(asiNote(), { why: 'Elven blade.', status: 'approved', link: 'https://example.com/moonblade' });
+  assert.deepEqual(asiNote(), { why: 'Elven blade.', status: 'pending', link: '' });
+  Object.assign(APP.getState().featNotes.asi, { status: 'approved', link: 'https://example.com/moonblade' });
   APP.setImprovementFeat('asi', 'moonblade-adept');
   assert.deepEqual(asiNote(), { why: 'Elven blade.', status: 'approved', link: 'https://example.com/moonblade' });
 });
@@ -1074,12 +1088,11 @@ test('an approved PHB feat with a typo keeps its approval and its calculation, p
 
 /* ---------- Fix round 4: when the note survives a name change ---------- */
 
-// Rule: the new name is compared with the name the DM approved (while the
-// note is approved), or with the previous name (while it is pending). Same
-// feat = both resolve to the same known feat, or, for feats the builder does
-// not know, the same parenthetical and a small typo (1 edit from 10 letters,
-// 2 from 16). Same feat keeps the note, status and link. A different feat
-// resets the status to pending and clears the note and a stale link.
+// Rule (as changed in round 5, see there): the new name is compared with the
+// name the DM approved (while the note is approved), or with the previous
+// name. Same feat = equal by letters and digits, or both resolve to the same
+// 2024 PHB feat. Same feat keeps the status and a typed link; a different
+// feat resets the status to pending and drops a stale link. The note stays.
 test('fixing a short PHB name saved with a typo keeps the note, status and link', () => {
   for (const [saved, fixed] of [['Sentinal', 'Sentinel'], ['Alrt', 'Alert'], ['Tuogh', 'Tough']]) {
     const st = setLevel(boot(fixture('baldwin-eisenstrom').sheet), 4);
@@ -1094,7 +1107,8 @@ test('fixing a short PHB name saved with a typo keeps the note, status and link'
 test('a never-approved note survives several small edits of the same feat', () => {
   noteFor('Moonblade Adept', { why: 'Elven blade.', status: 'pending', link: 'https://example.com/moonblade' });
   for (const step of ['Moonblade Adepts', 'Moonblade Adeptsx', 'Moonblade Adeptsxy', 'Moonblade Adeptxy']) APP.setImprovementFeat('asi', step);
-  assert.deepEqual(asiNote(), { why: 'Elven blade.', status: 'pending', link: 'https://example.com/moonblade' });
+  // Round 5: the typed link does not name the renamed feat, so it is dropped.
+  assert.deepEqual(asiNote(), { why: 'Elven blade.', status: 'pending', link: '' });
 });
 
 test('an approval never carries over to a different feat, edit by edit', () => {
@@ -1107,11 +1121,11 @@ test('an approval never carries over to a different feat, edit by edit', () => {
   noteFor('Charmer', { why: 'Smooth talker.', status: 'approved' });
   APP.setImprovementFeat('asi', 'Chargr');
   assert.equal(APP.getState().asiFeat, 'Charger');
-  assert.deepEqual([asiNote().status, asiNote().why], ['pending', '']);
+  assert.deepEqual([asiNote().status, asiNote().why], ['pending', 'Smooth talker.']);
   // Known to unknown: Lucky to a custom name one edit away.
   noteFor('Lucky', { why: 'Born lucky.', status: 'approved' });
   APP.setImprovementFeat('asi', 'Plucky');
-  assert.deepEqual([asiNote().status, asiNote().why], ['pending', '']);
+  assert.deepEqual([asiNote().status, asiNote().why], ['pending', 'Born lucky.']);
 });
 
 /* ---------- Fix round 4: saved state at levels 1-3 matches main ---------- */
@@ -1197,4 +1211,82 @@ test('hydrate keeps featNoteFor only as a plain object of strings', () => {
   assert.equal(APP.hydrate({ ...clone(base), featNoteFor: ['Alert'] }).featNoteFor, undefined);
   assert.equal(APP.hydrate({ ...clone(base), featNoteFor: 'Alert' }).featNoteFor, undefined);
   assert.deepEqual(clone(APP.hydrate({ ...clone(base), featNoteFor: { asi: 'Alert', asi2: 5, x: null } }).featNoteFor), { asi: 'Alert' });
+});
+
+/* ---------- Fix round 5: a name change keeps the why-note ---------- */
+
+// Rule: changing the feat name never clears the why-note. The DM status stays
+// only when the new name is the same feat: equal by letters and digits (case,
+// spacing, punctuation), or both names resolve to the same 2024 PHB feat. Any
+// other change resets the status to pending. The link is kept when it names
+// the new feat, or when the feat is the same and the link was typed;
+// otherwise it becomes the builder's link for the new feat, or '' if it has
+// none. The note is deleted only when the feat itself goes: the name is
+// cleared, the level drops below the slot, the mode changes or the class
+// changes.
+test('round 5: a one-letter slip in a PHB feat name keeps the note and resets the status', () => {
+  for (const [from, to] of [['Tough', 'Tougj'], ['Lucky', 'Luckt']]) {
+    noteFor(from, { why: 'Earned it.', status: 'approved' });
+    APP.setImprovementFeat('asi', to);
+    assert.equal(APP.getState().asiFeat, to, to);
+    assert.deepEqual(asiNote(), { why: 'Earned it.', status: 'pending', link: '' }, to);
+  }
+});
+
+test('round 5: fixing a custom feat name keeps its pending note', () => {
+  noteFor('Gunnr', { why: 'Loves firearms.', status: 'pending' });
+  APP.setImprovementFeat('asi', 'Gunner');
+  assert.equal(APP.getState().asiFeat, 'Gunner');
+  assert.deepEqual(asiNote(), { why: 'Loves firearms.', status: 'pending', link: '' });
+});
+
+test('round 5: switching to a different feat keeps the note, resets the status and follows the link', () => {
+  noteFor('Charmer', { why: 'Smooth talker.', status: 'approved', link: 'https://example.com/charmer' });
+  APP.setImprovementFeat('asi', 'Charger');
+  assert.equal(APP.getState().asiFeat, 'Charger');
+  const n = asiNote();
+  assert.equal(n.why, 'Smooth talker.');
+  assert.equal(n.status, 'pending');
+  assert.match(n.link, /^https:\/\/5e\.tools\/feats\.html#charger_xphb$/);
+  // A typed link that names the new feat is kept.
+  const sentinel = 'https://5e.tools/feats.html#sentinel_xphb';
+  noteFor('Charmer', { why: 'Smooth talker.', status: 'approved', link: sentinel });
+  APP.setImprovementFeat('asi', 'Sentinel');
+  assert.deepEqual(asiNote(), { why: 'Smooth talker.', status: 'pending', link: sentinel });
+});
+
+test('round 5: only a case, spacing or punctuation change, or a typo of the same PHB feat, keeps the approval', () => {
+  noteFor('Great Weapon Master', { why: 'Big swords.', status: 'approved' });
+  const gwmLink = asiNote().link;
+  APP.setImprovementFeat('asi', 'Great Weapon Mastr');
+  assert.equal(APP.getState().asiFeat, 'Great Weapon Master');
+  assert.deepEqual(asiNote(), { why: 'Big swords.', status: 'approved', link: gwmLink });
+  noteFor('Moonblade Adept', { why: 'Elven blade.', status: 'approved', link: 'https://example.com/moonblade' });
+  APP.setImprovementFeat('asi', 'moonblade-adept!');
+  assert.deepEqual(asiNote(), { why: 'Elven blade.', status: 'approved', link: 'https://example.com/moonblade' });
+  assert.equal(APP.sameFeatName('Great Weapon Mastr', 'Great Weapon Master'), true);
+  assert.equal(APP.sameFeatName('Sentinal', 'Sentinel'), true);
+  assert.equal(APP.sameFeatName('Moonblade Adept', 'moonblade-adept!'), true);
+  // Not the same feat: a slip that is no longer the PHB feat, a typo of a
+  // custom or other-book feat, two different feats.
+  for (const [a, b] of [['Tough', 'Tougj'], ['Lucky', 'Luckt'], ['Gunnr', 'Gunner'], ['Moonblade Adpet', 'Moonblade Adept'],
+    ['Ember of the Fire Gaint', 'Ember of the Fire Giant'], ['Charmer', 'Charger']]) {
+    assert.equal(APP.sameFeatName(a, b), false, `${a} / ${b}`);
+  }
+});
+
+test('round 5: a kept note is still required, and still deleted when the feat goes', () => {
+  noteFor('Tough', { why: '', status: 'approved' });
+  APP.setImprovementFeat('asi', 'Tougj');
+  assert.ok(asiIssues(APP.getState()).some((t) => /say why Tougj fits your character/.test(t)));
+  APP.setFeatNote('asi.why', 'Survivor.');
+  assert.ok(!asiIssues(APP.getState()).some((t) => /say why/.test(t)));
+  APP.setImprovementFeat('asi', 'Tough');
+  assert.equal(asiNote().why, 'Survivor.');
+  APP.setLevel(3);
+  assert.equal(APP.getState().featNotes?.asi, undefined);
+  noteFor('Tough', { why: 'Survivor.', status: 'approved' });
+  APP.setImprovementFeat('asi', 'Tougj');
+  APP.setGroup('asi', 'plus2');
+  assert.equal(APP.getState().featNotes?.asi, undefined);
 });
