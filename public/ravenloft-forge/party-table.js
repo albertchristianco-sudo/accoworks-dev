@@ -17,8 +17,10 @@
   var $ = function (s) { return document.querySelector(s); };
   var msg = $('[data-msg]'), form = $('[data-pin-form]'), input = $('#table-pin'), main = $('[data-table]');
   var rows = {};
-  document.querySelectorAll('tr[data-slug]').forEach(function (tr) {
-    rows[tr.getAttribute('data-slug')] = { tr: tr, max: null, version: null, live: null };
+  document.querySelectorAll('article[data-slug]').forEach(function (card) {
+    var slug = card.getAttribute('data-slug');
+    card.prepend(window.RF_PARTY_PORTRAIT(slug));
+    rows[slug] = { card: card, max: null, version: null, live: null };
   });
 
   var pin = '', token = '', role = '', init = null, timer = 0, engine = null;
@@ -58,13 +60,14 @@
     }).catch(function () { return null; });
     return engine;
   }
-  function maxHp(APP, sheet) {
+  function sheetStats(APP, sheet) {
     try {
       var r = APP.parseImport(JSON.stringify(window.RF_PARTY_CLEAN(sheet)));
       if (!r.ok) return null;
       APP.setState(r.state);
       APP.normalize();
-      return window.RF_PARTY_MAXIMA(APP.compute(APP.getState())).hp;
+      var stats = APP.compute(APP.getState());
+      return { max: window.RF_PARTY_MAXIMA(stats).hp, label: 'Level ' + stats.level + ' ' + stats.cls };
     } catch (e) { return null; }
   }
   function loadSheet(slug) {
@@ -73,17 +76,25 @@
       var APP = x[0], r = x[1];
       if (r.status !== 200) return;
       rows[slug].version = r.data.sheetVersion;
-      rows[slug].max = APP ? maxHp(APP, r.data.sheet) : null;
+      var stats = APP && sheetStats(APP, r.data.sheet);
+      rows[slug].max = stats ? stats.max : null;
+      rows[slug].card.querySelector('[data-class]').textContent = stats ? stats.label : '';
       renderHp(slug);
     }).then(function () { rows[slug].loading = null; }, function () { rows[slug].loading = null; });
     return rows[slug].loading;
   }
 
   function renderHp(slug) {
-    var row = rows[slug], l = row.live || { hpDamage: 0, tempHp: 0 };
-    var hp = row.tr.querySelector('[data-hp]'), temp = row.tr.querySelector('[data-temp]');
-    hp.textContent = row.max === null ? '−' + l.hpDamage : Math.max(0, row.max - l.hpDamage) + ' / ' + row.max;
-    temp.textContent = l.tempHp ? '+' + l.tempHp : '';
+    var row = rows[slug], card = row.card, live = row.live;
+    var hp = window.RF_PARTY_HEALTH(row.max, live);
+    card.setAttribute('data-health', hp.label);
+    card.querySelector('[data-hp]').textContent = hp.value;
+    card.querySelector('[data-temp]').textContent = live && live.tempHp ? '+' + live.tempHp + ' temp' : '';
+    card.querySelector('progress').value = hp.percent;
+    card.querySelector('[data-condition]').textContent = hp.label;
+    var saves = live && live.deathSaves;
+    card.querySelector('[data-saves]').textContent = hp.label === 'Down' && saves
+      ? saves.successes + ' saves · ' + saves.failures + ' failed' : '';
   }
 
   function renderInit() {
@@ -99,7 +110,7 @@
       li.appendChild(n); li.appendChild(v);
       if (dm) {
         var x = document.createElement('button');
-        x.type = 'button'; x.textContent = 'Remove'; x.setAttribute('aria-label', 'Remove ' + o.name);
+        x.type = 'button'; x.textContent = '×'; x.title = 'Remove ' + o.name; x.setAttribute('aria-label', 'Remove ' + o.name);
         x.addEventListener('click', function () {
           var order = init.order.slice(); order.splice(i, 1);
           var turn = i < init.turn ? init.turn - 1 : init.turn;
@@ -162,7 +173,13 @@
       if (p.status === 503) { clearTimeout(timer); say(errorText(p), true); return false; }
       if (i.status === 503) initOff = true;
       if (p.status === 200) {
-        p.data.live.forEach(function (l) { if (rows[l.slug]) { rows[l.slug].live = l; renderHp(l.slug); } });
+        // since=0 omits characters without a live row. Only assume zero
+        // damage for them after the first successful poll.
+        p.data.live.forEach(function (l) { if (rows[l.slug]) rows[l.slug].live = l; });
+        Object.keys(rows).forEach(function (slug) {
+          if (!rows[slug].live) rows[slug].live = { hpDamage: 0, tempHp: 0 };
+          renderHp(slug);
+        });
         p.data.sheets.forEach(function (s) { if (rows[s.slug] && rows[s.slug].version !== s.sheetVersion) loadSheet(s.slug); });
       }
       if (i.status === 200 && !busy && (!init || i.data.initiative.rev !== init.rev)) { init = i.data.initiative; renderInit(); }
@@ -188,6 +205,7 @@
       setPin(pin);
       form.hidden = true; main.hidden = false;
       role = r.data.role; token = r.data.pollToken; init = r.data.initiative;
+      $('[data-setup]').open = !init.order.length;
       renderInit();
       Object.keys(rows).forEach(loadSheet);
       poll();

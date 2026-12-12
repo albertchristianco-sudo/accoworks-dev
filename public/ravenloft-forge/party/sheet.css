@@ -1,0 +1,161 @@
+@import "theme.css";
+
+/* Loaded only on screens in party mode. Print keeps the Forge's paper colors. */
+:root{
+  --chevron:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath fill='none' stroke='%23c6ae82' stroke-width='1.8' d='M1 1l5 5 5-5'/%3E%3C/svg%3E");
+  --blood-lit:var(--ember);
+}
+.party-locked .editor-title, .party-open .masthead{display:none}
+.masthead h1{font-size:clamp(46px,6vw,84px); letter-spacing:-.025em}
+.party-bar{background:none; padding:16px 0; margin:0}
+.party-bar .party-title{font:22px var(--display)}
+.party-bar .party-meta[href]{color:var(--gold)}
+.party-bar .party-msg.warn, .party-table .live-msg.warn{color:var(--ember)}
+.party-bar .party-dirty{color:var(--gold)}
+.party-feat{background:var(--tile)}
+.party-reference, .party-table{font-variant-numeric:tabular-nums}
+
+/* Identity and saved numbers share one continuous surface. */
+.party-hero{
+  display:grid; align-items:center; grid-template-columns:auto minmax(0,1fr);
+  gap:22px 28px; padding:26px 0 0; position:relative; isolation:isolate;
+  border-block:1px solid var(--line);
+}
+.party-hero::before{
+  content:""; position:absolute; inset:0 0 76px; z-index:-1;
+  background:linear-gradient(90deg,var(--paper) 18%,transparent 72%,transparent 92%,var(--paper)),
+    linear-gradient(0deg,var(--paper),transparent 48%),url("barovia.svg") right top / auto 100% no-repeat;
+  opacity:.52; filter:grayscale(.65);
+}
+.party-hero .portrait{width:112px}
+.party-hero h1{font-size:clamp(34px,4.5vw,64px); line-height:1.08; margin:6px 0; overflow-wrap:anywhere}
+.party-hero .caption{font-size:14px; color:var(--gold); text-transform:uppercase; letter-spacing:.1em}
+.party-hero h1 + span{color:var(--slate)}
+.party-stats{display:grid; grid-column:1/-1; grid-template-columns:repeat(5,1fr); margin:0; padding:4px 0 22px; text-align:center}
+.party-stats div{display:flex; flex-direction:column-reverse; justify-content:end}
+.party-stats dt{color:var(--slate); font-size:15px}
+.party-stats dd{margin:0 0 3px; font-size:26px; line-height:1.15; font-weight:500}
+.party-checks{margin:30px 0 24px; display:grid; grid-template-columns:1fr auto; align-items:center}
+.party-checks h2, .party-table h2{font-size:26px; line-height:1.15}
+.party-checks p{grid-area:1/2; margin:0; font-size:14px}
+.party-checks .abilities{grid-column:1/-1; display:grid; grid-template-columns:repeat(6,1fr); gap:18px 0; margin:22px 0 12px}
+.abilities div{display:grid; gap:4px; text-align:center; font-size:15px}
+.abilities div + div{border-left:1px solid var(--line)}
+.abilities strong{font-size:28px; line-height:1.2; font-weight:500}
+.abilities span:nth-child(3){font-size:14px; color:var(--slate)}
+.party-checks .trained{color:var(--gold)}
+.party-checks .trained::before{content:"◆ "; font-size:10px}
+.party-checks details{grid-column:1/-1}
+.party-checks ul{display:grid; grid-template-columns:repeat(3,1fr); padding:0; margin:0; column-gap:32px}
+.party-checks li{display:flex; align-items:center; gap:6px; border-top:1px solid var(--line); padding:10px 0; font-size:16px}
+.party-checks small{margin-left:auto; color:var(--slate); font-size:12px}
+.party-checks li strong{min-width:2em; text-align:right}
+
+/* One work area with a divider between health and recovery. */
+.party-table{
+  grid-template-columns:repeat(2,minmax(0,1fr)); gap:24px 0;
+  background:var(--white) var(--grain); padding:26px 0; margin:0 0 46px;
+}
+.party-table .vitality, .party-table .recovery{padding:0 clamp(18px,2vw,34px)}
+.party-table .recovery{border-left:1px solid var(--line)}
+.party-table .row{margin-top:12px}
+.party-table .condition{margin-left:auto; color:var(--gold)}
+.party-table .vitality:has([data-health=Down], [data-health=Bloodied]) .condition{color:var(--ember)}
+.party-table progress{margin:8px 0 20px}
+.party-table [data-live-death]{border-top:1px solid var(--line); padding-top:18px; margin-top:24px}
+.party-table [data-live-death] .lbl{width:100%; font:24px var(--display)}
+.party-table [data-live-death] .left{width:45%}
+.party-table .magic{padding-bottom:20px; margin-bottom:20px; border-bottom:1px solid var(--line)}
+.party-table .slots .left{margin-right:auto}
+.party-table .slots .lbl{min-width:0; font-weight:500}
+.party-table .slots .pip{width:11px; height:11px; border:1px solid var(--gold)}
+.party-table .slots .pip.on{background:var(--gold)}
+.party-table .slot-actions, .party-table .rest-actions{display:flex; gap:6px}
+.party-table .rest{align-items:end}
+.party-table .rest input{display:block; margin-top:5px}
+.party-table .rest label{margin:0}
+.party-table button{padding-inline:14px}
+.party-table [data-live=damage]{color:var(--ember)}
+.party-table .live-msg{grid-column:1/-1; padding-inline:24px}
+
+/* Shared Forge editor, all steps including the full review sheet. */
+.editor-title{font-size:34px; border-top:1px solid var(--line); padding-top:34px}
+.toolbar{padding:18px 0; gap:8px}
+.toolbar button{padding-inline:14px}
+.toolbar button:disabled, .party-table button:disabled{
+  color:var(--slate); background:transparent; opacity:.72;
+}
+.levelpick{padding-left:10px; gap:6px}
+.levelpick select{min-width:46px; padding:0 22px 0 6px; background-position:right 6px center}
+.toolbar #btn-print{background:var(--soft); color:var(--ink)}
+.toolbar #btn-print:hover{background:var(--soft-hover)}
+.pstep::before{height:2px}
+.pstep.done::before{background:#756a57}
+.pstep.active::before{background:var(--gold)}
+.pstep.active, .pstep.active::after{color:var(--gold)}
+.panel > header h2, .sheet .sheet-head h2{font-size:clamp(34px,4vw,54px); letter-spacing:-.02em}
+.panel .body, .sheet .sec{background:var(--white) var(--grain)}
+.sheet .sec{margin-top:20px}
+.sheet .sec > h3{color:var(--gold); letter-spacing:0}
+.sheet .stat, .sheet .abcell{background:transparent; padding:10px 0}
+.sheet .stat .v, .sheet .abcell .v{font-size:34px; font-weight:500}
+.note.warn{background:#302522}
+.note button{background:var(--soft)}
+.card::after, .spell::after{border-color:var(--slate)}
+.card[aria-pressed=true], .card.sel, .spell[aria-pressed=true]{border-color:var(--gold)}
+.card[aria-pressed=true]::after, .card.sel::after, .spell[aria-pressed=true]::after{
+  border-color:var(--gold); background-color:var(--gold); background-image:var(--check-ink);
+}
+.counter.good::before{background-image:var(--check-white)}
+.chip{border-radius:var(--r-inner)}
+.chip[aria-pressed=true]{background:var(--gold)}
+.chip[aria-pressed=true]:hover:not(:disabled){background:var(--blue-press)}
+input[type=password]{padding:8px 12px; min-height:44px; border-radius:var(--r-inner); background:var(--paper); border:1px solid #77736c}
+input[type=text], input[type=number], select, textarea{border:1px solid #77736c}
+input[type=text]:hover, input[type=number]:hover, select:hover, textarea:hover{border-color:var(--slate)}
+input:focus-visible, select:focus-visible, textarea:focus-visible{outline:2px solid var(--gold); outline-offset:2px}
+
+@media(max-width:1050px){
+  .party-checks ul{grid-template-columns:repeat(2,1fr)}
+  .party-table .slots .lbl{width:100%}
+  .party-hero::before{background-position:center,center,right -80px top}
+}
+@media(max-width:900px){
+  .party-table{grid-template-columns:1fr}
+  .party-table .recovery{border-left:0; border-top:1px solid var(--line); padding-top:24px}
+  .party-open .party-bar .party-title{display:none}
+  .party-table .slots .lbl{width:auto}
+  .party-hero::before{opacity:.32}
+  .toolbar{position:static}
+}
+@media(max-width:730px){
+  .party-checks .abilities{grid-template-columns:repeat(3,1fr)}
+  .abilities div:nth-child(4){border:none}
+  .party-checks{display:block}
+  .party-checks p{margin:0}
+  .party-checks ul{grid-template-columns:1fr}
+  .party-hero{gap:16px; padding-top:18px}
+  .party-hero::before{opacity:.18}
+  .party-hero .portrait{width:clamp(66px,18vw,92px)}
+  .party-hero .caption{font-size:12px}
+  .party-stats{grid-template-columns:repeat(3,1fr); row-gap:12px}
+  .party-stats div:last-child{grid-column:span 2}
+  .party-stats dt{font-size:13px}
+  .party-stats dd{font-size:22px}
+  .party-table .vitality, .party-table .recovery{padding-inline:14px}
+  .party-table .slots .lbl{width:100%}
+  .party-open .party-bar .spacer{display:none}
+  .party-open .party-bar{gap:8px}
+  .party-bar button{padding-inline:10px; font-size:15px}
+  .toolbar button{padding-inline:4px; white-space:normal}
+  .levelpick{padding-left:6px; gap:2px}
+  .levelpick label{font-size:14px}
+  .levelpick select{min-width:42px}
+  .party-table .rest input{max-width:100%}
+  .party-table .rest label{flex:1; min-width:0}
+  .party-table .rest-actions{flex-basis:100%}
+}
+@media(max-width:440px){
+  .party-table .slot-actions{width:100%}
+  .party-table .slot-actions button, .party-table .rest-actions button{flex:1}
+}

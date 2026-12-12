@@ -164,3 +164,42 @@ test('the table page is plain HTML + party-table.js and never writes names with 
     assert.match(html, new RegExp(`data-slug="${slug}"`));
   }
 });
+
+test('each dashboard card links to its own shared sheet and has a labelled HP meter', () => {
+  const html = readFileSync(new URL('../public/ravenloft-forge/party/table/index.html', import.meta.url), 'utf8');
+  const cards = [...html.matchAll(/<article data-slug="([^"]+)">([\s\S]*?)<\/article>/g)];
+  assert.equal(new Set(cards.map(([, slug]) => slug)).size, 6);
+  for (const [, slug, body] of cards) {
+    assert.ok(body.includes('href="../../?c=' + slug + '"'));
+    assert.match(body, /<progress max="100" aria-label="[^"]+ HP remaining"/);
+    assert.match(body, /data-condition/);
+    assert.match(body, /data-saves/);
+  }
+});
+
+test('initiative setup folds separately from the DM turn buttons', () => {
+  const html = readFileSync(new URL('../public/ravenloft-forge/party/table/index.html', import.meta.url), 'utf8');
+  const [turns, setup] = html.split('<div data-dm hidden>')[1].split('<details data-setup>');
+  assert.match(turns, /data-prev/);
+  assert.match(turns, /data-next/);
+  const controls = setup.split('</details>')[0];
+  for (const action of ['data-add', 'data-sort', 'data-clear']) assert.ok(controls.includes(action));
+});
+
+test('shared party text and primary action colors retain at least 4.5:1 contrast', () => {
+  const css = readFileSync(new URL('../public/ravenloft-forge/party/theme.css', import.meta.url), 'utf8');
+  const colors = Object.fromEntries(css.matchAll(/--([a-z-]+):#([0-9a-f]{6});/g).map(([, key, hex]) => [key, hex]));
+  function luminance(hex) {
+    const [r, g, b] = hex.match(/../g).map((byte) => {
+      const c = parseInt(byte, 16) / 255;
+      return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  }
+  for (const light of ['ink', 'slate', 'gold', 'ember']) {
+    for (const dark of ['paper', 'white', 'tile', 'tile-hover']) {
+      const ratio = (luminance(colors[light]) + 0.05) / (luminance(colors[dark]) + 0.05);
+      assert.ok(ratio >= 4.5, light + ' against ' + dark + ': ' + ratio);
+    }
+  }
+});

@@ -1,0 +1,97 @@
+@import "theme.css";
+
+body{margin:0; font:18px/1.35 var(--font); font-variant-numeric:tabular-nums}
+.wrap{max-width:1600px; margin:auto; padding:0 var(--gutter) 24px}
+header{position:relative; isolation:isolate; padding:clamp(18px,2vw,36px) 0; overflow:hidden}
+header::before, header::after{content:""; position:absolute; inset:0; z-index:-1}
+header::before{
+  opacity:.55; filter:grayscale(.6);
+  background:linear-gradient(90deg,var(--paper),transparent 54%,transparent 90%,var(--paper)),
+    linear-gradient(0deg,var(--paper),transparent 35%),url("barovia.svg") right top / auto 130% no-repeat;
+}
+header::after{background:radial-gradient(ellipse 46% 18% at 64% 69%,#bfd5d920,transparent)}
+header > span{color:var(--gold); font-size:13px; text-transform:uppercase; letter-spacing:.16em; font-weight:500}
+h1,h2{margin:0; line-height:1.06; letter-spacing:-.02em; font-weight:500}
+h1{font-size:clamp(40px,4.6vw,74px)}
+a{color:inherit; text-underline-offset:4px}
+a:hover{color:var(--gold); text-decoration:underline}
+[data-msg]:empty{display:none}
+[data-table]{display:grid; grid-template-columns:minmax(0,2.2fr) minmax(330px,1fr); gap:clamp(18px,2vw,36px); align-items:start}
+[aria-label="Party HP"]{display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px}
+article, [aria-label=Initiative]{background:var(--white) var(--grain); border-radius:var(--r-tile); padding:clamp(16px,1.45vw,26px)}
+article{
+  display:grid; grid-template-columns:minmax(0,1fr) auto;
+  align-items:center;
+}
+article .portrait{
+  grid-area:1/2/4; justify-self:end; width:clamp(80px,6.6vw,114px);
+}
+article h2{font-size:clamp(28px,2.55vw,44px)}
+article a{text-decoration:none}
+[data-class], .muted{color:var(--slate); font-size:16px}
+[data-hp]{font-size:clamp(30px,2.45vw,46px); font-weight:600; letter-spacing:-.04em; margin-top:12px}
+[data-hp]::after{content:" HP"; font-size:.45em; letter-spacing:0; color:var(--slate)}
+[data-health="Damage taken"] [data-hp]::after{content:""}
+[data-health="Damage taken"] progress, [data-health=Loading] progress{visibility:hidden}
+.extras{display:grid; justify-items:end; max-width:9em}
+.extras :empty{display:none}
+[data-temp]{color:var(--ink); font-weight:600}
+progress{grid-column:1/-1; margin:14px 0 8px}
+[data-condition]{color:var(--tone); font-size:16px; font-weight:500}
+[data-saves]{color:var(--ink); font-size:16px}
+[data-health=Bloodied]{background-color:#261f1c}
+[data-health=Down]{background-color:#291e1e; box-shadow:inset 2px 0 #995e50}
+[data-health=Down] img{opacity:.75; filter:grayscale(1)}
+[data-health="Damage taken"], [data-health=Loading]{--tone:var(--slate)}
+@media(prefers-reduced-motion:no-preference){
+  header::after{animation:mist 14s ease-in-out infinite alternate}
+  [data-health=Down]{animation:ember 3.5s ease-in-out infinite alternate}
+}
+@keyframes mist{to{transform:translateX(-25%)}}
+@keyframes ember{to{box-shadow:inset 2px 0 var(--ember); background-color:#352323}}
+[aria-label=Initiative] h2{display:flex; align-items:center; justify-content:space-between; font-size:28px}
+h2 > span{font:16px var(--font); letter-spacing:0; color:var(--gold)}
+ol{margin:16px 0; padding:0; list-style:none}
+li{display:flex; gap:12px; align-items:center; padding:4px 10px; min-height:46px; border-bottom:1px solid var(--line); font-size:21px}
+li .n{flex:1; overflow-wrap:anywhere}
+li .i{font-weight:500; color:var(--slate)}
+li.now{background:#332f27; box-shadow:inset 2px 0 var(--gold); color:var(--gold); font-weight:600}
+.row, footer{display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:12px}
+input, button{font:inherit; font-size:16px; min-height:44px; border:1px solid #767066; border-radius:6px; padding:8px 12px; color:inherit; background:var(--paper); min-width:0}
+button{cursor:pointer; background:#ffffff0d; font-weight:550}
+button:hover{border-color:currentColor}
+button:disabled{opacity:.5; cursor:wait}
+li button{font-size:22px; color:var(--slate); width:44px; border:none; background:none; font-weight:400}
+li button:hover{color:var(--ember); background:var(--soft)}
+[data-setup]{margin-top:12px}
+[data-setup] summary{font-size:16px}
+[data-clear]{color:var(--ember)}
+[data-dm] button{flex:auto}
+[data-add-name]{flex:1 1 50%}
+[data-add-init]{width:5.5em}
+footer{grid-column:1/-1; gap:18px; margin:0}
+footer button{margin-left:auto}
+@media(min-width:990px) and (max-height:815px){
+  header{padding:15px 0}
+  h1{font-size:48px}
+  article{padding:12px 16px}
+  article .portrait{width:76px}
+  article h2{font-size:28px}
+  [data-hp]{margin-top:2px; font-size:32px}
+  li{padding:1px 8px}
+  ol{margin:8px 0}
+}
+@media(min-width:1150px){
+  [data-add-name]{flex-basis:38%}
+}
+@media(max-width:989px){
+  [data-table]{grid-template-columns:1fr}
+  [data-add-name]{flex-basis:25%}
+  header::before{background-position:center,center,right -72px top}
+}
+@media(max-width:650px){
+  [aria-label="Party HP"]{grid-template-columns:1fr}
+  header::before{opacity:.24}
+  [data-add-name]{flex-basis:50%}
+  footer{gap:10px}
+}
