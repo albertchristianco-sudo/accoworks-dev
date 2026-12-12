@@ -39,6 +39,9 @@ const VIEWPORTS = [
 const PAGES = [
   { name: 'home', path: '/' },
   { name: 'forge', path: '/ravenloft-forge/' },
+  // Barovia party mode: the roster, and a sheet before the PIN (no API call yet).
+  { name: 'forge-party', path: '/ravenloft-forge/party/' },
+  { name: 'forge-party-sheet', path: '/ravenloft-forge/?c=kaelen-nightshade' },
   { name: 'about', path: '/about/' },
   { name: 'projects', path: '/projects/' },
   { name: 'field-notes', path: '/field-notes/' },
