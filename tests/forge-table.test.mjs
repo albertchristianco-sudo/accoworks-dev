@@ -164,3 +164,15 @@ test('the table page is plain HTML + party-table.js and never writes names with 
     assert.match(html, new RegExp(`data-slug="${slug}"`));
   }
 });
+
+test('each dashboard card links to its own shared sheet and has a labelled HP meter', () => {
+  const html = readFileSync(new URL('../public/ravenloft-forge/party/table/index.html', import.meta.url), 'utf8');
+  const cards = [...html.matchAll(/<article data-slug="([^"]+)">([\s\S]*?)<\/article>/g)];
+  assert.equal(new Set(cards.map(([, slug]) => slug)).size, 6);
+  for (const [, slug, body] of cards) {
+    assert.ok(body.includes('href="../../?c=' + slug + '"'));
+    assert.match(body, /<progress max="100" aria-label="[^"]+ HP remaining"/);
+    assert.match(body, /data-condition/);
+    assert.match(body, /data-saves/);
+  }
+});

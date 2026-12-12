@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1000 240">
+  <defs>
+    <radialGradient id="sky" cx="68%" cy="37%" r="56%">
+      <stop stop-color="#c1bbae"/><stop offset=".23" stop-color="#69747a"/><stop offset=".6" stop-color="#313b46"/><stop offset="1" stop-color="#15191f"/>
+    </radialGradient>
+    <linearGradient id="fade"><stop stop-color="#101419"/><stop offset=".42" stop-color="#101419" stop-opacity="0"/></linearGradient>
+    <linearGradient id="mist" x2="0" y2="1">
+      <stop stop-color="#98a6a9" stop-opacity="0"/><stop offset=".65" stop-color="#98a6a9" stop-opacity=".34"/><stop offset="1" stop-color="#15191f" stop-opacity="0"/>
+    </linearGradient>
+    <path id="fir" d="M0 0l-4 17 3-2-6 12 4-2-7 13 6-3-9 15 6-3-10 17 10-4-13 20h40L8 61l10 4L7 47l6 4-9-16 6 3-7-13 4 2-6-12 3 2Z"/>
+    <g id="wood">
+      <use xlink:href="#fir" transform="translate(0 15) scale(.8)"/>
+      <use xlink:href="#fir" x="20"/><use xlink:href="#fir" transform="translate(36 24) scale(.65)"/>
+      <use xlink:href="#fir" transform="translate(51 12) scale(.85)"/>
+      <use xlink:href="#fir" transform="translate(70 27) scale(.6)"/>
+      <use xlink:href="#fir" transform="translate(80 19) scale(.8)"/>
+    </g>
+    <g id="ridge">
+      <use xlink:href="#wood"/><use xlink:href="#wood" x="92" y="-8"/>
+      <use xlink:href="#wood" x="184" y="6"/><use xlink:href="#wood" x="276"/>
+      <path d="M-16 70H374V200H-16z"/>
+    </g>
+    <g id="spire">
+      <path d="M-8 98V49l-3-6h2L-2 18 0 0l2 18 7 25h2l-3 6v49Z"/>
+      <path stroke="#f6c581" stroke-width="2" d="M-4 55v6m5-6v6m-4 12v4"/>
+    </g>
+    <path id="bat" d="M0 0q7-1 11 5 3-7 11-8-6 4-6 9-4-2-5 3-3-4-6-2Q5 3 0 0"/>
+  </defs>
+  <path fill="url(#sky)" d="M0 0H1000V240H0z"/>
+  <circle cx="676" cy="89" r="59" fill="#f2e3c7"/>
+  <path fill="#46515b" d="M240 136l123-41 28 8 65-38 88 49 25-8 107 40 132-67 28 6 82-54 82 45v164H240Z"/>
+  <path fill="url(#mist)" d="M98 107Q650 67 760 100T1000 75v110H98Z"/>
+  <g fill="#293640">
+    <use xlink:href="#ridge" transform="translate(367 94) rotate(10) scale(.56)"/>
+    <use xlink:href="#ridge" transform="translate(555 127) rotate(4) scale(.55)"/>
+    <use xlink:href="#ridge" transform="translate(733 143) rotate(-14) scale(.8)"/>
+  </g>
+  <g fill="#191f29">
+    <path d="M571 240l34-50 21-9 13-24 29-8 13-13h81l25 11 12 30 43 22 31 41Z"/>
+    <use xlink:href="#spire" transform="translate(669 83) scale(.74)"/>
+    <use xlink:href="#spire" transform="translate(692 51) scale(.98)"/>
+    <use xlink:href="#spire" transform="translate(714 8) scale(1.38)"/>
+    <use xlink:href="#spire" transform="translate(737 64) scale(.93)"/>
+    <use xlink:href="#spire" transform="translate(758 39) scale(1.17)"/>
+    <use xlink:href="#spire" transform="translate(778 88) scale(.65)"/>
+    <path d="M666 154v-30l17-14v13h12v-13l23-21 24 21v16l20-19v42Z"/>
+    <path stroke="#ffce83" stroke-width="2" d="M687 131v7m7-7v7m15-22v8m7-8v8m7-8v8m19 4v7m7-7v7"/>
+    <use xlink:href="#bat" transform="translate(583 45) rotate(13)"/>
+    <use xlink:href="#bat" transform="translate(611 60) rotate(-19) scale(.7)"/>
+    <use xlink:href="#bat" transform="translate(578 67) scale(.52)"/>
+  </g>
+  <path fill="url(#mist)" d="M0 121q322 63 630 17t370-44v146H0Z"/>
+  <g fill="#101419">
+    <use xlink:href="#ridge" transform="translate(282 65) rotate(14) scale(1.2)"/>
+    <use xlink:href="#ridge" transform="translate(734 203) rotate(-25) scale(1.2)"/>
+    <use xlink:href="#wood" transform="translate(885 80) rotate(-9) scale(2)"/>
+    <path d="M0 120l585 100 172 9 243-78v89H0Z"/>
+  </g>
+  <path fill="url(#fade)" d="M0 0H1000V240H0Z"/>
+</svg>

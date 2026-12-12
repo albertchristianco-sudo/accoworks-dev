@@ -501,3 +501,30 @@ test('party.js sends maxHp with a Long Rest, and disables it below 1 HP with a r
   assert.match(src, /longBtn\.disabled = /);
   assert.match(src, /at least 1 HP/);
 });
+
+test('both party views classify actual HP, including odd maxima and excess damage', () => {
+  const health = partyWindow.RF_PARTY_HEALTH;
+  for (const [max, damage, label, value] of [
+    [31, 0, 'Unhurt', '31 / 31'],
+    [31, 15, 'Wounded', '16 / 31'],
+    [31, 16, 'Bloodied', '15 / 31'],
+    [28, 14, 'Bloodied', '14 / 28'],
+    [28, 27, 'Bloodied', '1 / 28'],
+    [28, 28, 'Down', '0 / 28'],
+    [28, 99, 'Down', '0 / 28'],
+  ]) {
+    const hp = health(max, { hpDamage: damage, tempHp: 20 });
+    assert.equal(hp.label, label);
+    assert.equal(hp.value, value);
+    assert.equal(hp.percent, Math.max(max - damage, 0) / max * 100);
+  }
+});
+
+test('pending live state and missing Forge maxima do not imply full HP or down', () => {
+  const health = partyWindow.RF_PARTY_HEALTH;
+  assert.equal(health(31, null).label, 'Loading');
+  const fallback = health(null, { hpDamage: 9 });
+  assert.equal(fallback.label, 'Damage taken');
+  assert.equal(fallback.value, '−9');
+  assert.equal(fallback.percent, 0);
+});

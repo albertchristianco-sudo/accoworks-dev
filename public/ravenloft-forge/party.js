@@ -38,7 +38,8 @@
   'use strict';
 
   var SCRIPT = document.currentScript;
-  var API = new URL('api/forge/', SCRIPT && SCRIPT.src ? SCRIPT.src : location.href).href;
+  var BASE = SCRIPT && SCRIPT.src ? SCRIPT.src : location.href;
+  var API = new URL('api/forge/', BASE).href;
   var PIN_KEY = 'forge-party-pin';
   var SLUG_RE = /^[a-z0-9-]{1,40}$/;
   var STATUS_LABEL = { pending: 'Pending DM approval', approved: 'DM approved', rejected: 'Rejected by the DM' };
@@ -97,6 +98,75 @@
     return { hp: R.hp.max, slots: slots, pact: pact, hitDice: hd ? Number(hd[1]) : R.level, die: hd ? Number(hd[2]) : R.hp.die, con: R.mods.con };
   }
   window.RF_PARTY_MAXIMA = liveMaxima;
+
+  // Shared by the sheet and dashboard. Temporary HP is a separate pool.
+  function health(max, live) {
+    if (!live) return { label: 'Loading', value: '…', percent: 0 };
+    if (!(max > 0)) return { label: 'Damage taken', value: '−' + live.hpDamage, percent: 0 };
+    var left = Math.max(0, max - live.hpDamage);
+    return {
+      label: !left ? 'Down' : left * 2 <= max ? 'Bloodied' : left === max ? 'Unhurt' : 'Wounded',
+      value: left + ' / ' + max,
+      percent: left / max * 100
+    };
+  }
+  window.RF_PARTY_HEALTH = health;
+
+  function badge(slug) {
+    var portrait = slug === 'karne-blackbeard';
+    var file = portrait ? slug + '.webp' : 'crests.svg#' + slug;
+    return el('img', { class: portrait ? 'portrait' : 'crest', src: new URL('party/' + file, BASE).href, alt: '' });
+  }
+  window.RF_PARTY_BADGE = badge;
+
+  function signed(value) { return value >= 0 ? '+' + value : String(value); }
+
+  function buildReference(slug, name, R) {
+    var hero = el('header', { class: 'party-hero' });
+    hero.appendChild(badge(slug));
+    var title = el('div');
+    title.appendChild(el('span', { class: 'caption' }, 'Level ' + R.level + ' · ' + R.species + ' ' + R.cls));
+    title.appendChild(el('h1', {}, name));
+    title.appendChild(el('span', {}, [R.subclass, R.background].filter(Boolean).join(' · ')));
+    hero.appendChild(title);
+
+    var stats = el('dl', { class: 'party-stats' });
+    [['Armor class', R.ac.value], ['Initiative', signed(R.initiative)], ['Speed', R.speed.value + ' ft'],
+     ['Proficiency', signed(R.pb)], ['Passive perception', R.passivePerception]].forEach(function (pair) {
+      var item = el('div');
+      item.appendChild(el('dt', {}, pair[0]));
+      item.appendChild(el('dd', {}, pair[1]));
+      stats.appendChild(item);
+    });
+    hero.appendChild(stats);
+
+    var checks = el('section', { class: 'party-checks' });
+    checks.appendChild(el('h2', {}, 'Abilities & saving throws'));
+    var abilities = el('div', { class: 'abilities' });
+    window.RF_DATA.ABILITIES.forEach(function (a) {
+      var save = R.saves[a.key], item = el('div');
+      item.appendChild(el('span', {}, a.name));
+      item.appendChild(el('strong', {}, signed(R.mods[a.key])));
+      item.appendChild(el('span', {}, 'Score ' + R.scores[a.key]));
+      item.appendChild(el('span', { class: save.prof ? 'trained' : '' }, 'Save ' + signed(save.value)));
+      abilities.appendChild(item);
+    });
+    checks.appendChild(abilities);
+    var skills = el('details');
+    skills.appendChild(el('summary', {}, 'Skills (' + R.skills.length + ')'));
+    var list = el('ul');
+    R.skills.forEach(function (s) {
+      var item = el('li', { class: s.prof || s.exp ? 'trained' : '' });
+      item.appendChild(el('span', {}, s.name));
+      item.appendChild(el('small', {}, (s.exp ? 'Expertise · ' : s.jack ? 'Jack · ' : '') + s.ability.toUpperCase()));
+      item.appendChild(el('strong', {}, signed(s.value)));
+      list.appendChild(item);
+    });
+    skills.appendChild(list);
+    checks.appendChild(skills);
+    checks.appendChild(el('p', { class: 'muted' }, '◆ Proficient · Values reflect the saved sheet.'));
+    return [hero, checks];
+  }
 
   function getPin() { try { return sessionStorage.getItem(PIN_KEY) || ''; } catch (e) { return ''; } }
   function setPin(p) { try { if (p) sessionStorage.setItem(PIN_KEY, p); else sessionStorage.removeItem(PIN_KEY); } catch (e) { /* private mode */ } }
@@ -199,7 +269,7 @@
     /* The Forge calls changed() from save(), on every redraw and keystroke. */
     window.RF_PARTY = { active: true, slug: slug, changed: function () { if (state.loaded) showDirty(); } };
 
-    var bar, msg, dirtyEl, metaEl, titleEl, featsEl, saveBtn;
+    var reference, bar, msg, dirtyEl, metaEl, titleEl, featsEl, saveBtn;
 
     function snapshot() {
       var s = JSON.parse(JSON.stringify(APP.getState()));
@@ -264,7 +334,12 @@
     }
 
     function showSheet() {
-      titleEl.textContent = state.name;
+      document.body.classList.add('party-open');
+      var expanded = reference.querySelector('details[open]');
+      var parts = buildReference(slug, state.name, APP.compute(state.saved));
+      reference.replaceChildren(parts[0], parts[1]);
+      if (expanded) reference.querySelector('details').open = true;
+      titleEl.textContent = 'Character Forge';
       metaEl.textContent = 'Party sheet, version ' + state.version + (state.role === 'dm' ? ' · DM' : '');
       document.body.classList.remove('party-locked');
       bar.querySelector('.party-pin').hidden = true;
@@ -380,7 +455,7 @@
 
     /* ---------- Table panel: live play state ---------- */
     function tablePanel() {
-      var root, hpEl, tempEl, amountIn, deathEl, slotsEl, hdEl, countIn, rollsIn, liveMsg, longBtn, longWhy;
+      var root, status, meter, hpEl, tempEl, amountIn, deathEl, slotsEl, hdEl, countIn, rollsIn, liveMsg, longBtn, longWhy;
       var live = null, info = null, clock = 0, token = '', timer = 0, stopped = false, started = false, busy = 0, newerShown = 0;
 
       function max() {
@@ -405,8 +480,10 @@
         var back = el('button', { type: 'button', class: 'ghost', 'data-live-restore': key }, 'Restore');
         back.disabled = used <= 0;
         back.addEventListener('click', function () { send({ op: 'slot_restore', level: key }); });
-        row.appendChild(use);
-        row.appendChild(back);
+        var actions = el('div', { class: 'slot-actions', role: 'group', 'aria-label': label });
+        actions.appendChild(use);
+        actions.appendChild(back);
+        row.appendChild(actions);
         slotsEl.appendChild(row);
       }
       function render() {
@@ -414,8 +491,11 @@
         var m = max();
         root.hidden = !(state.loaded && live && m);
         if (root.hidden) return;
-        var dmg = Math.min(live.hpDamage, m.hp);
-        hpEl.textContent = (m.hp - dmg) + ' / ' + m.hp + ' HP';
+        var hp = health(m.hp, live);
+        hpEl.textContent = hp.value + ' HP';
+        status.textContent = hp.label;
+        meter.value = hp.percent;
+        meter.setAttribute('data-health', hp.label);
         tempEl.textContent = live.tempHp ? '+' + live.tempHp + ' temp' : '';
         tempEl.hidden = !live.tempHp;
         deathEl.querySelector('[data-live-ds="s"]').textContent = 'Successes ' + live.deathSaves.successes + ' of 3';
@@ -423,13 +503,13 @@
         slotsEl.textContent = '';
         Object.keys(m.slots).sort().forEach(function (k) { slotRow(k, 'Level ' + k + ' slots', m.slots[k]); });
         if (m.pact) slotRow('pact', 'Pact Magic (level ' + m.pact.level + ')', m.pact.slots);
-        slotsEl.hidden = !slotsEl.firstChild;
+        slotsEl.parentNode.hidden = !slotsEl.firstChild;
         var hdUsed = Math.min(m.hitDice, live.hitDiceUsed), left = m.hitDice - hdUsed;
         hdEl.textContent = 'Hit dice: ' + left + ' of ' + m.hitDice + ' d' + m.die + ' left';
         countIn.max = String(left);
         if (Number(countIn.value) > left) countIn.value = String(left);
         // A Long Rest needs at least 1 HP (the server refuses it too).
-        var down = m.hp - dmg < 1;
+        var down = live.hpDamage >= m.hp;
         longBtn.disabled = down;
         longWhy.hidden = !down;
       }
@@ -537,13 +617,21 @@
       function build() {
         root = el('section', { class: 'party-table noprint', 'aria-label': 'Table: hit points, slots and rests', 'data-party-table': '' });
         root.hidden = true;
-        root.appendChild(el('h2', {}, 'Table'));
+        var vitality = el('div', { class: 'vitality' });
+        var recovery = el('div', { class: 'recovery' });
+        root.appendChild(vitality);
+        root.appendChild(recovery);
+        vitality.appendChild(el('h2', {}, 'Hit points'));
 
         var hpRow = el('div', { class: 'row' });
         hpEl = el('span', { class: 'hp', 'data-live-hp': '', 'aria-live': 'polite' });
         tempEl = el('span', { class: 'temp', 'data-live-temp': '' });
         hpRow.appendChild(hpEl); hpRow.appendChild(tempEl);
-        root.appendChild(hpRow);
+        status = el('span', { class: 'condition' });
+        hpRow.appendChild(status);
+        vitality.appendChild(hpRow);
+        meter = el('progress', { max: '100', 'aria-label': 'Hit points remaining' });
+        vitality.appendChild(meter);
 
         var amtRow = el('div', { class: 'row' });
         amountIn = el('input', { type: 'number', min: '0', max: '9999', step: '1', inputmode: 'numeric', 'aria-label': 'Amount', placeholder: 'Amount', 'data-live-amount': '' });
@@ -560,7 +648,7 @@
           });
           amtRow.appendChild(btn);
         });
-        root.appendChild(amtRow);
+        vitality.appendChild(amtRow);
 
         deathEl = el('div', { class: 'row', 'data-live-death': '' });
         deathEl.appendChild(el('span', { class: 'lbl' }, 'Death saves'));
@@ -574,15 +662,19 @@
         var clear = el('button', { type: 'button', class: 'ghost', 'data-live-death-clear': '' }, 'Clear');
         clear.addEventListener('click', function () { send({ op: 'death_clear' }); });
         deathEl.appendChild(clear);
-        root.appendChild(deathEl);
+        vitality.appendChild(deathEl);
 
         slotsEl = el('div', { class: 'slots', 'data-live-slots': '' });
-        root.appendChild(slotsEl);
+        var magic = el('section', { class: 'magic' });
+        magic.appendChild(el('h2', {}, 'Spell slots'));
+        magic.appendChild(slotsEl);
+        recovery.appendChild(magic);
+        recovery.appendChild(el('h2', {}, 'Rest & recovery'));
 
         hdEl = el('div', { class: 'row', 'data-live-hd': '' });
-        root.appendChild(hdEl);
+        recovery.appendChild(hdEl);
 
-        var rest = el('div', { class: 'row' });
+        var rest = el('div', { class: 'row rest' });
         var cl = el('label', {}, 'Hit dice to spend ');
         countIn = el('input', { type: 'number', min: '0', step: '1', value: '0', inputmode: 'numeric', 'data-live-count': '' });
         cl.appendChild(countIn);
@@ -596,11 +688,14 @@
           if (!window.confirm('Long Rest for ' + state.name + '? All HP, spell slots and hit dice come back; temp HP and death saves clear.')) return;
           send({ op: 'long_rest' });
         });
-        [cl, rl, sr, lr].forEach(function (n) { rest.appendChild(n); });
-        root.appendChild(rest);
+        var restActions = el('div', { class: 'rest-actions' });
+        restActions.appendChild(sr);
+        restActions.appendChild(lr);
+        [cl, rl, restActions].forEach(function (n) { rest.appendChild(n); });
+        recovery.appendChild(rest);
         longWhy = el('p', { class: 'muted', id: 'party-long-why', 'data-live-long-why': '' }, 'Long Rest needs at least 1 HP. Heal first; a Short Rest or hit dice still work at 0 HP.');
         longWhy.hidden = true;
-        root.appendChild(longWhy);
+        recovery.appendChild(longWhy);
 
         liveMsg = el('p', { class: 'live-msg muted', role: 'status', 'aria-live': 'polite', 'data-live-msg': '' });
         liveMsg.hidden = true;
@@ -637,6 +732,7 @@
       var reloadBtn = el('button', { type: 'button', 'data-party-reload': '', 'data-party-loaded': '' }, 'Reload');
       var lockBtn = el('button', { type: 'button', class: 'ghost', 'data-party-lock': '', 'data-party-loaded': '' }, 'Forget PIN');
       var roster = el('a', { href: 'party/', class: 'party-meta' }, 'Party roster');
+      var dashboard = el('a', { href: 'party/table/', class: 'party-meta' }, 'Table');
       [saveBtn, reloadBtn, lockBtn].forEach(function (b) { b.hidden = true; });
 
       var form = el('form', { class: 'party-pin', autocomplete: 'off' });
@@ -653,9 +749,12 @@
       featsEl = el('div', { class: 'party-feats', 'data-party-feats': '' });
       featsEl.hidden = true;
 
-      [titleEl, metaEl, roster, el('span', { class: 'spacer' }), dirtyEl, saveBtn, reloadBtn, lockBtn, form, msg, featsEl].forEach(function (n) { bar.appendChild(n); });
+      [titleEl, metaEl, roster, dashboard, el('span', { class: 'spacer' }), dirtyEl, saveBtn, reloadBtn, lockBtn, form, msg, featsEl].forEach(function (n) { bar.appendChild(n); });
       var toolbar = document.querySelector('.toolbar');
       toolbar.parentNode.insertBefore(bar, toolbar);
+      document.head.appendChild(el('link', { rel: 'stylesheet', href: new URL('party/sheet.css', BASE).href }));
+      reference = el('div', { class: 'party-reference noprint' });
+      toolbar.parentNode.insertBefore(reference, toolbar);
       toolbar.parentNode.insertBefore(table.build(), toolbar);
 
       saveBtn.addEventListener('click', save);

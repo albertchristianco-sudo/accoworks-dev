@@ -1,0 +1,94 @@
+/* Only loaded for shared sheets. Keep the editor and print layout intact. */
+.party-open .masthead{display:none}
+.party-open .party-bar{margin:16px 0; padding:10px 16px}
+.party-open .party-meta[href]{color:var(--blue); text-decoration:underline}
+.party-reference, .party-table{font-variant-numeric:tabular-nums}
+.party-hero{
+  display:grid; align-items:center; grid-template-columns:auto 1fr;
+  gap:14px; padding:20px 26px; border-radius:var(--r-tile); color:white;
+  background:linear-gradient(90deg,#101419 12%,transparent 74%),url("barovia.svg") right top / auto 100% no-repeat,#101419;
+}
+.party-hero .crest{width:88px}
+.party-hero .portrait{width:116px; aspect-ratio:1; object-fit:cover; object-position:40%; border-radius:50%; border:2px solid #f2d49d}
+.party-hero h1{font-size:clamp(30px,4vw,56px); line-height:1.08; letter-spacing:-.045em; margin:4px 0; overflow-wrap:anywhere}
+.party-hero .caption{font-size:14px; font-weight:650; color:#f2d49d; text-transform:uppercase; letter-spacing:.1em}
+.party-stats{display:grid; grid-column:1/-1; grid-template-columns:repeat(5,1fr); margin:0 -10px -8px; padding:10px; background:#101419bb; border-radius:12px; text-align:center}
+.party-stats div{border-left:1px solid #ffffff38; display:flex; flex-direction:column-reverse; justify-content:end}
+.party-stats div:first-child{border:0}
+.party-stats dt{color:#e1e1e5; font-size:15px}
+.party-stats dd{margin:0; font-weight:600; font-size:28px; line-height:1.15}
+.party-checks{background:white; margin:16px 0; border-radius:var(--r-tile); padding:14px 20px 6px; display:grid; grid-template-columns:1fr auto; align-items:center}
+.party-checks h2{font-size:20px; letter-spacing:-.02em}
+.party-checks p{grid-area:1/2; margin:0; font-size:14px; color:#55555e}
+.party-checks .abilities{grid-column:1/-1; display:grid; grid-template-columns:repeat(6,1fr); gap:8px; margin:12px 0 2px}
+.abilities div{background:var(--paper); border-radius:12px; padding:6px 4px; text-align:center; font-size:15px; display:grid}
+.abilities strong{font-size:30px; line-height:1.2; letter-spacing:-.04em}
+.abilities span:nth-child(3){font-size:14px; color:#56565d}
+.abilities span:last-child{font-weight:600; border-top:1px solid #dddde2; margin:6px 8px 0; padding-top:5px}
+.party-checks .trained{color:#094fb8}
+.party-checks .trained::before{content:"◆ "; font-size:12px}
+.party-checks details{grid-column:1/-1}
+.party-checks summary{cursor:pointer; font-weight:600; line-height:44px}
+.party-checks ul{display:grid; grid-template-columns:repeat(3,1fr); padding:0; margin:0; column-gap:28px}
+.party-checks li{display:flex; align-items:center; gap:6px; border-top:1px solid var(--paper); padding:8px 0; font-size:16px}
+.party-checks small{margin-left:auto; color:#56565d; font-size:12px}
+.party-checks li strong{min-width:2em; text-align:right}
+.party-open .party-table{grid-template-columns:repeat(2,minmax(0,1fr)); background:none; padding:0; gap:16px}
+.party-table .vitality, .party-table .recovery{background:white; border-radius:var(--r-tile); padding:20px 22px}
+.party-table .row{margin-top:10px}
+.party-table .condition{margin-left:auto; font-weight:600}
+.party-table progress{display:block; width:100%; height:10px; border:0; margin:6px 0 18px; appearance:none; background:#e0e2e5; --fill:#22715a; border-radius:8px; overflow:hidden}
+.party-table progress[data-health=Bloodied]{--fill:#ac301e}
+.party-table progress::-webkit-progress-bar{background:transparent}
+.party-table progress::-webkit-progress-value{background:var(--fill)}
+.party-table progress::-moz-progress-bar{background:var(--fill)}
+.party-table [data-live-death]{border-top:1px solid #dddde2; padding-top:14px; margin-top:20px}
+.party-table [data-live-death] .lbl{width:100%}
+.party-table [data-live-death] .left{width:45%; color:#55555e}
+.party-table .magic{padding-bottom:14px; margin-bottom:16px; border-bottom:1px solid #dddde2}
+.party-table .slots .left{margin-right:auto; color:#55555e}
+.party-table .slots .lbl{min-width:0}
+.party-table .slots .pip{border-color:#554994}
+.party-table .slots .pip.on{background:#554994}
+.party-table .slot-actions, .party-table .rest-actions{display:flex; gap:6px}
+.party-table .rest{align-items:end}
+.party-table [data-live=damage]{color:#95241d; background-color:#fbece9}
+.party-table [data-live=heal]{color:#16614c; background-color:#e2f3ed}
+.party-table .rest input{display:block; margin-top:5px}
+.party-table .rest label{margin:0}
+.party-table button{padding-inline:14px}
+.party-table .live-msg{grid-column:1/-1}
+@media(max-width:1050px){
+  .party-checks ul{grid-template-columns:repeat(2,1fr)}
+  .party-table .slots .lbl{width:100%}
+  .party-hero{background-size:auto,auto 100%,auto; background-position:center,right -100px top,center}
+}
+@media(max-width:900px){
+  .party-open .party-table{grid-template-columns:1fr}
+  .party-open .party-bar .party-title{display:none}
+  .party-table .slots .lbl{width:auto}
+  .party-hero{background-image:linear-gradient(90deg,#101419 5%,#101419ad 53%,transparent),url("barovia.svg")}
+}
+@media(max-width:730px){
+  .party-checks .abilities{grid-template-columns:repeat(3,1fr)}
+  .party-checks{display:block}
+  .party-checks ul{grid-template-columns:1fr}
+  .party-hero{gap:12px; padding:18px; background-image:linear-gradient(#101419a6,#101419ef),url("barovia.svg")}
+  .party-hero .crest, .party-hero .portrait{width:52px}
+  .party-hero .caption{font-size:12px}
+  .party-stats{grid-template-columns:repeat(3,1fr); row-gap:8px}
+  .party-stats div{border:none}
+  .party-stats div:last-child{grid-column:span 2}
+  .party-stats dt{font-size:13px}
+  .party-stats dd{font-size:22px}
+  .party-table .vitality, .party-table .recovery, .party-checks{padding:16px 12px}
+  .party-table .slots .lbl{width:100%}
+  .party-open .party-bar .spacer{display:none}
+  .party-table .rest input{max-width:100%}
+  .party-table .rest label{flex:1; min-width:0}
+  .party-table .rest-actions{flex-basis:100%}
+}
+@media(max-width:440px){
+  .party-table .slot-actions{width:100%}
+  .party-table .slot-actions button, .party-table .rest-actions button{flex:1}
+}
