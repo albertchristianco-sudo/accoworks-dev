@@ -1,0 +1,93 @@
+{
+  "format": "character-forge",
+  "version": 1,
+  "character": {
+    "v": 3,
+    "step": 0,
+    "level": 3,
+    "species": "Aasimar",
+    "speciesChoice": {},
+    "speciesAbility": "",
+    "humanFeat": "",
+    "background": "Guide",
+    "bgMode": "2-1",
+    "bgAssign": {
+      "two": "wis",
+      "one": "dex"
+    },
+    "bgEquip": "A",
+    "cls": "Monk",
+    "classChoice": {},
+    "subclass": "Warrior of Mercy",
+    "subChoice": {},
+    "fightingStyle": "",
+    "blessedWarrior": [],
+    "druidicWarrior": [],
+    "metamagic": [],
+    "invocations": [],
+    "maneuvers": [],
+    "abilityMethod": "array",
+    "rolls": [],
+    "assign": {
+      "str": 4,
+      "dex": 0,
+      "con": 2,
+      "int": 3,
+      "wis": 1,
+      "cha": 5
+    },
+    "pointBuy": {
+      "str": 8,
+      "dex": 8,
+      "con": 8,
+      "int": 8,
+      "wis": 8,
+      "cha": 8
+    },
+    "skillPicks": {
+      "class": [
+        "Acrobatics",
+        "Religion"
+      ]
+    },
+    "expertise": {},
+    "hpMode": "average",
+    "hpRolls": [],
+    "equipChoice": "A",
+    "armor": "None",
+    "shield": false,
+    "extraWeapons": [],
+    "cantrips": [],
+    "prepared": [],
+    "spellbook": [],
+    "savant": [],
+    "discoveries": [],
+    "phbSpells": "",
+    "mi": {
+      "Druid": {
+        "c": [
+          "Starry Wisp",
+          "Guidance"
+        ],
+        "s": "Healing Word",
+        "a": "wis"
+      }
+    },
+    "asiMode": "",
+    "asiBumpA": "",
+    "asiBumpB": "",
+    "asiFeat": "",
+    "asi2Mode": "",
+    "asi2BumpA": "",
+    "asi2BumpB": "",
+    "asi2Feat": "",
+    "name": "Doctor Silas Crane",
+    "pronouns": "he/him",
+    "alignment": "Neutral Good",
+    "appearance": "Tall and lean in a long black oilskin coat. Black leather beaked plague-doctor mask with round smoked-glass lenses; behind them, his eyes glow a soft dawn-gold he cannot switch off, the one piece of sunrise left in Barovia. When his celestial power wakes, light spills from every seam and stitch of the mask like a lantern with cracks in it. The beak is stuffed with lavender and clove. Bandolier of vials, a pouch of coloured triage ribbons, a pad of prescription slips, and a battered casebook on everyone he meets. Carries a worn wooden flute for the old lullabies (Monk tool proficiency: Flute).",
+    "trait": "Diagnoses everyone out loud (\"Pallor, sunken eyes, mild vampirism. Rest and fluids.\"). Writes joke prescriptions for teammates and hands them out after fights (\"Erwin: forgive one person, low dose. Eldrad: remove hat indoors, twice daily.\"). Ties triage ribbons on allies mid-battle: green, yellow, red. Argues under his breath with his celestial guide, a prim angelic voice only he can hear, whom he calls 'the Second Opinion'. Ends every argument with 'Doctor's orders.'",
+    "ideal": "Mercy. Every patient gets the correct treatment. For the living, that is healing. For the dead who will not rest, it is an ending, given gently and without hatred.",
+    "bond": "Elias, my younger brother. I gave him the Quiet Hand during the Grey Fever; nine days later the cure arrived. I carry his case file with the final entry unwritten. My Order made me wear the mask so my glowing eyes would not frighten patients; I keep it on so no one sees the face Elias saw last. If the dead do not stay dead in Barovia, perhaps his story does not have to end.",
+    "flaw": "I am certain I can tell who can be saved and who cannot, and I have been wrong exactly once. I also refuse to listen to the Second Opinion, even when it is right, which it usually is."
+  }
+}

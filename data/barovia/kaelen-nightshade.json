@@ -1,0 +1,124 @@
+{
+  "format": "character-forge",
+  "version": 1,
+  "character": {
+    "v": 3,
+    "step": 0,
+    "level": 3,
+    "species": "Human",
+    "speciesChoice": {},
+    "speciesAbility": "",
+    "humanFeat": "Alert",
+    "background": "Noble",
+    "bgMode": "2-1",
+    "bgAssign": {
+      "two": "cha",
+      "one": "int"
+    },
+    "bgEquip": "A",
+    "cls": "Warlock",
+    "classChoice": {},
+    "subclass": "Fiend Patron",
+    "subChoice": {},
+    "fightingStyle": "",
+    "blessedWarrior": [],
+    "druidicWarrior": [],
+    "metamagic": [],
+    "invocations": [
+      {
+        "n": "Armor of Shadows",
+        "t": "",
+        "c": [],
+        "s": []
+      },
+      {
+        "n": "Pact of the Blade",
+        "t": "",
+        "c": [],
+        "s": []
+      },
+      {
+        "n": "Agonizing Blast",
+        "t": "Eldritch Blast",
+        "c": [],
+        "s": []
+      }
+    ],
+    "maneuvers": [],
+    "abilityMethod": "array",
+    "rolls": [],
+    "assign": {
+      "str": 5,
+      "dex": 2,
+      "con": 1,
+      "int": 4,
+      "wis": 3,
+      "cha": 0
+    },
+    "pointBuy": {
+      "str": 8,
+      "dex": 8,
+      "con": 8,
+      "int": 8,
+      "wis": 8,
+      "cha": 8
+    },
+    "skillPicks": {
+      "class": [
+        "Deception",
+        "Intimidation"
+      ],
+      "species": [
+        "Perception"
+      ],
+      "skilled:background": [
+        "Acrobatics",
+        "Sleight of Hand",
+        "Investigation"
+      ]
+    },
+    "expertise": {},
+    "hpMode": "average",
+    "hpRolls": [],
+    "equipChoice": "A",
+    "armor": "Leather Armor",
+    "shield": false,
+    "extraWeapons": [
+      "Shortsword"
+    ],
+    "cantrips": [
+      "Minor Illusion",
+      "Eldritch Blast"
+    ],
+    "prepared": [
+      "Misty Step",
+      "Hold Person",
+      "Hex",
+      "Witch Bolt"
+    ],
+    "spellbook": [],
+    "savant": [],
+    "discoveries": [],
+    "phbSpells": "",
+    "mi": {},
+    "asiMode": "",
+    "asiBumpA": "",
+    "asiBumpB": "",
+    "asiFeat": "",
+    "asi2Mode": "",
+    "asi2BumpA": "",
+    "asi2BumpB": "",
+    "asi2Feat": "",
+    "name": "Kaelen Nightshade",
+    "pronouns": "",
+    "alignment": "Chaotic Good",
+    "appearance": "",
+    "trait": "",
+    "ideal": "",
+    "bond": "",
+    "flaw": "",
+    "bought": [
+      "Shortsword"
+    ]
+  }
+}

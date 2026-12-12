@@ -1,0 +1,251 @@
+{
+ "fixtureFormat": "forge-v3-fixture/1",
+ "slug": "silas-crane",
+ "character": "Doctor Silas Crane",
+ "player": null,
+ "baseline": false,
+ "needsPlayerConfirmation": "Rebuilt from the printed sheet text, not from the player's own saved file. Silas's player must confirm the choices listed under inferred before this sheet is treated as his.",
+ "source": {
+  "pdf": "silas-crane.txt (pdftotext -layout of the printed PDF; PDF hash not recorded)",
+  "printedAt": "10/9/26, 3:00 PM (browser header)",
+  "forgeCommit": "not shown (printed from forge.accoworks.dev); rebuilt and verified against 6751926",
+  "printedLevel": 3
+ },
+ "summary": {
+  "level": 3,
+  "species": "Aasimar",
+  "class": "Monk",
+  "subclass": "Warrior of Mercy",
+  "background": "Guide"
+ },
+ "printed": {
+  "ac": 16,
+  "hp": 21,
+  "initiative": 3,
+  "speed": 40,
+  "pb": 2,
+  "passivePerception": 13,
+  "hitDice": "3d8",
+  "scores": {
+   "str": 10,
+   "dex": 16,
+   "con": 13,
+   "int": 12,
+   "wis": 16,
+   "cha": 8
+  },
+  "saves": {
+   "str": 2,
+   "dex": 5,
+   "con": 1,
+   "int": 1,
+   "wis": 3,
+   "cha": -1
+  },
+  "skills": {
+   "Acrobatics": 5,
+   "Animal Handling": 3,
+   "Arcana": 1,
+   "Athletics": 0,
+   "Deception": -1,
+   "History": 1,
+   "Insight": 5,
+   "Intimidation": -1,
+   "Investigation": 1,
+   "Medicine": 5,
+   "Nature": 1,
+   "Perception": 3,
+   "Performance": -1,
+   "Persuasion": -1,
+   "Religion": 3,
+   "Sleight of Hand": 3,
+   "Stealth": 5,
+   "Survival": 5
+  },
+  "expertise": [],
+  "attacks": [
+   [
+    "Spear",
+    5,
+    "1d6 +3 Piercing"
+   ],
+   [
+    "Dagger (Martial Arts die)",
+    5,
+    "1d6 +3 Piercing"
+   ],
+   [
+    "Unarmed Strike (Martial Arts)",
+    5,
+    "1d6 +3 Bludgeoning"
+   ]
+  ],
+  "caster": null,
+  "innate": [
+   [
+    "Magic Initiate (Druid)",
+    13,
+    5,
+    [
+     "Starry Wisp",
+     "Guidance",
+     "Healing Word"
+    ]
+   ],
+   [
+    "Light Bearer",
+    9,
+    1,
+    [
+     "Light"
+    ]
+   ]
+  ],
+  "cantrips": [
+   "Light",
+   "Starry Wisp",
+   "Guidance"
+  ],
+  "spells": [
+   "Healing Word"
+  ],
+  "spellbook": [],
+  "features": [
+   "Martial Arts",
+   "Unarmored Defense",
+   "Monk's Focus",
+   "Unarmored Movement",
+   "Uncanny Metabolism",
+   "Deflect Attacks",
+   "Hand of Harm",
+   "Hand of Healing",
+   "Implements of Mercy"
+  ],
+  "feats": [
+   "Magic Initiate (Druid)"
+  ],
+  "coin": 14,
+  "armorWorn": "None"
+ },
+ "inferred": [
+  {
+   "field": "abilityMethod / assign / bgAssign",
+   "note": "'array' chosen, with Guide's +2 on Wisdom and +1 on Dexterity (base DEX 15, WIS 14, CON 13, INT 12, STR 10, CHA 8). The sheet prints only final scores (10/16/13/12/16/8). The reverse split (+2 Dex on base 14, +1 Wis on base 15) gives the same scores, and a point buy cannot reach them inside 27 points with the Guide's options. No effect on numbers."
+  },
+  {
+   "field": "skillPicks.class",
+   "note": "Acrobatics and Religion. Certain: they are the only proficient skills not granted by Guide (Stealth, Survival) or Implements of Mercy (Insight, Medicine), and both are on the Monk list."
+  },
+  {
+   "field": "Monk tool (Flute)",
+   "note": "The Forge does not record the Monk's Artisan's Tools or Musical Instrument choice; the sheet prints the generic line. The appearance text says Flute. Ask the player to confirm."
+  },
+  {
+   "field": "mi.Druid",
+   "note": "Starry Wisp and Guidance as cantrips, Healing Word as the level 1 spell, Wisdom as the ability. All printed on the sheet (Wisdom +3, DC 13, +5)."
+  },
+  {
+   "field": "equipChoice / bgEquip",
+   "note": "Package A (Spear, 5 Daggers, tool or instrument, Explorer's Pack, 11 GP) and Guide equipment A (3 GP), deduced from the item lists and 14 GP."
+  },
+  {
+   "field": "Celestial Revelation form",
+   "note": "Heavenly Wings, Inner Radiance, or Necrotic Shroud is chosen each time he transforms; the Forge records no choice."
+  }
+ ],
+ "verification": {
+  "allMatch": true,
+  "mismatches": [],
+  "stepIssues": {},
+  "unknownSpellNames": []
+ },
+ "sheet": {
+  "v": 3,
+  "step": 0,
+  "level": 3,
+  "species": "Aasimar",
+  "speciesChoice": {},
+  "speciesAbility": "",
+  "humanFeat": "",
+  "background": "Guide",
+  "bgMode": "2-1",
+  "bgAssign": {
+   "two": "wis",
+   "one": "dex"
+  },
+  "bgEquip": "A",
+  "cls": "Monk",
+  "classChoice": {},
+  "subclass": "Warrior of Mercy",
+  "subChoice": {},
+  "fightingStyle": "",
+  "blessedWarrior": [],
+  "druidicWarrior": [],
+  "metamagic": [],
+  "invocations": [],
+  "maneuvers": [],
+  "abilityMethod": "array",
+  "rolls": [],
+  "assign": {
+   "str": 4,
+   "dex": 0,
+   "con": 2,
+   "int": 3,
+   "wis": 1,
+   "cha": 5
+  },
+  "pointBuy": {
+   "str": 8,
+   "dex": 8,
+   "con": 8,
+   "int": 8,
+   "wis": 8,
+   "cha": 8
+  },
+  "skillPicks": {
+   "class": [
+    "Acrobatics",
+    "Religion"
+   ]
+  },
+  "expertise": {},
+  "hpMode": "average",
+  "hpRolls": [],
+  "equipChoice": "A",
+  "armor": "None",
+  "shield": false,
+  "extraWeapons": [],
+  "cantrips": [],
+  "prepared": [],
+  "spellbook": [],
+  "savant": [],
+  "discoveries": [],
+  "phbSpells": "",
+  "mi": {
+   "Druid": {
+    "c": [
+     "Starry Wisp",
+     "Guidance"
+    ],
+    "s": "Healing Word",
+    "a": "wis"
+   }
+  },
+  "asiMode": "",
+  "asiBumpA": "",
+  "asiBumpB": "",
+  "asiFeat": "",
+  "asi2Mode": "",
+  "asi2BumpA": "",
+  "asi2BumpB": "",
+  "asi2Feat": "",
+  "name": "Doctor Silas Crane",
+  "pronouns": "he/him",
+  "alignment": "Neutral Good",
+  "appearance": "Tall and lean in a long black oilskin coat. Black leather beaked plague-doctor mask with round smoked-glass lenses; behind them, his eyes glow a soft dawn-gold he cannot switch off, the one piece of sunrise left in Barovia. When his celestial power wakes, light spills from every seam and stitch of the mask like a lantern with cracks in it. The beak is stuffed with lavender and clove. Bandolier of vials, a pouch of coloured triage ribbons, a pad of prescription slips, and a battered casebook on everyone he meets. Carries a worn wooden flute for the old lullabies (Monk tool proficiency: Flute).",
+  "trait": "Diagnoses everyone out loud (\"Pallor, sunken eyes, mild vampirism. Rest and fluids.\"). Writes joke prescriptions for teammates and hands them out after fights (\"Erwin: forgive one person, low dose. Eldrad: remove hat indoors, twice daily.\"). Ties triage ribbons on allies mid-battle: green, yellow, red. Argues under his breath with his celestial guide, a prim angelic voice only he can hear, whom he calls 'the Second Opinion'. Ends every argument with 'Doctor's orders.'",
+  "ideal": "Mercy. Every patient gets the correct treatment. For the living, that is healing. For the dead who will not rest, it is an ending, given gently and without hatred.",
+  "bond": "Elias, my younger brother. I gave him the Quiet Hand during the Grey Fever; nine days later the cure arrived. I carry his case file with the final entry unwritten. My Order made me wear the mask so my glowing eyes would not frighten patients; I keep it on so no one sees the face Elias saw last. If the dead do not stay dead in Barovia, perhaps his story does not have to end.",
+  "flaw": "I am certain I can tell who can be saved and who cannot, and I have been wrong exactly once. I also refuse to listen to the Second Opinion, even when it is right, which it usually is."
+ }
+}
