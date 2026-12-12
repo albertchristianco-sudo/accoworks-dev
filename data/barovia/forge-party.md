@@ -4,7 +4,8 @@
 
 ## Architecture
 
-- **Entry** — The dedicated Forge host opens `/party/`. Choose one of six
+- **Entry** — The public Forge root and the Projects link open the local builder.
+  Open `/party/` for the Barovia table. Choose one of six
   portraits to play or **DM Login Here** to open the table as DM.
   **Switch / log out** clears the choice on this browser.
 - **Sheets** — `public/ravenloft-forge/index.html` and `party.js` use
@@ -38,7 +39,9 @@ header is self-declared. It provides no proof of identity.
 - A character slug can save that character's sheet and change their live state.
 - `dm` can edit any sheet and live state, decide feats and run initiative.
 - Missing or mismatched selections on writes return 403. Missing DB returns 503.
-- A changed choice sends other tabs to the roster and blocks stale writes.
+- Changing the selection blocks stale writes and sends other party tabs to
+  the roster. A sheet with unsaved edits stays open for JSON export. Selecting
+  the original role again lets that tab save its draft.
 - **Who owns a choice's status:** the server, never the sheet.
   - A save stores every `featNotes[slot].status` as pending and drops
     `featNoteFor`.

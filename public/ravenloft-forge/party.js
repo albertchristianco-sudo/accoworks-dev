@@ -1,6 +1,6 @@
 /* Character Forge: party mode for the Barovia table.
-   The dedicated Forge host opens the roster. The solo builder remains
-   available with ?solo. Shared sheets use ?c=<slug> and the Forge's own
+   The public root opens the local builder. The party starts at /party/.
+   Shared sheets use ?c=<slug> and the Forge's own
    save() and load() hand over to window.RF_PARTY, leaving solo data intact.
    "Save to party" sends the sheet with the version it was loaded at; if
    someone saved in between, the server answers 409 and nothing is
@@ -175,9 +175,11 @@
 
   function canEdit(slug) { return actor === 'dm' || (!!actor && actor === slug); }
 
-  function watchChoice() {
+  function watchChoice(onChange) {
     function check() {
-      if (actor !== readActor()) location.replace(landing);
+      var changed = actor !== readActor();
+      if (onChange) onChange(changed);
+      else if (changed) location.replace(landing);
     }
     window.addEventListener('storage', check);
     window.addEventListener('pageshow', check);
@@ -291,7 +293,7 @@
 
   function forgePage(slug) {
     var APP = window.RF_APP;
-    var state = { loaded: false, version: 0, role: '', feats: [], baseline: '', name: slug, saved: null };
+    var state = { loaded: false, saving: false, version: 0, role: '', feats: [], baseline: '', name: slug, saved: null };
 
     /* The Forge calls changed() from save(), on every redraw and keystroke. */
     window.RF_PARTY = { active: true, slug: slug, changed: function () { if (state.loaded) showDirty(); } };
@@ -421,11 +423,13 @@
     }
 
     function save() {
+      state.saving = true;
       saveBtn.disabled = true;
       say('Saving…');
       var sheet = APP.getState();
       call('PUT', 'c/' + slug + '/sheet', { sheet: sheet, expectedVersion: state.version }).then(function (r) {
-        saveBtn.disabled = false;
+        state.saving = false;
+        saveBtn.disabled = actor !== readActor();
         if (r.status === 200) {
           state.version = r.data.sheetVersion;
           state.feats = r.data.feats || [];
@@ -443,7 +447,11 @@
           return;
         }
         say('Not saved. ' + errorText(r, slug), true);
-      }, function () { saveBtn.disabled = false; say('Not saved. ' + errorText({ status: 0 }), true); });
+      }, function () {
+        state.saving = false;
+        saveBtn.disabled = actor !== readActor();
+        say('Not saved. ' + errorText({ status: 0 }), true);
+      });
     }
 
     function reload() {
@@ -740,17 +748,31 @@
       var dashboard = el('a', { href: 'party/table/', class: 'party-meta' }, 'Table');
       [saveBtn, reloadBtn].forEach(function (b) { b.hidden = true; });
 
+      var choiceAlert = el('p', { class: 'party-msg warn', role: 'alert', 'data-choice-changed': '' },
+        'Your selection changed in another tab. Your edits are still here. Select ' + window.RF_PARTY_ACCESS.name +
+        ' again in that tab to save, or export JSON to keep a copy.');
+      choiceAlert.hidden = true;
       msg = el('p', { class: 'party-msg muted', role: 'status', 'aria-live': 'polite' });
       msg.hidden = true;
       featsEl = el('div', { class: 'party-feats', 'data-party-feats': '' });
       featsEl.hidden = true;
 
-      [titleEl, metaEl, roster, dashboard, el('span', { class: 'spacer' }), dirtyEl, saveBtn, reloadBtn, switchBtn, msg, featsEl].forEach(function (n) { bar.appendChild(n); });
+      [titleEl, metaEl, roster, dashboard, el('span', { class: 'spacer' }), dirtyEl, saveBtn, reloadBtn, switchBtn, choiceAlert, msg, featsEl].forEach(function (n) { bar.appendChild(n); });
       var toolbar = document.querySelector('.toolbar');
       toolbar.parentNode.insertBefore(bar, toolbar);
       reference = el('div', { class: 'party-reference noprint' });
       toolbar.parentNode.insertBefore(reference, toolbar);
-      toolbar.parentNode.insertBefore(table.build(), toolbar);
+      var panel = table.build();
+      toolbar.parentNode.insertBefore(panel, toolbar);
+      // Mobile browsers may skip beforeunload. Keep dirty sheets available
+      // for export and resume edits if the same role is selected again.
+      watchChoice(function (changed) {
+        if (changed && !isDirty()) { location.replace(landing); return; }
+        choiceAlert.hidden = !changed;
+        saveBtn.disabled = changed || state.saving;
+        reloadBtn.disabled = changed;
+        panel.inert = featsEl.inert = changed;
+      });
       toolbar.parentNode.insertBefore(el('h2', { class: 'editor-title noprint' }, 'Character editor'), toolbar);
 
       // The solo builder scrolls to the page top after changing steps. In party
@@ -869,16 +891,13 @@
   var asked = new URLSearchParams(location.search).get('c') || '';
   var roster = document.querySelector('[data-party-roster]');
   if (roster) rosterPage(roster);
-  else if (window.RF_APP && location.hostname === 'forge.accoworks.dev' && !asked && !new URLSearchParams(location.search).has('solo')) {
-    redirectFromBuilder(landing);
-  } else if (asked && window.RF_APP) {
+  else if (asked && window.RF_APP) {
     var found = resolveCharacter(asked, ROSTER);
     if (found && found.slug && SLUG_RE.test(found.slug)) {
       if (!canEdit(found.slug)) {
         redirectFromBuilder(landing + '?character=' + found.slug);
         return;
       }
-      watchChoice();
       /* Show the canonical slug in the address bar. */
       if (found.slug !== asked && window.history && history.replaceState) {
         try {

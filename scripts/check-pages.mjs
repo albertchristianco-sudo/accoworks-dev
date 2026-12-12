@@ -39,10 +39,10 @@ const VIEWPORTS = [
 const PAGES = [
   { name: 'home', path: '/' },
   { name: 'forge', path: '/ravenloft-forge/' },
-  // Barovia party mode: the public chooser and both unselected entry points.
-  { name: 'forge-party', path: '/ravenloft-forge/party/' },
-  { name: 'forge-party-sheet', path: '/ravenloft-forge/?c=kaelen-nightshade' },
-  { name: 'forge-party-table', path: '/ravenloft-forge/party/table/' },
+  // Check the chooser, a player sheet and the DM dashboard in separate contexts.
+  { name: 'forge-party', path: '/ravenloft-forge/party/', ready: '[data-login-dm]' },
+  { name: 'forge-party-sheet', path: '/ravenloft-forge/?c=kaelen-nightshade', actor: 'kaelen-nightshade', ready: '[data-live-hp]' },
+  { name: 'forge-party-table', path: '/ravenloft-forge/party/table/', actor: 'dm', ready: '[data-dm]' },
   { name: 'about', path: '/about/' },
   { name: 'projects', path: '/projects/' },
   { name: 'field-notes', path: '/field-notes/' },
@@ -121,9 +121,10 @@ async function settle(page) {
   await page.waitForTimeout(250);
 }
 
-async function openPage(browser, base, viewport, path, reducedMotion) {
+async function openPage(browser, base, viewport, path, reducedMotion, actor) {
   const { shots, ...device } = viewport;
   const context = await browser.newContext({ ...device, viewport: { width: device.width, height: device.height }, reducedMotion });
+  if (actor) await context.addInitScript((value) => localStorage.setItem('forge-party-actor', value), actor);
   const page = await context.newPage();
   const report = { consoleErrors: [], failed: [], blocked: [] };
   page.on('console', (message) => { if (message.type() === 'error') report.consoleErrors.push(message.text()); });
@@ -139,11 +140,8 @@ async function openPage(browser, base, viewport, path, reducedMotion) {
       if (!/^(data|blob|about):/.test(url.protocol)) report.blocked.push(url.href);
       return route.abort();
     }
-    if (url.pathname === '/ravenloft-forge/api/forge/party') {
-      return route.fulfill({ json: { characters: [] } });
-    }
-    if (url.pathname.startsWith('/api/')) {
-      const stub = apiStub(url, route.request().method());
+    if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/ravenloft-forge/api/')) {
+      const stub = apiStub(url, route.request().method(), route.request().headers()['x-forge-actor']);
       return route.fulfill({ status: stub.status ?? 200, contentType: stub.contentType ?? 'application/json', body: stub.body ?? JSON.stringify(stub.json) });
     }
     return route.continue();
@@ -171,7 +169,8 @@ async function main() {
   try {
     for (const target of PAGES) {
       for (const viewport of VIEWPORTS) {
-        const { context, page, report } = await openPage(browser, base, viewport, target.path, 'reduce');
+        const { context, page, report } = await openPage(browser, base, viewport, target.path, 'reduce', target.actor);
+        if (target.ready) await page.waitForSelector(target.ready, { timeout: 5000 });
         await settle(page);
         const overflow = await page.evaluate(() => ({ scrollWidth: document.documentElement.scrollWidth, innerWidth: window.innerWidth }));
         const images = await page.evaluate(measureImages);

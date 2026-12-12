@@ -65,15 +65,24 @@ test('a name that fits more than one character is not guessed: the matches come 
   assert.deepEqual(plain(resolve('kaelen-nightshade', twins)), { slug: 'kaelen-nightshade' }, 'a full slug is still exact');
 });
 
-test('the dedicated Forge root opens the roster while ?solo keeps the local builder', () => {
+test('the public Projects link opens the solo Forge even with a remembered party choice', () => {
+  const projects = readFileSync(new URL('../src/data/projects.ts', import.meta.url), 'utf8');
+  const href = projects.match(/href: '([^']+)', label: 'Open Character Forge'/)?.[1];
+  assert.equal(href, 'https://forge.accoworks.dev/');
+  for (const choice of [null, 'dm', ROSTER[0]]) {
+    for (const search of ['', '?solo', '?utm_source=projects']) {
+      const root = party({ getItem: () => choice }, {
+        href: href + search, hostname: new URL(href).hostname, search,
+        replace() { assert.fail('the public builder redirected to the party'); },
+      });
+      assert.equal(root.RF_PARTY, undefined);
+    }
+  }
+});
+
+test('an explicit character link without a selection goes to the roster without solo autosave', () => {
   let destination;
-  const location = { hostname: 'forge.accoworks.dev', search: '', replace(url) { destination = url; } };
-  const root = party({}, location);
-  assert.equal(root.RF_PARTY?.active, true, 'skip solo autosave while redirecting');
-  assert.equal(destination, 'https://example.org/ravenloft-forge/party/');
-  destination = null;
-  party({}, { ...location, search: '?solo' });
-  assert.equal(destination, null);
+  const location = { hostname: 'forge.accoworks.dev', replace(url) { destination = url; } };
   const link = party({}, { ...location, search: '?c=Silas' });
   assert.equal(link.RF_PARTY?.active, true);
   assert.equal(destination, 'https://example.org/ravenloft-forge/party/?character=silas-crane');

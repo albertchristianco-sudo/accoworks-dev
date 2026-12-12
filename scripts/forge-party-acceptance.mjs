@@ -269,6 +269,22 @@ try {
   assert.equal(await D.page.evaluate(() => localStorage.getItem('forge-party-actor')), null);
   log('DM initiative and turn advance, logout returns the other tab to the chooser');
 
+  // 13. A dirty sheet stays available for export even if the browser
+  // does not prompt before navigation. A clean sheet still follows logout.
+  await openSheet(D.page, PLAYER);
+  await D.page.click('.pstep:has-text("Details")');
+  const draft = D.page.locator('textarea[data-sel="appearance"]');
+  await draft.fill('Unsaved local draft');
+  await other.waitForSelector('[data-session]:visible');
+  await other.click('[data-switch]');
+  await D.page.waitForSelector('[data-choice-changed]:visible', { timeout: 5000 });
+  assert.equal(await draft.inputValue(), 'Unsaved local draft');
+  assert.ok(await D.page.isDisabled('[data-party-save]'));
+  await other.click('[data-slug="kaelen-nightshade"] a');
+  await D.page.waitForSelector('[data-party-save]:enabled');
+  assert.equal(await draft.inputValue(), 'Unsaved local draft');
+  log('dirty sheet preserved during cross-tab logout, Save restored on reselecting the same player');
+
   assert.deepEqual(errors, [], 'no page errors');
   console.log('\nACCEPTANCE PASSED');
 } finally {
