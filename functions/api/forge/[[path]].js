@@ -8,6 +8,20 @@
 //   POST /api/forge/c/:slug/feat/:slot     body { status, signature }     DM PIN only
 //        (signature: the 64-hex-digit one from the loaded feats[])
 //        -> { feat } | 409 when the choice is no longer the one the DM saw
+//   GET  /api/forge/c/:slug/live           -> { slug, level, hitDie, hitDice, live, clock, pollToken }
+//   POST /api/forge/c/:slug/live           body { op, ...args, expectedRev? }  party or DM PIN
+//        -> { slug, live } | 409 { error, live } (no slot or hit die left, a Long
+//        Rest at 0 HP, stale expectedRev)
+//   GET  /api/forge/poll?since=<clock>     -> { clock, live[], sheets[] }
+//        with the PIN, or with header x-forge-poll: <pollToken> (no D1 writes)
+//
+// Live play state (migrations/0002_live.sql) stores only what has been used:
+// damage taken, temp HP, slots used per level (Pact Magic as "pact"), hit
+// dice spent, death saves. Maximums are never stored: the page computes them
+// from the sheet with the Forge's compute() and sends max HP / slot maximums
+// with each operation, and the server knows hit dice from the sheet's level
+// and class. Every write is one SQL UPDATE (atomic: two players' damage is
+// summed) that bumps rev, a party-wide clock the poll route reads.
 //
 // The same handler is mounted at /ravenloft-forge/api/forge/* because
 // forge.accoworks.dev is a Cloudflare URL rewrite onto /ravenloft-forge/*.
@@ -40,6 +54,19 @@ export const LIMITS = {
   failedAuthGlobal: { alarm: 60, perAddressUnderAlarm: 3 },
   writes: { max: 60, windowSeconds: 10 * 60 },
   reads: { max: 600, windowSeconds: 10 * 60 },
+  // Table play: a round of combat is a burst of damage, slots and heals, and
+  // a whole table often shares one address.
+  liveWrites: { max: 300, windowSeconds: 10 * 60 },
+  // A poll token (see pollToken) lets a tab poll without a PIN check, so
+  // polling every few seconds costs D1 reads only, no writes.
+  pollTokenSeconds: 6 * 60 * 60,
+};
+
+// Hit die per class (CLASSES[cls].hd in index.html; tests/forge-live.test.mjs
+// checks they agree). Hit dice = the sheet's level (one class per sheet).
+export const HIT_DIE = {
+  Barbarian: 12, Bard: 8, Cleric: 8, Druid: 8, Fighter: 10, Monk: 8,
+  Paladin: 10, Ranger: 10, Rogue: 8, Sorcerer: 6, Warlock: 8, Wizard: 6,
 };
 
 const SLUG_RE = /^[a-z0-9-]{1,40}$/;
@@ -176,8 +203,10 @@ function route(seg) {
   if (!seg) return null;
   if (seg.length === 1 && seg[0] === 'health') return { name: 'health', methods: ['GET'] };
   if (seg.length === 1 && seg[0] === 'party') return { name: 'party', methods: ['GET'] };
+  if (seg.length === 1 && seg[0] === 'poll') return { name: 'poll', methods: ['GET'] };
   if (seg[0] !== 'c' || !SLUG_RE.test(seg[1] || '')) return null;
   if (seg.length === 2) return { name: 'character', slug: seg[1], methods: ['GET'] };
+  if (seg.length === 3 && seg[2] === 'live') return { name: 'live', slug: seg[1], methods: ['GET', 'POST'] };
   if (seg.length === 3 && seg[2] === 'sheet') return { name: 'sheet', slug: seg[1], methods: ['PUT'] };
   if (seg.length === 4 && seg[2] === 'feat' && SLOT_RE.test(seg[3])) return { name: 'feat', slug: seg[1], slot: seg[3], methods: ['POST'] };
   return null;
@@ -624,6 +653,245 @@ async function postFeat(DB, slug, slot, request) {
   return fail(409, 'The player changed this choice after you opened it. Reload to see it, then decide again.', {}, { feat: featOut(now) });
 }
 
+/* ---------- live play state (migrations/0002_live.sql) ---------- */
+
+// Until migration 0002 is applied, the live routes say so instead of a 500,
+// and the rest of party mode keeps working.
+const LIVE_MISSING_RE = /no such table:?\s*live_state/i;
+const liveNotSetUp = () => fail(503, 'Live state is not set up yet: the DM has to apply the live state migration.');
+async function liveGuard(run) {
+  try {
+    return await run();
+  } catch (err) {
+    if (LIVE_MISSING_RE.test(String(err && err.message))) {
+      console.error('forge api: live_state table missing (apply migrations/0002_live.sql)');
+      return liveNotSetUp();
+    }
+    throw err;
+  }
+}
+
+const LIVE_OPS = ['damage', 'heal', 'temp', 'slot_use', 'slot_restore', 'hitdie', 'short_rest', 'long_rest', 'death_save', 'death_clear'];
+const SLOT_KEY_RE = /^([1-9]|pact)$/;
+const LIVE_BOUNDS = { amount: 9999, maxHp: 999, temp: 999, slots: 4, dice: 20, conMin: -5, conMax: 10 };
+
+const EMPTY_LIVE = Object.freeze({ hpDamage: 0, tempHp: 0, hitDiceUsed: 0, rev: 0, updatedAt: null });
+function liveOut(r) {
+  if (!r || r.rev === null || r.rev === undefined) {
+    return { ...EMPTY_LIVE, slotsUsed: {}, deathSaves: { successes: 0, failures: 0 } };
+  }
+  let raw = {};
+  try { raw = JSON.parse(r.slots_used); } catch { /* treated as nothing used */ }
+  const slotsUsed = {};
+  if (isObj(raw)) {
+    for (const [k, n] of Object.entries(raw)) if (SLOT_KEY_RE.test(k) && Number.isInteger(n) && n > 0) slotsUsed[k] = n;
+  }
+  return {
+    hpDamage: r.hp_damage, tempHp: r.temp_hp, slotsUsed, hitDiceUsed: r.hit_dice_used,
+    deathSaves: { successes: r.death_successes, failures: r.death_failures }, rev: r.rev, updatedAt: r.updated_at,
+  };
+}
+
+// The character with its live row (if any) and the party-wide clock, in one
+// statement so they are one consistent read.
+async function liveRow(DB, slug) {
+  return DB.prepare(
+    `SELECT c.id AS cid, c.slug, c.sheet_json, l.*, (SELECT COALESCE(MAX(rev), 0) FROM live_state) AS clock
+     FROM characters c LEFT JOIN live_state l ON l.character_id = c.id WHERE c.slug = ?1`,
+  ).bind(slug).first();
+}
+
+function sheetFacts(sheetJson) {
+  let s = {};
+  try { s = JSON.parse(sheetJson); } catch { /* no facts */ }
+  const level = Number(s.level);
+  return { level: Number.isInteger(level) && level > 0 ? level : 0, hitDie: HIT_DIE[s.cls] || null };
+}
+
+/* Poll tokens: "<role>.<expiry>.<HMAC-SHA256 hex>", keyed by both PINs, so
+   only a correct PIN mints one and a new PIN ends every token. Checking one
+   needs no D1 write, so polling stays cheap; guessing one is not feasible,
+   so it needs no wrong-PIN counter. It only reads live state. */
+async function pollKey(env) {
+  const raw = await sha256('forge-poll-token-v1\n' + env.FORGE_DM_PIN + '\n' + env.FORGE_PARTY_PIN);
+  return crypto.subtle.importKey('raw', raw, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign', 'verify']);
+}
+const hex = (bytes) => [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
+async function pollToken(env, role) {
+  const payload = `${role}.${nowSec() + LIMITS.pollTokenSeconds}`;
+  return payload + '.' + hex(new Uint8Array(await crypto.subtle.sign('HMAC', await pollKey(env), enc.encode(payload))));
+}
+async function pollTokenOk(env, token) {
+  const m = /^(party|dm)\.(\d{1,12})\.([0-9a-f]{64})$/.exec(token);
+  if (!m) return false;
+  const exp = Number(m[2]), now = nowSec();
+  if (exp <= now || exp > now + LIMITS.pollTokenSeconds) return false;
+  const sig = Uint8Array.from(m[3].match(/../g), (h) => parseInt(h, 16));
+  return crypto.subtle.verify('HMAC', await pollKey(env), sig, enc.encode(`${m[1]}.${m[2]}`));
+}
+
+async function getLive(DB, env, role, slug) {
+  const row = await liveRow(DB, slug);
+  if (!row) return fail(404, 'No such character.');
+  const { level, hitDie } = sheetFacts(row.sheet_json);
+  return json({ slug, level, hitDie, hitDice: level, live: liveOut(row), clock: row.clock, pollToken: await pollToken(env, role) });
+}
+
+async function getPoll(DB, url) {
+  const since = new URL(url).searchParams.get('since');
+  if (!/^\d{1,15}$/.test(since || '')) return fail(400, 'since must be a whole number.');
+  // Every character's row in one statement: the six sheet versions (so a
+  // page can tell a newer sheet was saved) and the live rows newer than since.
+  const { results } = await DB.prepare(
+    `SELECT c.slug, c.sheet_version, l.* FROM characters c LEFT JOIN live_state l ON l.character_id = c.id ORDER BY c.slug`,
+  ).all();
+  const from = Number(since);
+  let clock = 0;
+  const live = [];
+  for (const r of results) {
+    if (r.rev !== null && r.rev !== undefined) {
+      clock = Math.max(clock, r.rev);
+      if (r.rev > from) live.push({ slug: r.slug, ...liveOut(r) });
+    }
+  }
+  return json({ clock, live, sheets: results.map((r) => ({ slug: r.slug, sheetVersion: r.sheet_version })) });
+}
+
+const wholeIn = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
+
+// The operation as SQL: SET clauses, an extra WHERE condition, its
+// parameters (from ?4; ?1 = character, ?2 = time, ?3 = expectedRev) and the
+// 409 message when the condition fails. Returns { error } for a bad request.
+function liveOp(body, { level, hitDie }) {
+  const op = body.op;
+  if (!LIVE_OPS.includes(op)) return { error: 'op must be one of: ' + LIVE_OPS.join(', ') + '.' };
+  const B = LIVE_BOUNDS;
+  const needMaxHp = () => (wholeIn(body.maxHp, 1, B.maxHp) ? '' : `maxHp must be a whole number from 1 to ${B.maxHp}.`);
+  const slotPath = () => (typeof body.level === 'string' && SLOT_KEY_RE.test(body.level) ? `$."${body.level}"` : '');
+  const clearDeath = (heal) => `death_successes = CASE WHEN ${heal} > 0 THEN 0 ELSE death_successes END,
+    death_failures = CASE WHEN ${heal} > 0 THEN 0 ELSE death_failures END`;
+
+  // Spending hit dice: each heals its roll, or the die's fixed average
+  // (die / 2 + 1, the Forge's own level-up average), plus Con, never below 0.
+  const dice = (min) => {
+    const count = body.count ?? 0;
+    if (!wholeIn(count, min, B.dice)) return { error: `count must be a whole number from ${min} to ${B.dice}.` };
+    if (!wholeIn(body.con, B.conMin, B.conMax)) return { error: `con must be a whole number from ${B.conMin} to ${B.conMax}.` };
+    const m = needMaxHp();
+    if (m) return { error: m };
+    if (count && !hitDie) return { error: 'This sheet has no class, so it has no hit dice.' };
+    const rolls = body.rolls;
+    if (rolls !== undefined && !(Array.isArray(rolls) && rolls.length === count && rolls.every((x) => wholeIn(x, 1, hitDie || 1)))) {
+      return { error: `rolls must be ${count} whole numbers from 1 to the hit die.` };
+    }
+    let heal = 0;
+    for (let i = 0; i < count; i++) heal += Math.max(0, (rolls ? rolls[i] : hitDie / 2 + 1) + body.con);
+    return { count, heal };
+  };
+
+  switch (op) {
+    case 'damage':
+    case 'heal': {
+      if (!wholeIn(body.amount, 1, B.amount)) return { error: `amount must be a whole number from 1 to ${B.amount}.` };
+      const m = needMaxHp();
+      if (m) return { error: m };
+      if (op === 'damage') {
+        // Temp HP soaks damage first; HP stops at 0 (the rest is lost).
+        return {
+          set: `temp_hp = temp_hp - MIN(temp_hp, ?4),
+                hp_damage = MIN(?5, MIN(hp_damage, ?5) + ?4 - MIN(temp_hp, ?4))`,
+          params: [body.amount, body.maxHp],
+        };
+      }
+      // Healing counts up from the current HP (never from below 0) to max,
+      // and any HP above 0 resets the death saves.
+      return { set: `hp_damage = MAX(0, MIN(hp_damage, ?5) - ?4), ${clearDeath('?4')}`, params: [body.amount, body.maxHp] };
+    }
+    case 'temp':
+      // Temporary HP do not stack: the new value replaces the old one (0 clears).
+      if (!wholeIn(body.amount, 0, B.temp)) return { error: `amount must be a whole number from 0 to ${B.temp}.` };
+      return { set: 'temp_hp = ?4', params: [body.amount] };
+    case 'slot_use': {
+      const path = slotPath();
+      if (!path) return { error: 'level must be 1 to 9, or "pact" for Pact Magic.' };
+      if (!wholeIn(body.max, 0, B.slots)) return { error: `max must be a whole number from 0 to ${B.slots}.` };
+      return {
+        set: 'slots_used = json_set(slots_used, ?4, COALESCE(json_extract(slots_used, ?4), 0) + 1)',
+        where: 'COALESCE(json_extract(slots_used, ?4), 0) < ?5',
+        params: [path, body.max],
+        refused: body.level === 'pact' ? 'No Pact Magic slot left.' : `No level ${body.level} slot left.`,
+      };
+    }
+    case 'slot_restore': {
+      const path = slotPath();
+      if (!path) return { error: 'level must be 1 to 9, or "pact" for Pact Magic.' };
+      return { set: 'slots_used = json_set(slots_used, ?4, MAX(0, COALESCE(json_extract(slots_used, ?4), 0) - 1))', params: [path] };
+    }
+    case 'hitdie':
+    case 'short_rest': {
+      const d = dice(op === 'hitdie' ? 1 : 0);
+      if (d.error) return d;
+      // A Short Rest also brings Warlock Pact Magic slots back.
+      const pact = op === 'short_rest' ? `slots_used = json_remove(slots_used, '$.pact'),` : '';
+      return {
+        set: `${pact} hit_dice_used = hit_dice_used + ?4, hp_damage = MAX(0, MIN(hp_damage, ?6) - ?5), ${clearDeath('?5')}`,
+        where: '(?4 = 0 OR hit_dice_used + ?4 <= ?7)',
+        params: [d.count, d.heal, body.maxHp, level],
+        refused: 'Not enough hit dice left.',
+      };
+    }
+    case 'long_rest': {
+      // 2024 rules: all lost HP, all spent hit dice and all slots come back;
+      // temp HP end; death saves reset. A character needs at least 1 HP to
+      // take one, so a Long Rest at 0 HP is refused and changes nothing.
+      const m = needMaxHp();
+      if (m) return { error: m };
+      return {
+        set: `hp_damage = 0, temp_hp = 0, slots_used = '{}', hit_dice_used = 0, death_successes = 0, death_failures = 0`,
+        where: 'MIN(hp_damage, ?4) < ?4',
+        params: [body.maxHp],
+        refused: 'A Long Rest needs at least 1 HP. At 0 HP, heal first (a Short Rest or hit dice still work).',
+      };
+    }
+    case 'death_save': {
+      if (body.result !== 'success' && body.result !== 'failure') return { error: 'result must be success or failure.' };
+      const s = body.result === 'success' ? 1 : 0;
+      return { set: 'death_successes = MIN(3, death_successes + ?4), death_failures = MIN(3, death_failures + ?5)', params: [s, 1 - s] };
+    }
+    default: // death_clear
+      return { set: 'death_successes = 0, death_failures = 0', params: [] };
+  }
+}
+
+async function postLive(DB, slug, request) {
+  const { body, error } = await readBody(request);
+  if (error) return error;
+  if (!isObj(body)) return fail(400, 'Bad request body.');
+  const expected = body.expectedRev ?? null;
+  if (expected !== null && !wholeIn(expected, 0, Number.MAX_SAFE_INTEGER)) return fail(400, 'expectedRev must be a whole number.');
+  const row = await liveRow(DB, slug);
+  if (!row) return fail(404, 'No such character.');
+  const plan = liveOp(body, sheetFacts(row.sheet_json));
+  if (plan.error) return fail(400, plan.error);
+
+  // One batch: make sure the row exists, then one UPDATE that applies the
+  // operation to whatever is stored now (so concurrent operations add up)
+  // and takes the next party-wide rev.
+  const id = row.cid;
+  const [, upd] = await DB.batch([
+    DB.prepare('INSERT INTO live_state (character_id) VALUES (?1) ON CONFLICT(character_id) DO NOTHING').bind(id),
+    DB.prepare(
+      `UPDATE live_state SET ${plan.set}, rev = (SELECT COALESCE(MAX(rev), 0) + 1 FROM live_state), updated_at = ?2
+       WHERE character_id = ?1 AND (?3 IS NULL OR rev = ?3)${plan.where ? ' AND ' + plan.where : ''} RETURNING *`,
+    ).bind(id, nowIso(), expected, ...plan.params),
+  ]);
+  const done = (upd.results || [])[0];
+  if (done) return json({ slug, live: liveOut(done) });
+  const now = liveOut(await DB.prepare('SELECT * FROM live_state WHERE character_id = ?1').bind(id).first());
+  const stale = expected !== null && now.rev !== expected;
+  return fail(409, stale ? 'Someone changed this character at the table after you loaded it.' : plan.refused || 'Not changed.', {}, { live: now });
+}
+
 export async function onRequest(context) {
   const { request, env } = context;
   try {
@@ -639,6 +907,13 @@ export async function onRequest(context) {
       return fail(503, setup);
     }
 
+    // A poll with a poll token: no PIN check, no counters, reads only.
+    const token = request.headers.get('x-forge-poll');
+    if (r.name === 'poll' && token !== null) {
+      if (token.length > 200 || !(await pollTokenOk(env, token))) return fail(401, 'Enter the party PIN.', { 'www-authenticate': 'Bearer' });
+      return await liveGuard(() => getPoll(DB, request.url));
+    }
+
     // A missing or oversized PIN is refused before any D1 work.
     const pin = bearer(request);
     if (!pin) return fail(401, 'Enter the party PIN.', { 'www-authenticate': 'Bearer' });
@@ -652,12 +927,17 @@ export async function onRequest(context) {
 
     if (r.name === 'feat' && role !== 'dm') return fail(403, 'Only the DM can approve or reject a choice.');
 
-    const limit = request.method === 'GET' ? LIMITS.reads : LIMITS.writes;
-    const used = await hit(DB, request.method === 'GET' ? 'read' : 'write', who, limit.windowSeconds);
+    const [bucket, limit] = request.method === 'GET' ? ['read', LIMITS.reads]
+      : r.name === 'live' ? ['live', LIMITS.liveWrites] : ['write', LIMITS.writes];
+    const used = await hit(DB, bucket, who, limit.windowSeconds);
     if (used && used.count > limit.max) return tooMany(used.reset_at - nowSec());
 
     if (r.name === 'party') return await getParty(DB, role);
     if (r.name === 'character') return await getCharacter(DB, role, r.slug);
+    if (r.name === 'poll') return await liveGuard(() => getPoll(DB, request.url));
+    if (r.name === 'live') {
+      return await liveGuard(() => (request.method === 'GET' ? getLive(DB, env, role, r.slug) : postLive(DB, r.slug, request)));
+    }
     if (r.name === 'sheet') return await putSheet(DB, role, r.slug, request);
     return await postFeat(DB, r.slug, r.slot, request);
   } catch (err) {

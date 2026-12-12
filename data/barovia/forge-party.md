@@ -15,7 +15,16 @@
   (see Routing).
 - **Storage:** Cloudflare D1, binding `DB`, database `forge`. The schema is
   `migrations/0001_forge.sql`: `characters`, `sheet_versions` (every save),
-  `feat_choices` and `rate_limits`.
+  `feat_choices` and `rate_limits`; and `migrations/0002_live.sql`:
+  `live_state` (the Table panel). Until 0002 is applied the live routes
+  answer 503 "Live state is not set up yet" and the rest works.
+- **Name shortcut:** `?c=` takes a slug, a full name or one first name or
+  surname, in any case, with spaces, underscores or hyphens
+  (`?c=Kaelen`, `?c=doctor silas crane`). party.js resolves it against its
+  own copy of the roster (names only, no PIN needed) and puts the slug in the
+  address bar. A name that is not a party character leaves the solo Forge
+  alone. A name that fits more than one (`?c=eisenstrom`) shows a chooser and
+  loads nothing.
 
 ## Roles
 
@@ -94,6 +103,8 @@
     3 instead of 10. Addresses with no wrong PINs keep working.
   - 60 saves or decisions per 10 minutes.
   - 600 reads per 10 minutes.
+  - 300 Table actions (damage, slots, rests...) per 10 minutes: a table
+    often shares one address.
 - **Other guards:** request bodies are capped at 64 KB, and every response is
   `Cache-Control: no-store`.
 - **Choose PINs of 8+ characters:** the lockouts slow guessing but do not
@@ -108,6 +119,48 @@
 | `GET /api/forge/c/:slug` | party/DM | `{ slug, name, role, sheet, sheetVersion, updatedAt, feats }` |
 | `PUT /api/forge/c/:slug/sheet` | party/DM | body `{ sheet, expectedVersion }` returns `{ sheetVersion, feats }`; a stale version gets 409 `{ sheetVersion }` |
 | `POST /api/forge/c/:slug/feat/:slot` | DM | body `{ status: approved, rejected or pending, signature }` (the 64-hex-digit `signature` from the loaded `feats[]`) returns `{ feat }`; a changed choice gets 409 `{ feat }`, a missing or malformed signature 400 |
+
+| `GET /api/forge/c/:slug/live` | party/DM | `{ slug, level, hitDie, hitDice, live, clock, pollToken }` |
+| `POST /api/forge/c/:slug/live` | party/DM | body `{ op, ..., expectedRev? }` returns `{ live }`; no slot or hit die left, a Long Rest at 0 HP, or a stale `expectedRev`, gets 409 `{ live }` |
+| `GET /api/forge/poll?since=<clock>` | party/DM, or header `x-forge-poll: <pollToken>` | `{ clock, live: [changed rows], sheets: [{ slug, sheetVersion }] }` |
+
+## Live play state (the Table panel)
+
+- **Stored:** damage taken (`hp_damage`; current HP = max HP minus it), temp
+  HP, slots used per level (`{"1":2,"pact":1}`), hit dice spent, death save
+  successes and failures, `rev`. **Never stored:** any maximum. The page
+  computes max HP, slots (Pact Magic apart) and hit dice from the saved
+  sheet with the Forge's `compute()` and sends max HP / the slot maximum with
+  each operation; the server takes hit dice from the sheet's level and class.
+  A level-up therefore raises max HP without touching the damage taken.
+- **Operations**, each one SQL `UPDATE` on what is stored now, so two
+  players' damage adds up:
+
+  | op | body | effect |
+  | --- | --- | --- |
+  | `damage` | `amount`, `maxHp` | temp HP soak it first; HP stops at 0 |
+  | `heal` | `amount`, `maxHp` | up to max; any healing resets death saves |
+  | `temp` | `amount` (0 clears) | replaces temp HP (they do not stack) |
+  | `slot_use` / `slot_restore` | `level` (`1`-`9` or `pact`), `max` for use | no slot left gives 409 |
+  | `hitdie` | `count`, `con`, `maxHp`, `rolls?` | each die heals its roll, or die / 2 + 1, plus Con (never below 0); not enough dice gives 409 |
+  | `short_rest` | as `hitdie`, `count` may be 0 | spends the dice and brings Pact Magic slots back |
+  | `long_rest` | `maxHp` | all HP, all hit dice, all slots back; temp HP and death saves cleared. Needs at least 1 current HP: at 0 HP it gets 409 "A Long Rest needs at least 1 HP" and nothing changes. The page disables the button at 0 HP and says why. A Short Rest and hit dice still work at 0 HP |
+  | `death_save` / `death_clear` | `result`: `success` or `failure` | counts to 3 each / clears |
+
+- **rev and polling:** every write takes the next party-wide `rev`. The page
+  polls `poll?since=<clock>` about every 3 s while visible and 15 s while
+  hidden, and stops on 401/403/503. It polls with a **poll token** (from
+  `GET live`): `<role>.<expiry>.<HMAC-SHA256>` keyed by both PINs, valid 6
+  hours, ended by any PIN change. Checking it needs no D1 write, so a session
+  of six players polling costs reads only (the PIN check and the rate limit
+  write 5 rows per request, which would pass D1's free 100,000 writes a day in one evening).
+  A token only reads live state and sheet versions. Known, accepted risk
+  (AC, 2026-12-12 10:53 AM): the HMAC key comes from the two PINs only, so a
+  player holding the party PIN and a token could test DM PIN guesses
+  offline. Accepted because the players sit at one table.
+- **Rules (2024):** see the PR 2 description for what was checked.
+  Class resources (Bardic Inspiration, Channel Divinity, Focus Points...) are
+  not tracked yet.
 
 ## Routing (forge.accoworks.dev)
 
@@ -132,7 +185,8 @@ forge.accoworks.dev and under `wrangler pages dev` alike.
 
 1. `npx wrangler d1 create forge`, then put the printed `database_id` into
    `wrangler.toml`. A deploy with the placeholder id fails.
-2. `npx wrangler d1 migrations apply forge --remote`
+2. `npx --yes wrangler@4.173.1 d1 migrations apply forge --remote` (applies
+   every migration not yet applied, including `0002_live.sql`)
 3. `node scripts/forge-seed.mjs`, then
    `npx wrangler d1 execute forge --remote --file .wrangler/forge-seed.sql`.
    The seed only inserts, so re-running it never overwrites a saved sheet.
@@ -176,4 +230,6 @@ instead of `--remote`.
 2. `npm run build`
 3. `node scripts/forge-seed.mjs --apply-local --persist-to /tmp/forge-d1`
 4. `npx wrangler pages dev dist --persist-to /tmp/forge-d1`
-5. `set -a; . ./.dev.vars; set +a; node scripts/forge-party-acceptance.mjs http://127.0.0.1:8788`
+5. `set -a; . ./.dev.vars; set +a; node scripts/forge-live-acceptance.mjs http://127.0.0.1:8788`
+   (on a freshly seeded D1), then
+   `node scripts/forge-party-acceptance.mjs http://127.0.0.1:8788`
