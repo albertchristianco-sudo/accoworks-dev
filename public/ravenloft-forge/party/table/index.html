@@ -14,8 +14,7 @@
 }
 :root{
   color-scheme: dark;
-  --paper:#F5F5F7; --white:#FFFFFF; --ink:#111113; --slate:#6B6B72; --blue:#0B62E4;
-  --r-tile:18px; --gutter:clamp(16px, 4vw, 56px);
+  --gutter:clamp(16px, 4vw, 56px);
   --font:"Inter Variable", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Helvetica, Arial, sans-serif;
 }
 *, *::before, *::after{box-sizing:border-box}
@@ -89,17 +88,20 @@
           <button type="button" data-prev>Prev turn</button>
           <button type="button" class="primary" data-next>Next turn</button>
         </div>
-        <form class="row" data-add autocomplete="off">
-          <input type="text" data-add-name placeholder="Name" maxlength="40" list="table-pcs" required aria-label="Name">
-          <input type="number" data-add-init placeholder="Init" min="-20" max="99" step="1" required aria-label="Initiative">
-          <button type="submit">Add</button>
-          <button type="button" data-sort>Sort</button>
-          <button type="button" data-clear>Clear fight</button>
-        </form>
-        <datalist id="table-pcs">
-          <option value="Karne"></option><option value="Baldwin"></option><option value="Erwin"></option>
-          <option value="Eldrad"></option><option value="Kaelen"></option><option value="Silas"></option>
-        </datalist>
+        <details data-setup>
+          <summary>Manage initiative</summary>
+          <form class="row" data-add autocomplete="off">
+            <input type="text" data-add-name placeholder="Name" maxlength="40" list="table-pcs" required aria-label="Name">
+            <input type="number" data-add-init placeholder="Init" min="-20" max="99" step="1" required aria-label="Initiative">
+            <button type="submit">Add</button>
+            <button type="button" data-sort>Sort</button>
+            <button type="button" data-clear>Clear fight</button>
+          </form>
+          <datalist id="table-pcs">
+            <option value="Karne"></option><option value="Baldwin"></option><option value="Erwin"></option>
+            <option value="Eldrad"></option><option value="Kaelen"></option><option value="Silas"></option>
+          </datalist>
+        </details>
       </div>
     </section>
     <footer class="muted"><a href="../">Party roster</a> <span>Updates every few seconds</span> <button type="button" data-forget>Forget PIN</button></footer>

@@ -110,7 +110,7 @@
       li.appendChild(n); li.appendChild(v);
       if (dm) {
         var x = document.createElement('button');
-        x.type = 'button'; x.textContent = 'Remove'; x.setAttribute('aria-label', 'Remove ' + o.name);
+        x.type = 'button'; x.textContent = '×'; x.title = 'Remove ' + o.name; x.setAttribute('aria-label', 'Remove ' + o.name);
         x.addEventListener('click', function () {
           var order = init.order.slice(); order.splice(i, 1);
           var turn = i < init.turn ? init.turn - 1 : init.turn;
@@ -205,6 +205,7 @@
       setPin(pin);
       form.hidden = true; main.hidden = false;
       role = r.data.role; token = r.data.pollToken; init = r.data.initiative;
+      $('[data-setup]').open = !init.order.length;
       renderInit();
       Object.keys(rows).forEach(loadSheet);
       poll();

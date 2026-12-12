@@ -257,7 +257,10 @@
     '.party-choose{display:flex; flex-wrap:wrap; gap:8px; flex:1 1 100%}' +
     '@media print{.party-bar, .party-table{display:none}}';
 
-  function addStyle() { document.head.appendChild(el('style', { 'data-party': '' }, STYLE)); }
+  function addStyle() {
+    document.head.appendChild(el('style', { 'data-party': '' }, STYLE));
+    document.head.appendChild(el('link', { rel: 'stylesheet', media: 'screen', href: new URL('party/sheet.css', BASE).href }));
+  }
 
   /* ================= Forge page: ?c=<slug> ================= */
 
@@ -751,10 +754,18 @@
       [titleEl, metaEl, roster, dashboard, el('span', { class: 'spacer' }), dirtyEl, saveBtn, reloadBtn, lockBtn, form, msg, featsEl].forEach(function (n) { bar.appendChild(n); });
       var toolbar = document.querySelector('.toolbar');
       toolbar.parentNode.insertBefore(bar, toolbar);
-      document.head.appendChild(el('link', { rel: 'stylesheet', href: new URL('party/sheet.css', BASE).href }));
       reference = el('div', { class: 'party-reference noprint' });
       toolbar.parentNode.insertBefore(reference, toolbar);
       toolbar.parentNode.insertBefore(table.build(), toolbar);
+      toolbar.parentNode.insertBefore(el('h2', { class: 'editor-title noprint' }, 'Character editor'), toolbar);
+
+      // The solo builder scrolls to the page top after changing steps. In party
+      // mode the editor starts below the live reference and table controls.
+      document.addEventListener('click', function (event) {
+        if (state.loaded && event.target.matches('.pstep, #btn-next, #btn-back, #btn-review')) {
+          toolbar.scrollIntoView({ block: 'start' });
+        }
+      });
 
       saveBtn.addEventListener('click', save);
       reloadBtn.addEventListener('click', reload);
