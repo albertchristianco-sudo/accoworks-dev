@@ -940,6 +940,21 @@ var RF_DATA = (function () {
       text: 'Mastery Property: you can use the mastery property of one kind of Simple or Martial weapon of your choice with which you have proficiency. You can change the kind whenever you finish a Long Rest.' }
   };
 
+  /* ---------- FEATS FROM OTHER BOOKS (names only) ----------
+     Search suggestions for the improvement feat field. A player can type any
+     feat from any book; the DM approves it at the table. Only the name and
+     the 5e.tools source code (for a link) are kept here, never rules text,
+     and nothing here is calculated on the sheet. */
+  var FEAT_SUGGESTIONS = [
+    ['Ember of the Fire Giant', 'BGG'], ['Fury of the Frost Giant', 'BGG'], ['Guile of the Cloud Giant', 'BGG'],
+    ['Keenness of the Stone Giant', 'BGG'], ['Rune Shaper', 'BGG'], ['Soul of the Storm Giant', 'BGG'],
+    ['Strike of the Giants', 'BGG'], ['Vigor of the Hill Giant', 'BGG'],
+    ['Gift of the Chromatic Dragon', 'FTD'], ['Gift of the Gem Dragon', 'FTD'], ['Gift of the Metallic Dragon', 'FTD'],
+    ['Artificer Initiate', 'TCE'], ['Eldritch Adept', 'TCE'], ['Fighting Initiate', 'TCE'], ['Metamagic Adept', 'TCE'],
+    ['Elven Accuracy', 'XGE'], ['Fey Teleportation', 'XGE'], ['Flames of Phlegethos', 'XGE'], ['Infernal Constitution', 'XGE'],
+    ['Prodigy', 'XGE'], ['Second Chance', 'XGE'], ['Squat Nimbleness', 'XGE'], ['Wood Elf Magic', 'XGE']
+  ];
+
   /* ---------- FIGHTING STYLE FEATS (2024 PHB, ch. 5) ---------- */
 
   var FIGHTING_STYLES = {
@@ -1283,6 +1298,12 @@ var RF_DATA = (function () {
      a level 1 sheet and a level 6 sheet. */
 
   var MAX_LEVEL = 6;
+
+  /* Character levels at which every class gains the Ability Score
+     Improvement feature (2024 PHB). Each one is spent on +2 / +1+1 or a
+     feat. Levels above MAX_LEVEL are listed so a wider range just works;
+     class extras (a Fighter's level 6) live on the class as extraASI. */
+  var ASI_LEVELS = [4, 8, 12, 16, 19];
 
   /* Proficiency Bonus by character level. */
   var PB_TABLE = [2, 2, 2, 2, 3, 3];
@@ -2257,6 +2278,8 @@ var RF_DATA = (function () {
     CLASSES: CLASSES,
     SPELLS: SPELLS,
     MAX_LEVEL: MAX_LEVEL,
+    ASI_LEVELS: ASI_LEVELS,
+    FEAT_SUGGESTIONS: FEAT_SUGGESTIONS,
     PB_TABLE: PB_TABLE,
     SLOT_TABLES: SLOT_TABLES,
     PACT_TABLE: PACT_TABLE,
@@ -2284,6 +2307,33 @@ var RF_APP = (function (D) {
   var STORE_KEY = 'character-forge-v1';
   var MIN_LEVEL = 1;
   var MAX_LEVEL = D.MAX_LEVEL;
+
+  /* Improvement slots: "asi" is the level 4 Ability Score Improvement,
+     "asi2" the class extra (a Fighter's level 6), and every later level in
+     D.ASI_LEVELS gets "asi" + level ("asi8"). Each slot owns the fields
+     <slot>Mode, <slot>BumpA, <slot>BumpB, <slot>Feat and <slot>FeatOpts. */
+  var CLASS_ASI_SLOT = 'asi2';
+  function asiSlotKey(level) { return level === D.ASI_LEVELS[0] ? 'asi' : 'asi' + level; }
+  var IMPROVEMENT_SLOTS = D.ASI_LEVELS.map(asiSlotKey).concat([CLASS_ASI_SLOT]);
+  /* Slots whose fields the blank state leaves out: everything past "asi"
+     and "asi2". Their fields exist only while the slot is in use. */
+  var LATER_SLOTS = IMPROVEMENT_SLOTS.filter(function (s) { return s !== 'asi' && s !== CLASS_ASI_SLOT; });
+  var SLOT_FIELDS = ['Mode', 'BumpA', 'BumpB', 'Feat', 'FeatOpts'];
+  function isPlainObject(o) { return !!o && typeof o === 'object' && Object.prototype.toString.call(o) === '[object Object]'; }
+  function slotInUse(st, slot) {
+    return SLOT_FIELDS.some(function (f) {
+      var v = st[slot + f];
+      return f === 'FeatOpts' ? isPlainObject(v) && Object.keys(v).length > 0 : !!v;
+    });
+  }
+  /* Empty a slot: "asi" and "asi2" keep blank fields (they are in BLANK),
+     later slots lose theirs. */
+  function clearSlot(st, slot) {
+    SLOT_FIELDS.forEach(function (f) {
+      if (has(LATER_SLOTS, slot)) delete st[slot + f];
+      else st[slot + f] = f === 'FeatOpts' ? {} : '';
+    });
+  }
 
   /* The character level lives on the state, so compute() stays pure and the
      node tests can build the same character at any level. */
@@ -2355,7 +2405,7 @@ var RF_APP = (function (D) {
      ============================================================ */
 
   function BLANK() {
-    return {
+    var b = {
       v: 3, step: 0, level: 4,
       species: '', speciesChoice: {}, speciesAbility: '', humanFeat: '',
       background: '', bgMode: '2-1', bgAssign: { two: '', one: '' }, bgEquip: 'A',
@@ -2388,12 +2438,33 @@ var RF_APP = (function (D) {
       name: '', pronouns: '', alignment: '', appearance: '',
       trait: '', ideal: '', bond: '', flaw: ''
     };
+    /* Not in the blank state, so a character without them saves exactly as
+       before this step existed. They are added when first needed:
+       - featNotes: for a feat taken at an improvement, keyed by slot ("asi",
+         "asi2", "asi8"...): { link, why, status: 'pending' | 'approved' };
+       - featNoteFor: per slot, the feat name the DM approved (see
+         featNoteAnchors);
+       - the fields of improvements past level 4 ("asi8Mode"...), which use
+         the same names as "asi" (see LATER_SLOTS). */
+    return b;
   }
 
   var S = BLANK();
 
+  /* The state as it is stored and exported: an empty featNotes or
+     featNoteFor (left after a feat is released) is not written, so a
+     character without feats saves byte for byte as before. */
+  function savedState(st) {
+    var out = {};
+    for (var k in st) {
+      if ((k === 'featNotes' || k === 'featNoteFor') && !(isPlainObject(st[k]) && Object.keys(st[k]).length)) continue;
+      out[k] = st[k];
+    }
+    return out;
+  }
+  function serializeState(st) { return JSON.stringify(savedState(st)); }
   function save() {
-    try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); } catch (e) { /* private mode */ }
+    try { localStorage.setItem(STORE_KEY, serializeState(S)); } catch (e) { /* private mode */ }
   }
   function load() {
     try {
@@ -2410,6 +2481,20 @@ var RF_APP = (function (D) {
     if (!o || o.v !== 3) return null;
     var b = BLANK();
     for (var k in b) { if (o[k] !== undefined) b[k] = o[k]; }
+    /* The fields BLANK leaves out (see there) come back only when they hold
+       something; anything not of the right shape is dropped. */
+    LATER_SLOTS.forEach(function (slot) {
+      if (!slotInUse(o, slot)) return;
+      SLOT_FIELDS.forEach(function (f) { if (o[slot + f] !== undefined) b[slot + f] = o[slot + f]; });
+    });
+    if (isPlainObject(o.featNotes) && Object.keys(o.featNotes).length) b.featNotes = o.featNotes;
+    if (isPlainObject(o.featNoteFor)) {
+      var anchors = {};
+      Object.keys(o.featNoteFor).forEach(function (slot) {
+        if (typeof o.featNoteFor[slot] === 'string') anchors[slot] = o.featNoteFor[slot];
+      });
+      if (Object.keys(anchors).length) b.featNoteFor = anchors;
+    }
     migrateSkilledKeys(b);
     migrateSpellNames(b);
     return b;
@@ -2425,7 +2510,7 @@ var RF_APP = (function (D) {
       if (e.s) e.s = currentSpellName(e.s);
     });
     (st.invocations || []).forEach(function (e) { if (e) { e.c = list(e.c); e.s = list(e.s); } });
-    ['asiFeatOpts', 'asi2FeatOpts'].forEach(function (k) {
+    IMPROVEMENT_SLOTS.map(function (s) { return s + 'FeatOpts'; }).forEach(function (k) {
       var o = st[k];
       if (!o) return;
       if (o.spell) o.spell = currentSpellName(o.spell);
@@ -2581,8 +2666,10 @@ var RF_APP = (function (D) {
     invList(st).forEach(function (e) {
       if (e.n === 'Lessons of the First Ones' && e.t) out.push({ name: e.t, source: 'Lessons of the First Ones', slot: 'lessons' });
     });
-    if (levelOf(st) >= 4 && st.asiMode === 'feat' && st.asiFeat) out.push({ name: st.asiFeat, source: 'Level 4 feat', slot: 'asi' });
-    if (extraASILevel(st) && st.asi2Mode === 'feat' && st.asi2Feat) out.push({ name: st.asi2Feat, source: 'Level ' + extraASILevel(st) + ' feat', slot: 'asi2' });
+    improvementSlots(st).forEach(function (sl) {
+      var name = st[sl.slot + 'Mode'] === 'feat' && st[sl.slot + 'Feat'];
+      if (name) out.push({ name: name, source: 'Level ' + sl.level + ' feat', slot: sl.slot });
+    });
     return out;
   }
   function skilledKey(slot) { return 'skilled:' + slot; }
@@ -2598,16 +2685,86 @@ var RF_APP = (function (D) {
   }
 
   /* ---- Improvement feats ----
-     The level 4 Ability Score Improvement (slot "asi") and a Fighter's
-     level 6 one (slot "asi2") can each be spent on a feat. A General feat
-     carries its own choices in asiFeatOpts / asi2FeatOpts. */
-  var IMPROVEMENT_SLOTS = ['asi', 'asi2'];
+     Every Ability Score Improvement (see IMPROVEMENT_SLOTS) can be spent on
+     a feat. A General feat carries its own choices in <slot>FeatOpts. A feat
+     this builder does not know (any other book) is typed in by name; the
+     sheet records it with the player's note and the DM's status, and its
+     effects are left to the player and DM. */
   var TRAINING_LABEL = { light: 'Light armor', medium: 'Medium armor', heavy: 'Heavy armor', shield: 'Shield' };
   function generalFeat(name) { return D.GENERAL_FEATS[name] || null; }
   function isFeat(name) { return !!(D.ORIGIN_FEATS[name] || generalFeat(name)); }
   function featText(name) { return D.ORIGIN_FEATS[name] || (generalFeat(name) || {}).text || ''; }
-  function slotPrefix(slot) { return slot === 'asi2' ? 'asi2' : 'asi'; }
-  function slotActive(st, slot) { return slot === 'asi' ? levelOf(st) >= 4 : !!extraASILevel(st); }
+  function slotPrefix(slot) { return slot; }
+  /* The character level a slot arrives at (0 if this class never gets it). */
+  function slotLevel(st, slot) {
+    if (slot === CLASS_ASI_SLOT) return (CLS(st) || {}).extraASI || 0;
+    for (var i = 0; i < D.ASI_LEVELS.length; i++) { if (asiSlotKey(D.ASI_LEVELS[i]) === slot) return D.ASI_LEVELS[i]; }
+    return 0;
+  }
+  /* Every slot in the order the character gains it. */
+  function orderedSlots(st) {
+    return IMPROVEMENT_SLOTS.map(function (slot, i) { return { slot: slot, level: slotLevel(st, slot), i: i }; })
+      .sort(function (a, b) { return ((a.level || 99) - (b.level || 99)) || (a.i - b.i); });
+  }
+  /* The slots this character has reached, in order: [{ slot, level }]. */
+  function improvementSlots(st) {
+    var lv = levelOf(st);
+    return orderedSlots(st).filter(function (x) { return x.level && x.level <= lv; });
+  }
+  function slotActive(st, slot) { var l = slotLevel(st, slot); return !!l && l <= levelOf(st); }
+  /* The 5e.tools page for a feat name the builder knows, or ''. */
+  function featLink(name) {
+    var src = '';
+    if (isFeat(name)) src = 'XPHB';
+    D.FEAT_SUGGESTIONS.forEach(function (f) { if (f[0] === name) src = f[1]; });
+    if (!src) return '';
+    var base = String(name).replace(/\s*\(.*\)$/, '').toLowerCase();
+    return 'https://5e.tools/feats.html#' + encodeURIComponent(base) + '_' + src.toLowerCase();
+  }
+  /* Every feat name the search field suggests, in list order. */
+  function featSuggestionNames() {
+    return Object.keys(D.GENERAL_FEATS).concat(Object.keys(D.ORIGIN_FEATS), D.FEAT_SUGGESTIONS.map(function (f) { return f[0]; }));
+  }
+  /* A typed name as the feat the builder knows it is (see nearestKnownFeat):
+     "great weapon master.", "Fey-Touched" and "Sharp Shooter" by their
+     letters and digits, "Great Weapon Mastr" and "Sentinal" as typos of a
+     2024 PHB feat, so they get the builder's calculations. A typo resolves
+     only to a PHB feat; any other name is kept as typed. */
+  function canonicalFeatName(name) {
+    var t = String(name || '').replace(/\s+/g, ' ').trim(), known = nearestKnownFeat(t);
+    if (known && (featKey(known) === featKey(t) || isFeat(known))) return known;
+    return t;
+  }
+  /* The note and DM status for a slot's feat. Missing fields read as blank
+     and pending, so a save from before this field existed loads as is. */
+  function featNote(st, slot) {
+    var all = st.featNotes && typeof st.featNotes === 'object' ? st.featNotes : {};
+    var n = all[slot] && typeof all[slot] === 'object' ? all[slot] : {};
+    return { link: String(n.link || ''), why: String(n.why || ''), status: n.status === 'approved' ? 'approved' : 'pending' };
+  }
+  function featNoteRef(st, slot) {
+    if (!st.featNotes || typeof st.featNotes !== 'object') st.featNotes = {};
+    if (!st.featNotes[slot] || typeof st.featNotes[slot] !== 'object') st.featNotes[slot] = { link: '', why: '', status: 'pending' };
+    return st.featNotes[slot];
+  }
+  /* The feat name the DM approved, per slot ("featNoteFor", keyed by slot).
+     Set when the status is set to approved, removed when it goes back to
+     pending. An approved note saved without it counts from the feat name it
+     holds. hydrate keeps it only as a plain object of strings. */
+  function featNoteAnchors(st) {
+    if (!isPlainObject(st.featNoteFor)) st.featNoteFor = {};
+    return st.featNoteFor;
+  }
+  function dropFeatNote(st, slot) {
+    if (st.featNotes) delete st.featNotes[slot];
+    dropAnchor(st, slot);
+  }
+  function dropAnchor(st, slot) {
+    if (!st.featNoteFor) return;
+    delete st.featNoteFor[slot];
+    if (!Object.keys(st.featNoteFor).length) delete st.featNoteFor;
+  }
+  function statusLabel(s) { return s === 'approved' ? 'DM approved' : 'Pending DM approval'; }
   function slotOpts(st, slot) {
     var k = slotPrefix(slot) + 'FeatOpts';
     if (!st[k] || typeof st[k] !== 'object') st[k] = {};
@@ -2616,8 +2773,9 @@ var RF_APP = (function (D) {
   /* General feats held from improvements, in the order they were gained. */
   function heldGeneralFeats(st) {
     var out = [];
-    IMPROVEMENT_SLOTS.forEach(function (slot) {
-      if (!slotActive(st, slot) || st[slotPrefix(slot) + 'Mode'] !== 'feat') return;
+    improvementSlots(st).forEach(function (sl) {
+      var slot = sl.slot;
+      if (st[slotPrefix(slot) + 'Mode'] !== 'feat') return;
       var name = st[slotPrefix(slot) + 'Feat'], spec = generalFeat(name);
       if (spec) out.push({ slot: slot, name: name, spec: spec, opts: slotOpts(st, slot) });
     });
@@ -2638,8 +2796,9 @@ var RF_APP = (function (D) {
   function asiIncreases(st, uptoSlot) {
     var out = {};
     function bump(k, n) { if (k) out[k] = (out[k] || 0) + n; }
-    for (var i = 0; i < IMPROVEMENT_SLOTS.length; i++) {
-      var slot = IMPROVEMENT_SLOTS[i], p = slotPrefix(slot);
+    var order = orderedSlots(st).map(function (x) { return x.slot; });
+    for (var i = 0; i < order.length; i++) {
+      var slot = order[i], p = slotPrefix(slot);
       if (slot === uptoSlot) break;
       if (!slotActive(st, slot)) continue;
       var mode = st[p + 'Mode'];
@@ -2647,7 +2806,7 @@ var RF_APP = (function (D) {
       else if (mode === 'plus1plus1') { bump(st[p + 'BumpA'], 1); if (st[p + 'BumpB'] !== st[p + 'BumpA']) bump(st[p + 'BumpB'], 1); }
     }
     heldGeneralFeats(st).forEach(function (g) {
-      if (uptoSlot && IMPROVEMENT_SLOTS.indexOf(g.slot) >= IMPROVEMENT_SLOTS.indexOf(uptoSlot)) return;
+      if (uptoSlot && order.indexOf(g.slot) >= order.indexOf(uptoSlot)) return;
       bump(featAbility(st, g), 1);
     });
     return out;
@@ -2810,7 +2969,8 @@ var RF_APP = (function (D) {
   function duplicateFeats(st) {
     var seen = {}, out = [];
     featList(st).forEach(function (f) {
-      if (featRepeatable(f.name)) return;
+      /* A feat from another book is the DM's call, repeats included. */
+      if (!isFeat(f.name) || featRepeatable(f.name)) return;
       if (seen[f.name]) out.push({ name: f.name, first: seen[f.name], second: f.source });
       else seen[f.name] = f.source;
     });
@@ -3493,9 +3653,18 @@ var RF_APP = (function (D) {
     var asiExtra = asiIncreases(st);
     var extraASI = extraASILevel(st);
     var generalFeats = heldGeneralFeats(st);
-    R.asiSlots = [];
-    if (lv >= 4) R.asiSlots.push({ level: 4, mode: st.asiMode, a: st.asiBumpA, b: st.asiBumpB, feat: st.asiFeat, key: '' });
-    if (extraASI) R.asiSlots.push({ level: extraASI, mode: st.asi2Mode, a: st.asi2BumpA, b: st.asi2BumpB, feat: st.asi2Feat, key: '2' });
+    R.asiSlots = improvementSlots(st).map(function (sl) {
+      var p = sl.slot, n = featNote(st, p);
+      return { level: sl.level, slot: p, mode: st[p + 'Mode'], a: st[p + 'BumpA'], b: st[p + 'BumpB'], feat: st[p + 'Feat'],
+        key: p.slice(3), link: n.link, why: n.why, status: n.status };
+    });
+    /* One line per improvement for the sheet and the text export. */
+    R.asiSlots.forEach(function (x) {
+      if (x.mode === 'plus2') x.summary = x.a ? '+2 ' + abName(x.a) : 'not chosen';
+      else if (x.mode === 'plus1plus1') x.summary = (x.a && x.b) ? '+1 ' + abName(x.a) + ', +1 ' + abName(x.b) : 'not chosen';
+      else if (x.mode === 'feat') x.summary = x.feat ? 'Feat: ' + x.feat + ' (' + statusLabel(x.status) + ')' : 'Feat: not chosen';
+      else x.summary = 'not chosen';
+    });
     R.scores = {}; R.mods = {};
     D.ABILITIES.forEach(function (a) {
       var v = Math.min(D.MAX_SCORE, (base[a.key] || 0) + (bonus[a.key] || 0) + (asiExtra[a.key] || 0));
@@ -3836,10 +4005,15 @@ var RF_APP = (function (D) {
     /* --- feats and invocations --- */
     R.feats = featList(st).map(function (f) {
       var g = generalFeats.filter(function (x) { return x.slot === f.slot; })[0] || null;
+      var imp = has(IMPROVEMENT_SLOTS, f.slot), n = imp ? featNote(st, f.slot) : null;
       return {
         name: f.name, source: f.source, general: !!g,
         text: fillText(featText(f.name), g ? featTokens(st, g, R.mods, tk) : tk),
-        choices: g ? featChoiceSummary(st, g) : ''
+        choices: g ? featChoiceSummary(st, g) : '',
+        /* Improvement feats carry the player's note and the DM's status;
+           "custom" marks a feat from another book the builder does not run. */
+        custom: !isFeat(f.name),
+        link: n ? n.link : '', why: n ? n.why : '', status: n ? n.status : '', statusLabel: n ? statusLabel(n.status) : ''
       };
     });
     R.invocations = invList(st).map(function (e) {
@@ -3874,10 +4048,12 @@ var RF_APP = (function (D) {
       else if (st.bgMode === '2-1' && (!st.bgAssign.two || !st.bgAssign.one)) out.push('Assign the +2 and the +1 ability bonuses.');
     }
     if (id === 'asi') {
-      /* One improvement at level 4, and a second at level 6 for a Fighter. */
-      var slots = [];
-      if (lv >= 4) slots.push({ slot: 'asi', level: 4, mode: st.asiMode, a: st.asiBumpA, b: st.asiBumpB, feat: st.asiFeat });
-      if (extraASILevel(st)) slots.push({ slot: 'asi2', level: extraASILevel(st), mode: st.asi2Mode, a: st.asi2BumpA, b: st.asi2BumpB, feat: st.asi2Feat });
+      /* One improvement per level in D.ASI_LEVELS reached, plus the class
+         extra (a Fighter's level 6). */
+      var slots = improvementSlots(st).map(function (x) {
+        var p = x.slot;
+        return { slot: p, level: x.level, mode: st[p + 'Mode'], a: st[p + 'BumpA'], b: st[p + 'BumpB'], feat: st[p + 'Feat'] };
+      });
       var held = heldGeneralFeats(st);
       slots.forEach(function (sl) {
         var tag = 'Level ' + sl.level + ' improvement: ';
@@ -3885,8 +4061,11 @@ var RF_APP = (function (D) {
         else if (sl.mode === 'plus2' && !sl.a) out.push(tag + 'choose which ability gets +2.');
         else if (sl.mode === 'plus1plus1' && (!sl.a || !sl.b || sl.a === sl.b)) out.push(tag + 'choose two different abilities for +1 each.');
         else if (sl.mode === 'feat' && !sl.feat) out.push(tag + 'choose a feat.');
-        else if (sl.mode === 'feat' && !isFeat(sl.feat)) out.push(tag + sl.feat + ' is not a feat this builder offers. Choose another.');
         else if (sl.mode === 'feat') {
+          /* Any feat from any book is allowed; the DM approves each one, so
+             the player always says why it fits. */
+          if (!featNote(st, sl.slot).why.trim()) out.push(tag + 'say why ' + sl.feat + ' fits your character, for the DM.');
+          if (!isFeat(sl.feat)) return;
           var why = featPrereq(st, sl.slot, sl.feat);
           if (why) out.push(tag + sl.feat + ' ' + why + ' before this improvement, so you cannot take it. Choose another feat.');
           held.filter(function (g) { return g.slot === sl.slot; }).forEach(function (g) {
@@ -4117,7 +4296,7 @@ var RF_APP = (function (D) {
   function stepApplies(st, id) {
     if (id === 'spells') return hasSpellStep(st);
     if (id === 'subclass') return levelOf(st) >= 3;
-    if (id === 'asi') return levelOf(st) >= 4;
+    if (id === 'asi') return improvementSlots(st).length > 0;
     return true;
   }
   function activeSteps() {
@@ -4918,46 +5097,50 @@ var RF_APP = (function (D) {
     return h + '</div>';
   }
 
-  /* One improvement at level 4, and a Fighter gets a second at level 6. Both
-     use the same markup; the "key" suffix separates their state fields. */
-  function asiBlock(level, key, tk) {
-    var mode = S['asi' + key + 'Mode'], bumpA = S['asi' + key + 'BumpA'], bumpB = S['asi' + key + 'BumpB'], feat = S['asi' + key + 'Feat'];
-    var group = 'asi' + key;
-    var h = '<h3 style="margin-top:' + (key ? '28px' : '0') + '">Level ' + level + ' improvement</h3>';
+  /* One block per improvement slot (see IMPROVEMENT_SLOTS). Every slot
+     uses the same markup; the slot name prefixes its state fields. */
+  function asiBlock(sl, first, tk) {
+    var slot = sl.slot, level = sl.level;
+    var mode = S[slot + 'Mode'], bumpA = S[slot + 'BumpA'], bumpB = S[slot + 'BumpB'], feat = S[slot + 'Feat'];
+    var group = slot;
+    var h = '<h3 style="margin-top:' + (first ? '0' : '28px') + '">Level ' + level + ' improvement</h3>';
     h += '<div class="grid" style="margin:10px 0 12px">' +
       cardHTML('plus2', '+2 to one ability', 'The Ability Score Improvement feat: increase one ability score by 2.', mode === 'plus2', group) +
       cardHTML('plus1plus1', '+1 to two abilities', 'The Ability Score Improvement feat: increase two different ability scores by 1 each.', mode === 'plus1plus1', group) +
-      cardHTML('feat', 'Take another feat', 'A General feat you qualify for, which also raises one ability by 1, or an Origin feat.', mode === 'feat', group) +
+      cardHTML('feat', 'Take a feat', 'Any feat from any book: the 2024 list is calculated for you, anything else goes to your DM to approve.', mode === 'feat', group) +
       '</div>';
     if (mode === 'plus2') {
-      h += '<div class="row"><div class="field"><label>+2 to</label><select data-sel="asi' + key + 'BumpA">' +
+      h += '<div class="row"><div class="field"><label>+2 to</label><select data-sel="' + slot + 'BumpA">' +
         optionList(D.ABILITIES.map(function (a) { return a.key; }), bumpA) + '</select></div></div>';
     } else if (mode === 'plus1plus1') {
       h += '<div class="row">' +
-        '<div class="field"><label>+1 to</label><select data-sel="asi' + key + 'BumpA">' + optionList(D.ABILITIES.map(function (a) { return a.key; }), bumpA) + '</select></div>' +
-        '<div class="field"><label>+1 to</label><select data-sel="asi' + key + 'BumpB">' +
+        '<div class="field"><label>+1 to</label><select data-sel="' + slot + 'BumpA">' + optionList(D.ABILITIES.map(function (a) { return a.key; }), bumpA) + '</select></div>' +
+        '<div class="field"><label>+1 to</label><select data-sel="' + slot + 'BumpB">' +
         optionList(D.ABILITIES.filter(function (a) { return a.key !== bumpA; }).map(function (a) { return a.key; }), bumpB) + '</select></div>' +
         '</div>';
     } else if (mode === 'feat') {
-      var slot = key ? 'asi2' : 'asi';
-      var held = featList(S).filter(function (f) { return f.slot !== slot; }).map(function (f) { return f.name; });
-      function featOption(f, why) {
-        var taken = has(held, f) && !featRepeatable(f);
-        var note = taken ? 'already held' : why;
-        return '<option value="' + esc(f) + '"' + (feat === f ? ' selected' : '') + (note && feat !== f ? ' disabled' : '') + '>' +
-          esc(f) + (note ? ' (' + esc(note) + ')' : '') + '</option>';
-      }
-      h += '<div class="field"><label>Feat</label><select data-sel="asi' + key + 'Feat">' +
-        '<option value="">Choose a feat</option>' +
-        '<optgroup label="General feats">' +
-        Object.keys(D.GENERAL_FEATS).map(function (f) { return featOption(f, featPrereq(S, slot, f)); }).join('') +
-        '</optgroup><optgroup label="Origin feats">' +
-        Object.keys(D.ORIGIN_FEATS).map(function (f) { return featOption(f, ''); }).join('') +
-        '</optgroup></select></div>';
-      h += '<p class="muted small">Unavailable feats show the prerequisite you do not meet. Prerequisites are judged on your scores and training before this improvement.</p>';
+      var known = isFeat(feat), note = featNote(S, slot), fid = 'feat-' + slot;
+      var heldElsewhere = featList(S).some(function (f) { return f.slot !== slot && f.name === feat; });
+      var blocker = feat && known ? (heldElsewhere && !featRepeatable(feat) ? 'you already hold this feat' : featPrereq(S, slot, feat)) : '';
+      h += '<div class="field"><label for="' + fid + '">Feat</label>' +
+        '<input type="text" id="' + fid + '" list="feat-names" autocomplete="off" spellcheck="false" data-featname="' + slot + '" value="' + esc(feat) +
+        '" placeholder="Search or type any feat, e.g. Ember of the Fire Giant"></div>';
+      if (blocker) h += '<div class="note warn" data-feat-blocker><span class="muted">' + esc(feat + ': ' + blocker + '.') + '</span></div>';
+      h += '<p class="muted small">Pick from the list or type a feat from any book. 2024 Player\'s Handbook feats are calculated on your sheet; prerequisites are judged on your scores and training before this improvement. Anything else is recorded for your DM to approve.</p>';
       var g = heldGeneralFeats(S).filter(function (x) { return x.slot === slot; })[0];
-      if (feat) h += '<p class="trait">' + esc(fillText(featText(feat), g ? featTokens(S, g, compute(S).mods, tk) : tk)) + '</p>';
-      if (g) h += featChoicesHTML(g, 'asi' + key + 'FeatOpts');
+      if (feat && known) h += '<p class="trait">' + esc(fillText(featText(feat), g ? featTokens(S, g, compute(S).mods, tk) : tk)) + '</p>';
+      if (feat && !known) h += '<div class="note"><span class="muted">Not calculated by the builder. Apply its effects by hand once your DM approves it.</span></div>';
+      if (g) h += featChoicesHTML(g, slot + 'FeatOpts');
+      if (feat) {
+        h += '<div class="row" style="margin-top:12px">' +
+          '<div class="field"><label for="' + fid + '-link">5e.tools link (optional)</label><input type="text" inputmode="url" id="' + fid + '-link" data-featnote="' + slot + '.link" value="' + esc(note.link) + '" placeholder="https://5e.tools/feats.html#..."></div>' +
+          '<div class="field"><label for="' + fid + '-status">Status</label><select id="' + fid + '-status" data-featnote="' + slot + '.status">' +
+          '<option value="pending"' + (note.status === 'pending' ? ' selected' : '') + '>Pending DM approval</option>' +
+          '<option value="approved"' + (note.status === 'approved' ? ' selected' : '') + '>DM approved</option></select></div>' +
+          '</div>';
+        h += '<div class="field"><label for="' + fid + '-why">Why it fits my character (required)</label>' +
+          '<textarea id="' + fid + '-why" data-featnote="' + slot + '.why" placeholder="What in your story or play makes this feat right for them?">' + esc(note.why) + '</textarea></div>';
+      }
     }
     return h;
   }
@@ -5007,19 +5190,19 @@ var RF_APP = (function (D) {
   }
 
   R.asi = function () {
-    var lv = levelOf(S), extra = extraASILevel(S), tk = tokenCtx(S);
+    var slots = improvementSlots(S), extra = extraASILevel(S), tk = tokenCtx(S);
     var intro = extra
-      ? 'Every class gains an Ability Score Improvement at level 4, and a Fighter gains a second one at level ' + extra + '. Spend each of them below.'
-      : 'Every class gains this at level 4. Increase one ability score by 2, two different ability scores by 1 each, or take a feat from the 2024 list.';
+      ? 'Every class gains an Ability Score Improvement at level 4, and a Fighter gains a second one at level ' + extra + '. Spend each of them on ability scores or a feat.'
+      : 'Every class gains this at level 4. Increase one ability score by 2, two different ability scores by 1 each, or take a feat.';
     var h = '<div class="panel"><header><h2>Ability Score Improvements</h2><p>' + intro + '</p></header><div class="body">';
-    if (lv >= 4) h += asiBlock(4, '', tk);
-    if (extra) h += asiBlock(extra, '2', tk);
+    slots.forEach(function (sl, i) { h += asiBlock(sl, i === 0, tk); });
+    h += '<datalist id="feat-names">' + featSuggestionNames().map(function (n) { return '<option value="' + esc(n) + '"></option>'; }).join('') + '</datalist>';
     var R2 = compute(S);
     h += '<h3 style="margin-top:24px">Scores now</h3><div class="statline">';
     D.ABILITIES.forEach(function (a) { h += statBox(a.abbr, R2.scores[a.key], sgn(R2.mods[a.key])); });
     h += '</div>';
     h += '<p class="muted small" style="margin-top:10px">No ability score can be raised above 20.</p>';
-    h += issuesHTML('asi') + '</div></div>';
+    h += '<div id="asi-issues">' + issuesHTML('asi') + '</div></div></div>';
     return h;
   };
 
@@ -5204,9 +5387,19 @@ var RF_APP = (function (D) {
     /* feats and background */
     h += '<div class="sec flow"><h3>Origin and proficiencies</h3>';
     R2.feats.forEach(function (f) {
-      h += '<p class="item"><b>' + esc(f.name) + '</b> <span style="color:#7d7563">(' + esc(f.source) + ')</span><br>' + esc(f.text) +
-        (f.choices ? '<br><b>Chosen.</b> ' + esc(f.choices) + '.' : '') + '</p>';
+      h += '<p class="item"><b>' + esc(f.name) + '</b> <span style="color:#7d7563">(' + esc(f.source) + ')</span>' +
+        (f.custom ? '<br>Not calculated by the builder; effects applied by hand.' : '<br>' + esc(f.text)) +
+        (f.choices ? '<br><b>Chosen.</b> ' + esc(f.choices) + '.' : '') +
+        (f.status ? '<br><b>Status.</b> ' + esc(f.statusLabel) + '.' : '') +
+        (f.why ? '<br><b>Why it fits.</b> ' + esc(f.why) : '') +
+        (f.link ? '<br><b>Link.</b> ' + (/^https?:\/\//i.test(f.link) ? '<a href="' + esc(f.link) + '" target="_blank" rel="noopener noreferrer">' + esc(f.link) + '</a>' : esc(f.link)) : '') +
+        '</p>';
     });
+    if (R2.asiSlots.length) {
+      h += '<div class="kv" style="margin-top:8px" data-asi-summary>' + R2.asiSlots.map(function (x) {
+        return '<div><b>Level ' + x.level + ' improvement</b>' + esc(x.summary) + '</div>';
+      }).join('') + '</div>';
+    }
     h += '<div class="kv" style="margin-top:8px">' +
       '<div><b>Armor training</b>' + esc(R2.proficiencies.armor) + '</div>' +
       '<div><b>Weapons</b>' + esc(R2.proficiencies.weapons) + '</div>' +
@@ -5322,7 +5515,13 @@ var RF_APP = (function (D) {
     if (R2.sneakAttack) out.push('  Sneak Attack: ' + R2.sneakAttack + ' once per turn.');
     if (sp) { h2('Species traits'); R2.speciesTraits.forEach(function (t) { out.push('  ' + t[0] + ': ' + t[1]); }); }
     h2('Origin');
-    R2.feats.forEach(function (f) { out.push('  ' + f.name + ' (' + f.source + '): ' + f.text + (f.choices ? ' Chosen: ' + f.choices + '.' : '')); });
+    R2.feats.forEach(function (f) {
+      out.push('  ' + f.name + ' (' + f.source + '): ' + (f.custom ? 'Not calculated by the builder; effects applied by hand.' : f.text) + (f.choices ? ' Chosen: ' + f.choices + '.' : ''));
+      if (f.status) out.push('    Status: ' + f.statusLabel);
+      if (f.why) out.push('    Why it fits: ' + f.why.replace(/\s+/g, ' ').trim());
+      if (f.link) out.push('    Link: ' + f.link);
+    });
+    R2.asiSlots.forEach(function (x) { out.push('  Level ' + x.level + ' improvement: ' + x.summary); });
     out.push('  Armor: ' + R2.proficiencies.armor);
     out.push('  Weapons: ' + R2.proficiencies.weapons);
     out.push('  Tools: ' + R2.proficiencies.tools);
@@ -5355,7 +5554,7 @@ var RF_APP = (function (D) {
     return JSON.stringify({
       format: EXPORT_FORMAT, version: EXPORT_VERSION,
       exportedAt: new Date().toISOString(),
-      character: st
+      character: savedState(st)
     }, null, 2) + '\n';
   }
   function exportFileName(st) {
@@ -5403,7 +5602,8 @@ var RF_APP = (function (D) {
     return list[Math.min(S.step, list.length - 1)];
   }
 
-  function render() {
+  /* keepView: leave the scroll position alone (the caller restores focus). */
+  function render(keepView) {
     /* Outside a browser (the node tests) state changes still apply; there is
        just nothing to draw. */
     if (typeof document === 'undefined') return;
@@ -5429,14 +5629,188 @@ var RF_APP = (function (D) {
         (S.cls ? ' ' + S.cls : '') + (SUB(S) && S.subclass ? ' (' + S.subclass + ')' : '');
     }
     document.title = (S.name ? S.name + ' · ' : '') + 'Character Forge';
-    window.scrollTo({ top: 0, behavior: 'instant' in window ? 'auto' : 'auto' });
+    if (!keepView) window.scrollTo({ top: 0, behavior: 'instant' in window ? 'auto' : 'auto' });
     save();
+  }
+  /* Re-render in place: keep the scroll position and give focus back to the
+     element that had it (matched by id). Runs after the event settles, so a
+     Tab out of a field lands where the player was going; "fallbackId" takes
+     focus when that element had no id inside the redrawn step, or when focus
+     fell to the page body. */
+  /* Leaving a field with a click fires its change on mousedown. A redraw then
+     would replace the button under the pointer before mouseup, and the click
+     would be lost. So while a pointer is held the redraw waits for its
+     release, and runs after the click it completes. A native select opened by
+     that press keeps its menu: the redraw waits until it closes. Only a
+     press of the main button holds it, and a release that never reaches the
+     page (a right-click menu, a native menu, the window or tab losing focus)
+     is taken as one when the next key is pressed, the context menu opens, the
+     page loses focus, or the mouse moves with no button down. So a keyboard
+     commit (Enter, Tab) always redraws. */
+  var pointerHeld = false, heldRedraw = null;
+  function releaseRedraw() {
+    pointerHeld = false;
+    var run = heldRedraw;
+    if (!run) return;
+    heldRedraw = null;
+    var ae = document.activeElement, steps = $('#steps');
+    if (ae && ae.tagName === 'SELECT' && steps && steps.contains(ae)) {
+      ae.addEventListener('blur', function () { renderInPlace(run.fallbackId); }, { once: true });
+      return;
+    }
+    setTimeout(run, 0);
+  }
+  if (typeof document !== 'undefined') {
+    document.addEventListener('pointerdown', function (e) { if (!e.button) pointerHeld = true; }, true);
+    document.addEventListener('pointerup', releaseRedraw, true);
+    document.addEventListener('pointercancel', releaseRedraw, true);
+    document.addEventListener('pointermove', function (e) {
+      if (pointerHeld && e.pointerType === 'mouse' && e.buttons === 0) releaseRedraw();
+    }, true);
+    document.addEventListener('contextmenu', releaseRedraw, true);
+    document.addEventListener('keydown', function (e) {
+      if (pointerHeld && !/^(Shift|Control|Alt|Meta)$/.test(e.key)) releaseRedraw();
+    }, true);
+    document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'hidden') releaseRedraw(); });
+    if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('blur', releaseRedraw);
+  }
+  function renderInPlace(fallbackId) {
+    function run() {
+      var ae = document.activeElement, id = ae && ae.id, steps = $('#steps');
+      /* Focus inside the redrawn step, or nowhere (Tab past the last field),
+         goes to the fallback; focus the player moved elsewhere stays put. */
+      var inSteps = !ae || ae === document.body || !!(steps && steps.contains(ae));
+      var sel = null;
+      try { if (ae && typeof ae.selectionStart === 'number') sel = [ae.selectionStart, ae.selectionEnd]; } catch (e) { sel = null; }
+      var y = window.scrollY;
+      render(true);
+      window.scrollTo(0, y);
+      var el = (id && document.getElementById(id)) || (inSteps && fallbackId && document.getElementById(fallbackId)) || null;
+      if (el && el.focus) el.focus({ preventScroll: true });
+      /* The caret stays where the player put it in the field they are in. */
+      if (el && sel && el.id === id && el.setSelectionRange) { try { el.setSelectionRange(sel[0], sel[1]); } catch (e) { /* not a text field */ } }
+    }
+    run.fallbackId = fallbackId;
+    if (pointerHeld) { heldRedraw = run; return; }
+    setTimeout(run, 0);
   }
 
   function goto(i) {
     var list = activeSteps();
     S.step = Math.max(0, Math.min(i, list.length - 1));
     render();
+  }
+
+  /* A feat name reduced to letters and digits, so case, spacing and
+     punctuation do not count as a different feat. */
+  function featKey(name) { return String(name || '').toLowerCase().replace(/[^a-z0-9]/g, ''); }
+  /* Letters added, dropped or changed, with a swap of two neighbouring
+     letters counted as one. */
+  function editDistance(a, b) {
+    var d = [], i, j;
+    for (i = 0; i <= a.length; i++) { d[i] = [i]; }
+    for (j = 0; j <= b.length; j++) d[0][j] = j;
+    for (i = 1; i <= a.length; i++) {
+      for (j = 1; j <= b.length; j++) {
+        d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+        if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+      }
+    }
+    return d[a.length][b.length];
+  }
+  /* How many edits a name may be from a known feat to be read as that feat:
+     1, or 2 from 16 letters. Short names (under 10 letters) are close to
+     other real names, so there the one edit must look like a slip: the
+     first letter kept, and a changed letter only vowel for vowel. "Alrt",
+     "Luckey", "Tuogh" and "Sentinal" are read as PHB feats; a custom
+     "Plucky" or "Charmer" is not read as Lucky or Charger. */
+  function knownTypoAllowance(k, kn) {
+    var n = Math.min(k.length, kn.length);
+    if (n >= 16) return 2;
+    if (n >= 10) return 1;
+    if (n < 4 || k[0] !== kn[0]) return 0;
+    if (k.length !== kn.length) return 1;
+    var diff = [];
+    for (var i = 0; i < k.length; i++) { if (k[i] !== kn[i]) diff.push(i); }
+    if (diff.length === 2 && diff[1] === diff[0] + 1) return 1;
+    return diff.length === 1 && /[aeiou]/.test(k[diff[0]]) && /[aeiou]/.test(kn[diff[0]]) ? 1 : 0;
+  }
+  /* The known feat a name is, or is a typo of, or ''. A name equal to a
+     known feat by its letters and digits is that feat, so one known name
+     never becomes another. Otherwise the nearest known feat within
+     knownTypoAllowance counts, but only when no other known feat is as
+     near ("Charer" is as near to Charmer as to Charger: neither). */
+  function nearestKnownFeat(name) {
+    var k = featKey(name), names = featSuggestionNames(), best = '', bestD = Infinity, tie = false, i;
+    if (!k) return '';
+    for (i = 0; i < names.length; i++) { if (featKey(names[i]) === k) return names[i]; }
+    names.forEach(function (n) {
+      var kn = featKey(n), dist;
+      if (Math.abs(kn.length - k.length) > 2) return;
+      dist = editDistance(k, kn);
+      if (dist > knownTypoAllowance(k, kn)) return;
+      if (dist < bestD) { best = n; bestD = dist; tie = false; }
+      else if (dist === bestD) tie = true;
+    });
+    return tie ? '' : best;
+  }
+  /* Whether a new name is the same feat as the old one, so it keeps the DM
+     status: equal by letters and digits (case, spacing and punctuation do
+     not count), or both names are, or are a typo of, the same 2024 PHB feat.
+     Any other change, a typo of a custom or other-book feat included, is a
+     different feat. */
+  function sameFeatName(a, b) {
+    var ka = featKey(a), kb = featKey(b);
+    if (!ka || !kb) return false;
+    if (ka === kb) return true;
+    var na = nearestKnownFeat(a);
+    return !!na && isFeat(na) && na === nearestKnownFeat(b);
+  }
+  /* Whether a link points at this feat: the builder's own link for it, or a
+     5e.tools style "#feat%20name_source" page anchor naming it. */
+  function linkNamesFeat(link, name) {
+    if (!link || !featKey(name)) return false;
+    if (link === featLink(name)) return true;
+    var hash = String(link).split('#')[1] || '', anchor;
+    try { anchor = decodeURIComponent(hash); } catch (e) { anchor = hash; }
+    return featKey(anchor.replace(/_[^_]*$/, '')) === featKey(name);
+  }
+  /* The feat typed or picked for an improvement slot, resolved to the feat
+     the builder knows it is (canonicalFeatName). Changing the feat drops its
+     old choices. A new name keeps the why-note. The DM status stays only for
+     the same feat (sameFeatName), compared with the name the DM approved, so
+     small edits cannot chain the approval onto another feat; any other name
+     resets it to pending. The link is kept if it names the new feat, or if
+     the feat is the same and the link was typed; otherwise it becomes the
+     builder's link for the new feat, or empty. Clearing the name clears the
+     note, as the feat is gone. */
+  function setImprovementFeat(slot, value) {
+    if (!has(IMPROVEMENT_SLOTS, slot)) return;
+    var name = canonicalFeatName(value), before = S[slot + 'Feat'] || '';
+    if (name === before) return;
+    S[slot + 'Feat'] = name;
+    S[slot + 'FeatOpts'] = {};
+    clearPick(skilledKey(slot));
+    var n = featNoteRef(S, slot), approved = n.status === 'approved';
+    var saved = isPlainObject(S.featNoteFor) && typeof S.featNoteFor[slot] === 'string' ? S.featNoteFor[slot] : '';
+    var same = sameFeatName(approved && saved ? saved : before, name);
+    if (!name) n.why = '';
+    if (!same) { n.status = 'pending'; dropAnchor(S, slot); }
+    var typed = n.link && n.link !== featLink(before);
+    if (!linkNamesFeat(n.link, name) && !(same && typed)) n.link = featLink(name);
+    pruneSkillPicks(); pruneExpertise(); pruneSpellPicks(); pruneFeatPicks(); pruneGear();
+  }
+  /* "slot.field" with field link, why or status. */
+  function setFeatNote(path, value) {
+    var p = String(path).split('.'), slot = p[0], field = p[1];
+    if (!has(IMPROVEMENT_SLOTS, slot) || !has(['link', 'why', 'status'], field)) return;
+    var n = featNoteRef(S, slot);
+    n[field] = field === 'status' ? (value === 'approved' ? 'approved' : 'pending') : String(value);
+    if (field === 'status') {
+      if (n.status === 'approved') featNoteAnchors(S)[slot] = S[slot + 'Feat'] || '';
+      else dropAnchor(S, slot);
+    }
+    save();
   }
 
   /* Changing the level changes how much of the character exists. Anything the
@@ -5454,8 +5828,12 @@ var RF_APP = (function (D) {
     var lv = levelOf(S), c = CLS(S);
 
     if (lv < 3) { S.subclass = ''; S.subChoice = {}; S.maneuvers = []; S.savant = []; }
-    if (lv < 4) { S.asiMode = ''; S.asiBumpA = ''; S.asiBumpB = ''; S.asiFeat = ''; S.asiFeatOpts = {}; }
-    if (!extraASILevel(S)) { S.asi2Mode = ''; S.asi2BumpA = ''; S.asi2BumpB = ''; S.asi2Feat = ''; S.asi2FeatOpts = {}; }
+    /* An improvement this level has not reached is released, with its note. */
+    IMPROVEMENT_SLOTS.forEach(function (p) {
+      if (slotActive(S, p)) return;
+      clearSlot(S, p);
+      dropFeatNote(S, p);
+    });
     /* Ritual Caster holds as many rituals as the Proficiency Bonus. */
     heldGeneralFeats(S).forEach(function (g) {
       if (g.spec.rituals && g.opts.spells && g.opts.spells.length > pbOf(S)) g.opts.spells = g.opts.spells.slice(0, pbOf(S));
@@ -5548,10 +5926,12 @@ var RF_APP = (function (D) {
       S.bgMode = value;
     } else if (kind === 'bgEquip') {
       S.bgEquip = value;
-    } else if (kind === 'asi') {
-      S.asiMode = value; S.asiBumpA = ''; S.asiBumpB = ''; S.asiFeat = ''; S.asiFeatOpts = {};
-    } else if (kind === 'asi2') {
-      S.asi2Mode = value; S.asi2BumpA = ''; S.asi2BumpB = ''; S.asi2Feat = ''; S.asi2FeatOpts = {};
+    } else if (has(IMPROVEMENT_SLOTS, kind)) {
+      /* Picking the mode already chosen keeps what was filled in. */
+      if (S[kind + 'Mode'] === value) return;
+      dropFeatNote(S, kind);
+      S[kind + 'Mode'] = value; S[kind + 'BumpA'] = ''; S[kind + 'BumpB'] = ''; S[kind + 'Feat'] = ''; S[kind + 'FeatOpts'] = {};
+      clearPick(skilledKey(kind));
     } else if (kind === 'featRitual') {
       var ro = slotOpts(S, sub);
       ro.spells = ro.spells || [];
@@ -5564,6 +5944,7 @@ var RF_APP = (function (D) {
         S.cantrips = []; S.prepared = []; S.spellbook = []; S.savant = []; S.discoveries = []; S.phbSpells = '';
         S.expertise = {}; clearPick('class'); clearPick('classExtra'); clearPick('subSkills'); clearPick('subList'); clearPick('subChoiceSkill');
         S.asi2Mode = ''; S.asi2BumpA = ''; S.asi2BumpB = ''; S.asi2Feat = ''; S.asi2FeatOpts = {};
+        dropFeatNote(S, 'asi2');
         var cc = D.CLASSES[value];
         S.equipChoice = cc.equipment[0].label;
         S.armor = cc.equipment[0].armor; S.shield = cc.equipment[0].shield; S.extraWeapons = []; S.bought = []; S.masteries = [];
@@ -5808,19 +6189,31 @@ var RF_APP = (function (D) {
           S[p[0]][p[1]] = val;
           if (p[0] === 'bgAssign' && p[1] === 'two' && S.bgAssign.one === val) S.bgAssign.one = '';
         } else {
-          var before = S[key];
           S[key] = val;
           /* Both halves of a +1/+1 must hit different abilities, for the
              level 4 improvement and the Fighter's level 6 one alike. */
-          if (key === 'asiBumpA' && val && S.asiBumpB === val) S.asiBumpB = '';
-          if (key === 'asi2BumpA' && val && S.asi2BumpB === val) S.asi2BumpB = '';
-          if ((key === 'asiFeat' || key === 'asi2Feat') && before !== val) {
-            clearPick(skilledKey(key === 'asiFeat' ? 'asi' : 'asi2'));
-            S[key + 'Opts'] = {};
-          }
+          var bm = /^(asi\d*)BumpA$/.exec(key);
+          if (bm && val && S[bm[1] + 'BumpB'] === val) S[bm[1] + 'BumpB'] = '';
         }
         pruneSkillPicks(); pruneExpertise(); pruneSpellPicks(); pruneFeatPicks(); pruneGear();
         render(); return;
+      }
+      if (el.hasAttribute && el.hasAttribute('data-featname')) {
+        var fslot = el.getAttribute('data-featname');
+        setImprovementFeat(fslot, el.value);
+        /* The note fields on screen show the new note at once, so keys typed
+           before the redraw land in what is saved. */
+        var fn = featNote(S, fslot);
+        ['link', 'why', 'status'].forEach(function (f) {
+          var box = document.getElementById('feat-' + fslot + '-' + f);
+          if (box && box.value !== fn[f]) box.value = fn[f];
+        });
+        renderInPlace('feat-' + fslot + '-link'); return;
+      }
+      if (el.hasAttribute && el.hasAttribute('data-featnote')) {
+        setFeatNote(el.getAttribute('data-featnote'), el.value);
+        if (el.tagName === 'SELECT') renderInPlace();
+        return;
       }
       if (el.hasAttribute && el.hasAttribute('data-mi')) {
         miEntry(S, el.getAttribute('data-mi')).a = el.value;
@@ -5838,6 +6231,14 @@ var RF_APP = (function (D) {
 
     document.addEventListener('input', function (e) {
       var el = e.target;
+      /* Typing the note or link saves at once and refreshes the step checks
+         in place, so the field keeps focus. */
+      if (el.hasAttribute && el.hasAttribute('data-featnote') && el.tagName !== 'SELECT') {
+        setFeatNote(el.getAttribute('data-featnote'), el.value);
+        var box = document.getElementById('asi-issues');
+        if (box) box.innerHTML = issuesHTML('asi');
+        return;
+      }
       if (el.tagName === 'TEXTAREA' && el.hasAttribute('data-sel')) {
         S[el.getAttribute('data-sel')] = el.value; save();
       }
@@ -5938,6 +6339,8 @@ var RF_APP = (function (D) {
     sheetHTML: sheetHTML, render: render, goto: goto, setGroup: setGroup,
     hydrate: hydrate, skilledKey: skilledKey, exportJSON: exportJSON, parseImport: parseImport, exportFileName: exportFileName,
     EXPORT_FORMAT: EXPORT_FORMAT, EXPORT_VERSION: EXPORT_VERSION,
+    setImprovementFeat: setImprovementFeat, setFeatNote: setFeatNote, sameFeatName: sameFeatName, renderInPlace: renderInPlace,
+    serializeState: serializeState,
     setState: function (o) { S = o; }, getState: function () { return S; }, boot: boot
   };
   if (typeof document !== 'undefined' && document.getElementById('steps')) {
