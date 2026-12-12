@@ -146,6 +146,31 @@ try {
   assert.equal(await A.page.isHidden('[data-live-temp]'), true);
   log('Long Rest (B): full HP, all hit dice, Pact Magic back, temp HP gone (seen in A)');
 
+  // 8b. A Long Rest needs at least 1 HP: at 0 HP the button is disabled with
+  // a reason, and the server refuses it too; 1 HP brings it back.
+  await hit(A.page, 'damage', 99);
+  await waitText(B.page, '[data-live-hp]', '0 / 24');
+  assert.ok(await B.page.isDisabled('[data-live-long]'), 'Long Rest disabled at 0 HP');
+  assert.match(await B.page.textContent('[data-live-long-why]'), /at least 1 HP/);
+  assert.equal(await B.page.isVisible('[data-live-long-why]'), true);
+  const refused = await B.page.evaluate(async (pin) => {
+    const r = await fetch('/api/forge/c/kaelen-nightshade/live', {
+      method: 'POST', headers: { authorization: 'Bearer ' + pin, 'content-type': 'application/json' },
+      body: JSON.stringify({ op: 'long_rest', maxHp: 24 }),
+    });
+    return { status: r.status, body: await r.json() };
+  }, PARTY);
+  assert.equal(refused.status, 409);
+  assert.equal(refused.body.live.hpDamage, 24, 'refused Long Rest changed nothing');
+  await shot(B.page, 'live-1b-kaelen-long-rest-at-0-hp');
+  await hit(A.page, 'heal', 1);
+  await waitText(B.page, '[data-live-hp]', '1 / 24');
+  assert.equal(await B.page.isDisabled('[data-live-long]'), false);
+  assert.equal(await B.page.isHidden('[data-live-long-why]'), true);
+  await B.page.click('[data-live-long]');
+  await waitText(A.page, '[data-live-hp]', '24 / 24');
+  log('0 HP: Long Rest disabled with "needs at least 1 HP", server 409 with no change; at 1 HP it works');
+
   // 9. A Bard's slots stay used through a Short Rest; ?c=KAELEN opens Kaelen.
   const C = await context('C');
   await openWithPin(C.page, 'Karne Blackbeard');

@@ -10,7 +10,8 @@
 //        -> { feat } | 409 when the choice is no longer the one the DM saw
 //   GET  /api/forge/c/:slug/live           -> { slug, level, hitDie, hitDice, live, clock, pollToken }
 //   POST /api/forge/c/:slug/live           body { op, ...args, expectedRev? }  party or DM PIN
-//        -> { slug, live } | 409 { error, live } (no slot or hit die left, stale expectedRev)
+//        -> { slug, live } | 409 { error, live } (no slot or hit die left, a Long
+//        Rest at 0 HP, stale expectedRev)
 //   GET  /api/forge/poll?since=<clock>     -> { clock, live[], sheets[] }
 //        with the PIN, or with header x-forge-poll: <pollToken> (no D1 writes)
 //
@@ -839,10 +840,19 @@ function liveOp(body, { level, hitDie }) {
         refused: 'Not enough hit dice left.',
       };
     }
-    case 'long_rest':
+    case 'long_rest': {
       // 2024 rules: all lost HP, all spent hit dice and all slots come back;
-      // temp HP end; death saves reset.
-      return { set: `hp_damage = 0, temp_hp = 0, slots_used = '{}', hit_dice_used = 0, death_successes = 0, death_failures = 0`, params: [] };
+      // temp HP end; death saves reset. A character needs at least 1 HP to
+      // take one, so a Long Rest at 0 HP is refused and changes nothing.
+      const m = needMaxHp();
+      if (m) return { error: m };
+      return {
+        set: `hp_damage = 0, temp_hp = 0, slots_used = '{}', hit_dice_used = 0, death_successes = 0, death_failures = 0`,
+        where: 'MIN(hp_damage, ?4) < ?4',
+        params: [body.maxHp],
+        refused: 'A Long Rest needs at least 1 HP. At 0 HP, heal first (a Short Rest or hit dice still work).',
+      };
+    }
     case 'death_save': {
       if (body.result !== 'success' && body.result !== 'failure') return { error: 'result must be success or failure.' };
       const s = body.result === 'success' ? 1 : 0;

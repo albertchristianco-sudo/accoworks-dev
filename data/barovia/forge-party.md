@@ -121,7 +121,7 @@
 | `POST /api/forge/c/:slug/feat/:slot` | DM | body `{ status: approved, rejected or pending, signature }` (the 64-hex-digit `signature` from the loaded `feats[]`) returns `{ feat }`; a changed choice gets 409 `{ feat }`, a missing or malformed signature 400 |
 
 | `GET /api/forge/c/:slug/live` | party/DM | `{ slug, level, hitDie, hitDice, live, clock, pollToken }` |
-| `POST /api/forge/c/:slug/live` | party/DM | body `{ op, ..., expectedRev? }` returns `{ live }`; no slot or hit die left, or a stale `expectedRev`, gets 409 `{ live }` |
+| `POST /api/forge/c/:slug/live` | party/DM | body `{ op, ..., expectedRev? }` returns `{ live }`; no slot or hit die left, a Long Rest at 0 HP, or a stale `expectedRev`, gets 409 `{ live }` |
 | `GET /api/forge/poll?since=<clock>` | party/DM, or header `x-forge-poll: <pollToken>` | `{ clock, live: [changed rows], sheets: [{ slug, sheetVersion }] }` |
 
 ## Live play state (the Table panel)
@@ -144,7 +144,7 @@
   | `slot_use` / `slot_restore` | `level` (`1`-`9` or `pact`), `max` for use | no slot left gives 409 |
   | `hitdie` | `count`, `con`, `maxHp`, `rolls?` | each die heals its roll, or die / 2 + 1, plus Con (never below 0); not enough dice gives 409 |
   | `short_rest` | as `hitdie`, `count` may be 0 | spends the dice and brings Pact Magic slots back |
-  | `long_rest` | | all HP, all hit dice, all slots back; temp HP and death saves cleared |
+  | `long_rest` | `maxHp` | all HP, all hit dice, all slots back; temp HP and death saves cleared. Needs at least 1 current HP: at 0 HP it gets 409 "A Long Rest needs at least 1 HP" and nothing changes. The page disables the button at 0 HP and says why. A Short Rest and hit dice still work at 0 HP |
   | `death_save` / `death_clear` | `result`: `success` or `failure` | counts to 3 each / clears |
 
 - **rev and polling:** every write takes the next party-wide `rev`. The page
@@ -154,7 +154,10 @@
   hours, ended by any PIN change. Checking it needs no D1 write, so a session
   of six players polling costs reads only (the PIN check and the rate limit
   write 5 rows per request, which would pass D1's free 100,000 writes a day in one evening).
-  A token only reads live state and sheet versions.
+  A token only reads live state and sheet versions. Known, accepted risk
+  (AC, 2026-12-12 10:53 AM): the HMAC key comes from the two PINs only, so a
+  player holding the party PIN and a token could test DM PIN guesses
+  offline. Accepted because the players sit at one table.
 - **Rules (2024):** see the PR 2 description for what was checked.
   Class resources (Bardic Inspiration, Channel Divinity, Focus Points...) are
   not tracked yet.

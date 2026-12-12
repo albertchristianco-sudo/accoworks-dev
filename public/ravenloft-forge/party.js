@@ -380,7 +380,7 @@
 
     /* ---------- Table panel: live play state ---------- */
     function tablePanel() {
-      var root, hpEl, tempEl, amountIn, deathEl, slotsEl, hdEl, countIn, rollsIn, liveMsg;
+      var root, hpEl, tempEl, amountIn, deathEl, slotsEl, hdEl, countIn, rollsIn, liveMsg, longBtn, longWhy;
       var live = null, info = null, clock = 0, token = '', timer = 0, stopped = false, started = false, busy = 0, newerShown = 0;
 
       function max() {
@@ -428,6 +428,10 @@
         hdEl.textContent = 'Hit dice: ' + left + ' of ' + m.hitDice + ' d' + m.die + ' left';
         countIn.max = String(left);
         if (Number(countIn.value) > left) countIn.value = String(left);
+        // A Long Rest needs at least 1 HP (the server refuses it too).
+        var down = m.hp - dmg < 1;
+        longBtn.disabled = down;
+        longWhy.hidden = !down;
       }
       function take(l) {
         if (!l) return;
@@ -450,7 +454,7 @@
         if (!m || !live) return;
         var pin = getPin();
         if (!pin) { note('Enter the PIN again (Forget PIN, then open the sheet).', true); return; }
-        if (body.op === 'damage' || body.op === 'heal' || body.op === 'hitdie' || body.op === 'short_rest') body.maxHp = m.hp;
+        if (body.op === 'damage' || body.op === 'heal' || body.op === 'hitdie' || body.op === 'short_rest' || body.op === 'long_rest') body.maxHp = m.hp;
         if (body.op === 'hitdie' || body.op === 'short_rest') body.con = m.con;
         if (body.op === 'slot_use') body.max = body.level === 'pact' ? m.pact.slots : m.slots[body.level];
         busy++;
@@ -587,13 +591,16 @@
         rl.appendChild(rollsIn);
         var sr = el('button', { type: 'button', 'data-live-short': '' }, 'Short Rest');
         sr.addEventListener('click', shortRest);
-        var lr = el('button', { type: 'button', 'data-live-long': '' }, 'Long Rest');
+        var lr = longBtn = el('button', { type: 'button', 'data-live-long': '', 'aria-describedby': 'party-long-why' }, 'Long Rest');
         lr.addEventListener('click', function () {
           if (!window.confirm('Long Rest for ' + state.name + '? All HP, spell slots and hit dice come back; temp HP and death saves clear.')) return;
           send({ op: 'long_rest' });
         });
         [cl, rl, sr, lr].forEach(function (n) { rest.appendChild(n); });
         root.appendChild(rest);
+        longWhy = el('p', { class: 'muted', id: 'party-long-why', 'data-live-long-why': '' }, 'Long Rest needs at least 1 HP. Heal first; a Short Rest or hit dice still work at 0 HP.');
+        longWhy.hidden = true;
+        root.appendChild(longWhy);
 
         liveMsg = el('p', { class: 'live-msg muted', role: 'status', 'aria-live': 'polite', 'data-live-msg': '' });
         liveMsg.hidden = true;

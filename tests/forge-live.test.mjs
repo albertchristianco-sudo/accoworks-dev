@@ -239,7 +239,7 @@ test('death saves count to 3 each, clear on demand, on any healing and on a long
   r = await op(env, slug, { op: 'heal', amount: 1, maxHp });
   assert.deepEqual(r.json.live.deathSaves, { successes: 0, failures: 0 }, 'HP above 0 resets them');
   await op(env, slug, { op: 'death_save', result: 'success' });
-  r = await op(env, slug, { op: 'long_rest' });
+  r = await op(env, slug, { op: 'long_rest', maxHp });
   assert.deepEqual(r.json.live.deathSaves, { successes: 0, failures: 0 });
 });
 
@@ -334,7 +334,7 @@ test('a long rest restores all HP, all slots (Pact too), all hit dice, and clear
   await op(env, slug, { op: 'slot_use', level: 'pact', max: 2 });
   await op(env, slug, { op: 'hitdie', count: 2, con: k.con, maxHp: k.hp });
   await op(env, slug, { op: 'death_save', result: 'failure' });
-  const r = await op(env, slug, { op: 'long_rest' });
+  const r = await op(env, slug, { op: 'long_rest', maxHp: k.hp });
   assert.equal(r.status, 200);
   const l = r.json.live;
   assert.deepEqual([l.hpDamage, l.tempHp, l.hitDiceUsed, l.slotsUsed, l.deathSaves], [0, 0, 0, {}, { successes: 0, failures: 0 }]);
@@ -444,8 +444,60 @@ test('live writes never touch the sheet, its version or its feat choices', async
   const env = setup();
   const before = await call(env, 'GET', '/c/kaelen-nightshade', { pin: PARTY });
   await op(env, 'kaelen-nightshade', { op: 'damage', amount: 4, maxHp: 24 });
-  await op(env, 'kaelen-nightshade', { op: 'long_rest' });
+  await op(env, 'kaelen-nightshade', { op: 'long_rest', maxHp: 24 });
   const after = await call(env, 'GET', '/c/kaelen-nightshade', { pin: PARTY });
   assert.equal(after.json.sheetVersion, before.json.sheetVersion);
   assert.deepEqual(after.json.sheet, before.json.sheet);
+});
+
+/* ---------- Long Rest needs at least 1 HP ---------- */
+
+test('a Long Rest at 0 HP is refused (409) and changes nothing', async () => {
+  const env = setup();
+  const slug = 'kaelen-nightshade', k = maxima(slug);
+  await op(env, slug, { op: 'slot_use', level: 'pact', max: 2 });
+  await op(env, slug, { op: 'death_save', result: 'failure' });
+  const down = await op(env, slug, { op: 'damage', amount: k.hp + 5, maxHp: k.hp });
+  assert.equal(down.json.live.hpDamage, k.hp);
+  const r = await op(env, slug, { op: 'long_rest', maxHp: k.hp });
+  assert.equal(r.status, 409);
+  assert.match(r.json.error, /at least 1 HP/i);
+  assert.deepEqual(r.json.live, down.json.live, 'no state change, not even rev');
+  // Damage at or above a lower max HP is 0 HP too.
+  assert.equal((await op(env, slug, { op: 'long_rest', maxHp: k.hp - 1 })).status, 409);
+});
+
+test('a Long Rest needs maxHp to know the current HP (400 without it)', async () => {
+  const env = setup();
+  const r = await op(env, 'kaelen-nightshade', { op: 'long_rest' });
+  assert.equal(r.status, 400);
+  assert.match(r.json.error, /maxHp/);
+});
+
+test('a Long Rest at exactly 1 HP is allowed and restores everything', async () => {
+  const env = setup();
+  const slug = 'kaelen-nightshade', k = maxima(slug);
+  await op(env, slug, { op: 'damage', amount: k.hp - 1, maxHp: k.hp });
+  await op(env, slug, { op: 'slot_use', level: 'pact', max: 2 });
+  const r = await op(env, slug, { op: 'long_rest', maxHp: k.hp });
+  assert.equal(r.status, 200);
+  assert.equal(r.json.live.hpDamage, 0);
+  assert.deepEqual(r.json.live.slotsUsed, {});
+});
+
+test('a Short Rest at 0 HP is unaffected: allowed, and hit dice heal exactly as before', async () => {
+  const env = setup();
+  const slug = 'eldrad-eldradsson';
+  await op(env, slug, { op: 'damage', amount: 50, maxHp: 20 });
+  const r = await op(env, slug, { op: 'short_rest', count: 1, rolls: [4], con: 2, maxHp: 20 });
+  assert.equal(r.status, 200);
+  assert.equal(r.json.live.hpDamage, 14);
+  assert.equal((await op(env, slug, { op: 'short_rest', count: 0, con: 2, maxHp: 20 })).status, 200);
+});
+
+test('party.js sends maxHp with a Long Rest, and disables it below 1 HP with a reason', () => {
+  const src = readFileSync(new URL('../public/ravenloft-forge/party.js', import.meta.url), 'utf8');
+  assert.match(src, /body\.op === 'long_rest'[^\n]*\) body\.maxHp = m\.hp/);
+  assert.match(src, /longBtn\.disabled = /);
+  assert.match(src, /at least 1 HP/);
 });
