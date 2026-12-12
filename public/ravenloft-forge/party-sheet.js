@@ -319,7 +319,7 @@
     $('[data-hub-name]').textContent = rosterName;
     document.title = rosterName + ' · Play sheet';
 
-    var state = null, loading = null, again = false;
+    var state = null, loading = null, again = false, triedVersion = 0;
     var panel = window.RF_PARTY_LIVE({
       slug: slug, canWrite: write,
       name: function () { return state ? state.name : rosterName; },
@@ -329,11 +329,13 @@
         try { return window.RF_PARTY_MAXIMA(state.R); } catch (e) { return null; }
       },
       say: say,
-      /* Never marked as handled here: until this page holds version v, every
-         poll asks again, so a reload that failed (429, offline) is retried. */
+      /* Never marked as handled here, so a reload still running when v
+         arrived is followed by another; a reload that failed for v is not
+         repeated on every poll (Retry is shown), only when a newer one comes. */
       newer: function (v) {
-        if (!state || v <= state.version) return false;
-        if (!loading) load();
+        if (!state || v <= state.version || v === triedVersion || loading) return false;
+        triedVersion = v;
+        load();
         return false;
       },
       magicHost: $('[data-hub-slots]')
@@ -602,25 +604,40 @@
     /* Starting gear's Used up / Put back buttons show only while marking. */
     var pkgEdit = false;
     function gearSay(text, warn) { gearMsg.textContent = text || ''; gearMsg.className = 'gear-msg ' + (warn ? 'warn' : 'muted'); }
+    /* One change at a time: the gear buttons are off until it is answered,
+       so a quick second tap is never silently dropped. */
+    function setGearBusy(on) {
+      gearBusy = on;
+      var section = $('[data-hub-gear-section]');
+      if (on) section.setAttribute('aria-busy', 'true'); else section.removeAttribute('aria-busy');
+      section.querySelectorAll('button').forEach(function (b) {
+        if (on) { if (!b.disabled) { b.disabled = true; b.setAttribute('data-busy-off', ''); } }
+        else if (b.hasAttribute('data-busy-off')) { b.disabled = false; b.removeAttribute('data-busy-off'); }
+      });
+    }
     function send(body) {
       if (!can.write || !state || gearBusy) return Promise.resolve(false);
-      gearBusy = true;
-      $('[data-hub-gear-section]').setAttribute('aria-busy', 'true');
+      setGearBusy(true);
       gearSay('Saving…');
       return call('POST', 'c/' + slug + '/inventory', body).then(function (r) {
-        gearBusy = false;
-        $('[data-hub-gear-section]').removeAttribute('aria-busy');
-        if (r.data && r.data.inventory && state) {
-          state.inv = r.data.inventory;
-          if (typeof r.data.sheetVersion === 'number' && r.data.sheetVersion > state.version) state.version = r.data.sheetVersion;
+        setGearBusy(false);
+        var inv = r.data && r.data.inventory;
+        if (inv && state) {
+          state.inv = inv;
+          /* Take the server's version only when the sheet itself has not
+             changed since this page loaded it (inventory.base, the last
+             version that changed the sheet); otherwise reload everything. */
+          if (typeof r.data.sheetVersion === 'number' && r.data.sheetVersion > state.version) {
+            if (typeof inv.base === 'number' && inv.base <= state.version) state.version = r.data.sheetVersion;
+            else load();
+          }
           renderGear(model(state.R, state.saved, window.RF_DATA, state.inv));
         }
         if (r.status === 200) { gearSay(''); return true; }
         gearSay((r.data && r.data.error) || errText(r), true);
         return false;
       }, function () {
-        gearBusy = false;
-        $('[data-hub-gear-section]').removeAttribute('aria-busy');
+        setGearBusy(false);
         gearSay('Not saved. Check the connection and try again.', true);
         return false;
       });

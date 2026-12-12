@@ -391,3 +391,11 @@ test('gear controls are textContent only and send the server ops', () => {
   assert.match(js, /if \(!can\.write \|\| box\.firstChild\) return;/);
   assert.doesNotMatch(js, /innerHTML|outerHTML|insertAdjacentHTML/);
 });
+
+test('hub: a loot answer only moves the version on when the sheet itself is unchanged; failed reloads back off; taps wait', () => {
+  const js = read('../public/ravenloft-forge/party-sheet.js');
+  assert.match(js, /if \(typeof inv\.base === 'number' && inv\.base <= state\.version\) state\.version = r\.data\.sheetVersion;\s+else load\(\);/);
+  assert.match(js, /if \(!state \|\| v <= state\.version \|\| v === triedVersion \|\| loading\) return false;/);
+  assert.match(js, /function setGearBusy\(on\)/);
+  assert.match(js, /setGearBusy\(true\);/);
+});

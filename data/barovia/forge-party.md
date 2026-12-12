@@ -32,7 +32,11 @@
   save can never set it and always keeps the stored one, and a builder save
   from an older copy still goes through when the versions since changed only
   the inventory. The purse starts as the builder's starting coin and is
-  stored from the first coin change. No migration.
+  stored from the first coin change (bounded to what a starting package
+  gives, and logged). Loot changes have their own rate budget (120 per 10
+  minutes per address), apart from sheet saves. Every loot change also
+  writes a history row, so a restore (below) brings back that version's
+  inventory too. No migration.
 - **API:** `functions/api/forge/[[path]].js`. It is mounted again at
   `functions/ravenloft-forge/api/forge/[[path]].js` for forge.accoworks.dev
   (see Routing).

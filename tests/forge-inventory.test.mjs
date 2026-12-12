@@ -359,11 +359,39 @@ test('poll: editVersion is the last change to the sheet itself, so the builder c
   assert.deepEqual(await sheets(), { slug: KARNE, sheetVersion: 4, editVersion: 3 });
 });
 
-test('inventory changes count against the sheet-write budget (each writes history)', async () => {
+test('loot has its own rate budget: a busy table never blocks sheet saves', async () => {
   const env = setup();
   const one = '198.51.100.77';
-  for (let i = 0; i < LIMITS.writes.max; i++) {
-    assert.equal((await call(env, 'POST', `/c/${KARNE}/inventory`, KARNE, { op: 'item_add', name: 'Pebble', qty: 1 }, one)).status, 200);
-  }
-  assert.equal((await call(env, 'POST', `/c/${KARNE}/inventory`, KARNE, { op: 'item_add', name: 'Pebble', qty: 1 }, one)).status, 429);
+  const add = () => call(env, 'POST', `/c/${KARNE}/inventory`, KARNE, { op: 'item_add', name: 'Pebble', qty: 1 }, one);
+  for (let i = 0; i < LIMITS.inventoryWrites.max; i++) assert.equal((await add()).status, 200);
+  assert.equal((await add()).status, 429, 'past the loot budget');
+  // The same address still saves the sheet.
+  const r = await call(env, 'GET', `/c/${KARNE}`, KARNE, undefined, one);
+  const sheet = structuredClone(r.json.sheet);
+  delete sheet.inventory; delete sheet.featNoteFor;
+  sheet.bond = 'Still saving';
+  assert.equal((await call(env, 'PUT', `/c/${KARNE}/sheet`, KARNE, { sheet, expectedVersion: r.json.sheetVersion }, one)).status, 200);
+});
+
+test('a loot change landing in the middle of a builder save does not refuse the save', async () => {
+  const env = setup();
+  const copy = await builderCopy(env);
+  copy.sheet.bond = 'Saved through the race';
+  // Run a loot change right before the save's compare-and-swap, once.
+  const batch = env.DB.batch.bind(env.DB);
+  let armed = true;
+  env.DB.batch = async (statements) => {
+    if (armed && /name = \?2/.test(statements[0].sql)) {
+      armed = false;
+      await inv(env, { op: 'item_add', name: 'Race token', qty: 1 }, 'dm');
+    }
+    return batch(statements);
+  };
+  const r = await put(env, copy.sheet, copy.version);
+  assert.equal(armed, false, 'the race happened');
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.equal(r.json.sheetVersion, 3);
+  const s = await sheetOf(env);
+  assert.equal(s.sheet.bond, 'Saved through the race');
+  assert.deepEqual(s.sheet.inventory.items.map((x) => x.name), ['Race token']);
 });

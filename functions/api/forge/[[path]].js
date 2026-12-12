@@ -48,6 +48,9 @@ export const LIMITS = {
   // Table play: a round of combat is a burst of damage, slots and heals, and
   // a whole table often shares one address.
   liveWrites: { max: 300, windowSeconds: 10 * 60 },
+  // Loot, coin and used-up gear (POST inventory): its own budget, so a busy
+  // looting session at one address never blocks sheet saves or level-ups.
+  inventoryWrites: { max: 120, windowSeconds: 10 * 60 },
 };
 
 // Hit die per class (CLASSES[cls].hd in index.html; tests/forge-live.test.mjs
@@ -524,10 +527,22 @@ async function putSheet(DB, role, slug, request) {
   const problem = sheetProblem(body.sheet);
   if (problem) return fail(400, problem);
 
-  const sheet = storable(body.sheet);
-  if (enc.encode(JSON.stringify(sheet)).length > LIMITS.maxBodyBytes) return fail(413, 'Request too large.');
-  const at = nowIso();
+  const fresh = storable(body.sheet);
+  if (enc.encode(JSON.stringify(fresh)).length > LIMITS.maxBodyBytes) return fail(413, 'Request too large.');
+  // A loot or coin change can land between the read and the swap below;
+  // then the save is checked again against the newer sheet (a few times).
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const done = await saveSheetOnce(DB, role, slug, body, structuredClone(fresh));
+    if (done) return done;
+  }
+  const now = await DB.prepare('SELECT sheet_version FROM characters WHERE slug = ?1').bind(slug).first();
+  return fail(409, 'Someone saved this character after you opened it.', {}, { sheetVersion: now ? now.sheet_version : null });
+}
 
+// One try: a Response, or null when the compare-and-swap missed and the
+// save should be checked again.
+async function saveSheetOnce(DB, role, slug, body, sheet) {
+  const at = nowIso();
   const cur = await DB.prepare('SELECT id, sheet_version, sheet_json FROM characters WHERE slug = ?1').bind(slug).first();
   if (!cur) return fail(404, 'No such character.');
   const id = cur.id, from = cur.sheet_version, version = from + 1;
@@ -594,7 +609,7 @@ async function putSheet(DB, role, slug, request) {
          signature = excluded.signature, updated_at = excluded.updated_at`,
     ).bind(id, version, at, sheetJson, c.slot, c.level, c.kind, c.featName, c.signature, c.link, c.why)),
   ]);
-  if (!(results[0].results || []).length) return stale();
+  if (!(results[0].results || []).length) return null;
   return json({ slug, sheetVersion: version, updatedAt: at, feats: (await featRows(DB, id)).map(featOut) });
 }
 
@@ -1504,7 +1519,8 @@ export async function onRequest(context) {
 
     const who = await clientKey(request);
     const [bucket, limit] = request.method === 'GET' ? ['read', LIMITS.reads]
-      : r.name === 'live' || r.name === 'initiative' ? ['live', LIMITS.liveWrites] : ['write', LIMITS.writes];
+      : r.name === 'live' || r.name === 'initiative' ? ['live', LIMITS.liveWrites]
+      : r.name === 'inventory' ? ['inventory', LIMITS.inventoryWrites] : ['write', LIMITS.writes];
     const used = await hit(DB, bucket, who, limit.windowSeconds);
     if (used && used.count > limit.max) return tooMany(used.reset_at - nowSec());
 
