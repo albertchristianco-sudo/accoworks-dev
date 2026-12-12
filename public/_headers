@@ -31,3 +31,9 @@
   X-Robots-Tag: noindex, nofollow
   Referrer-Policy: no-referrer
   X-Content-Type-Options: nosniff
+
+# Barovia party roster (Character Forge party mode). Unlisted; the sheets
+# themselves sit behind the party PIN on /api/forge.
+/ravenloft-forge/party/*
+  X-Robots-Tag: noindex, nofollow
+  Referrer-Policy: no-referrer

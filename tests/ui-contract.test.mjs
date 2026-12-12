@@ -687,7 +687,10 @@ test('retires /power/ cleanly and redirects its paths to home', () => {
 test('restyles the Character Forge without touching its engine', () => {
   // tests/character-forge.test.mjs loads the same two script blocks and checks their output.
   assert.equal(forge.match(/<script>/g).length, 2);
-  assert.equal(forge.match(/<script\b/g).length, 2, 'no new script tag');
+  // The one other script is the Barovia party-mode hook (party.js), which
+  // does nothing unless the address has ?c=<slug>.
+  assert.equal(forge.match(/<script\b/g).length, 3, 'no new script tag besides party.js');
+  assert.match(forge, /<script src="party\.js" defer><\/script>\n<\/body>/);
   assert.match(forge, /font-family:\s*"Inter Variable"/);
   assert.match(forge, /url\("fonts\/inter-latin-opsz-normal\.woff2"\)/);
   assert.ok(exists('public/ravenloft-forge/fonts/inter-latin-opsz-normal.woff2'));

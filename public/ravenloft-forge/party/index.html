@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Barovia party · Character Forge</title>
+<meta name="description" content="The Barovia party's shared Character Forge sheets.">
+<style>
+/* Same tokens as the Character Forge page (light only, Inter variable). */
+@font-face{
+  font-family:"Inter Variable"; font-style:normal; font-display:swap; font-weight:100 900;
+  src:url("../fonts/inter-latin-opsz-normal.woff2") format("woff2-variations"),
+      url("../fonts/inter-latin-opsz-normal.woff2") format("woff2");
+}
+:root{
+  color-scheme: light;
+  --paper:#F5F5F7; --white:#FFFFFF; --ink:#111113; --slate:#6B6B72; --blue:#0B62E4;
+  --r-card:28px; --r-tile:18px;
+  --gutter:clamp(16px, 4vw, 56px);
+  --font:"Inter Variable", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Helvetica, Arial, sans-serif;
+}
+*, *::before, *::after{box-sizing:border-box}
+html{background:var(--paper)}
+body{margin:0; font-family:var(--font); font-size:17px; line-height:1.5; letter-spacing:-.011em; color:var(--ink); background:var(--paper); -webkit-font-smoothing:antialiased}
+.wrap{max-width:calc(960px + 2 * var(--gutter)); margin:0 auto; padding:0 var(--gutter) 96px}
+header{padding:clamp(44px, 7vw, 96px) 0 clamp(24px, 3.4vw, 44px)}
+h1{font-size:clamp(44px, 8vw, 104px); line-height:.95; letter-spacing:-.05em; font-weight:600; margin:0}
+.sub{max-width:34em; margin:clamp(16px, 2vw, 28px) 0 0; font-size:clamp(19px, 1.9vw, 24px); font-weight:500; line-height:1.35; letter-spacing:-.02em}
+ul{list-style:none; margin:0; padding:0; display:grid; gap:12px; grid-template-columns:repeat(auto-fill, minmax(min(280px, 100%), 1fr))}
+li a{display:block; background:var(--white); border-radius:var(--r-tile); padding:20px 22px; color:var(--ink); text-decoration:none}
+li a:hover .name, li a:focus-visible .name{color:var(--blue)}
+.name{display:block; font-size:22px; line-height:1.15; letter-spacing:-.03em; font-weight:600}
+.meta{display:block; margin-top:6px; color:var(--slate); font-size:15px}
+:focus-visible{outline:3px solid var(--blue); outline-offset:3px}
+.foot{margin-top:32px; color:var(--slate); font-size:15px}
+.foot a{color:var(--blue); font-weight:600}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>The Barovia party</h1>
+    <p class="sub">Six shared sheets. Open yours, enter the party PIN, and save your level-up to the party.</p>
+  </header>
+  <main>
+    <ul data-party-roster>
+      <li data-slug="karne-blackbeard"><a href="../?c=karne-blackbeard"><span class="name">Karne Blackbeard</span><span class="meta" data-roster-meta>Dwarf Bard, College of Glamour</span></a></li>
+      <li data-slug="baldwin-eisenstrom"><a href="../?c=baldwin-eisenstrom"><span class="name">Baldwin Eisenstrom</span><span class="meta" data-roster-meta>Human Paladin, Oath of Devotion</span></a></li>
+      <li data-slug="erwin-eisenstrom"><a href="../?c=erwin-eisenstrom"><span class="name">Erwin Eisenstrom</span><span class="meta" data-roster-meta>Human Paladin, Oath of Vengeance</span></a></li>
+      <li data-slug="eldrad-eldradsson"><a href="../?c=eldrad-eldradsson"><span class="name">Eldrad Eldradsson</span><span class="meta" data-roster-meta>High Elf Wizard, Evoker</span></a></li>
+      <li data-slug="kaelen-nightshade"><a href="../?c=kaelen-nightshade"><span class="name">Kaelen Nightshade</span><span class="meta" data-roster-meta>Human Warlock, Fiend Patron</span></a></li>
+      <li data-slug="silas-crane"><a href="../?c=silas-crane"><span class="name">Doctor Silas Crane</span><span class="meta" data-roster-meta>Aasimar Monk, Warrior of Mercy</span></a></li>
+    </ul>
+    <p class="foot">Building someone new? Use the <a href="../">Character Forge</a> on its own; nothing there is shared.</p>
+  </main>
+</div>
+<script src="../party.js" defer></script>
+</body>
+</html>
