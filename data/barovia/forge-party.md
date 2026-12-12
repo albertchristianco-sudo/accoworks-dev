@@ -22,6 +22,17 @@
   the level-up badge and a secondary **Open in builder** link; another
   character reads it without controls. The live controls are party.js's
   shared panel (`RF_PARTY_LIVE`), the same one the builder shows.
+- **Loot and coin** — The hub's Gear section adds and removes items (name,
+  quantity, note), adds or spends coin in PP, GP, EP, SP and CP (never below
+  zero), marks starting gear used up, and keeps a loot log of the last 30
+  changes (who, what, when, why). It is stored on the sheet as
+  `sheet.inventory`, owned by the server like a feat's status: only
+  `POST /api/forge/c/:slug/inventory` writes it (the character or the DM),
+  every change is a new sheet version (history and poll as usual), a sheet
+  save can never set it and always keeps the stored one, and a builder save
+  from an older copy still goes through when the versions since changed only
+  the inventory. The purse starts as the builder's starting coin and is
+  stored from the first coin change. No migration.
 - **API:** `functions/api/forge/[[path]].js`. It is mounted again at
   `functions/ravenloft-forge/api/forge/[[path]].js` for forge.accoworks.dev
   (see Routing).

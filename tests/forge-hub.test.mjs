@@ -239,7 +239,8 @@ test('inventory: a synthetic sheet with extra weapons, bought gear, a shield and
   };
   const inv = HUB.inventory(R, { extraWeapons: ['Longbow', 'Dagger', 'Longbow'] });
   same(clone(inv.groups), [
-    { label: 'Background equipment', items: [{ name: '50 GP', note: '' }] },
+    // A coin line in a package is coin: it cannot be marked used up.
+    { label: 'Background equipment', items: [{ name: '50 GP', note: '', pkg: '', used: false }] },
     { label: 'Worn', items: [{ name: 'Shield', note: 'bought, 10 GP' }] },
     { label: 'Added weapons', items: [{ name: 'Longbow', note: 'bought, 50 GP' }, { name: 'Dagger', note: 'not on the gear ledger' }] },
     { label: 'Bought', items: [{ name: 'Rope', note: '1 GP' }] },
@@ -316,4 +317,69 @@ test('the hub reloads a newer version that arrives mid-load, and offers Retry wh
   assert.match(js, /if \(again\) \{ again = false; load\(\); \}/);
   assert.match(js, /The level-up screen did not load\. Press Retry\./);
   assert.match(js, /!S\.innate\.length && !S\.spellbook\.length/);
+});
+
+/* ---------- loot, rewards and coin (sheet.inventory) ---------- */
+
+test('purse: the starting coin until the first change, then the stored coins; total in gp', () => {
+  const k = loaded('kaelen-nightshade');
+  same(HUB.startCoins(k.R), { pp: 0, gp: 34, ep: 0, sp: 0, cp: 0 });
+  const p0 = HUB.purse(k.R, HUB.inventoryIn(undefined));
+  assert.equal(p0.seeded, false);
+  assert.equal(p0.totalGp, '34');
+  const p1 = HUB.purse(k.R, HUB.inventoryIn({ coins: { pp: 2, gp: 3, ep: 1, sp: 4, cp: 5 } }));
+  assert.equal(p1.seeded, true);
+  // 2 pp = 20 gp, 1 ep = 0.5 gp, 4 sp = 0.4 gp, 5 cp = 0.05 gp.
+  assert.equal(p1.totalGp, '23.95');
+  // A fraction of a GP becomes SP and CP.
+  same(HUB.startCoins({ equipment: { gp: 12.57 } }), { pp: 0, gp: 12, ep: 0, sp: 5, cp: 7 });
+  same(HUB.startCoins({ equipment: { gp: -3 } }), { pp: 0, gp: 0, ep: 0, sp: 0, cp: 0 });
+});
+
+test('hub model: added loot, package gear marked used up, loot log; malformed stored data is dropped', () => {
+  const k = loaded('karne-blackbeard');
+  const raw = {
+    items: [{ id: 'i1', name: 'Crypt key', qty: 1, note: 'iron' }, { id: 'bad', name: 'x', qty: 1 }, { id: 'i2', name: 'Torch', qty: 0 }],
+    coins: { pp: 0, gp: 40, ep: 0, sp: 0, cp: 0 },
+    used: ["class:Entertainer's Pack", 7],
+    log: [{ at: '2026-12-12T12:00:00.000Z', by: 'dm', text: 'Added 1 Crypt key', reason: 'reward' }, { text: 'no who' }],
+  };
+  const m = HUB.model(k.R, k.sheet, D, raw);
+  same(m.loot, [{ id: 'i1', name: 'Crypt key', qty: 1, note: 'iron' }]);
+  assert.equal(m.purse.totalGp, '40');
+  same(m.log.map((e) => e.text), ['Added 1 Crypt key']);
+  const cls = m.inventory.groups.find((g) => g.label.startsWith('Class equipment'));
+  const pack = cls.items.find((i) => i.name === "Entertainer's Pack");
+  assert.equal(pack.pkg, "class:Entertainer's Pack");
+  assert.equal(pack.used, true);
+  assert.equal(cls.items.find((i) => i.name === 'Leather Armor').used, false);
+  const bg = m.inventory.groups.find((g) => g.label === 'Background equipment');
+  assert.equal(bg.items.find((i) => i.name === '11 GP').pkg, '', 'coin lines are not gear');
+  // Without an inventory, nothing breaks.
+  const empty = HUB.model(k.R, k.sheet, D, undefined);
+  same(empty.loot, []);
+  same(empty.log, []);
+});
+
+test('a stored sheet carrying an inventory still loads in the Forge (builder, table and hub) with the same numbers', () => {
+  const file = JSON.parse(read('../data/barovia/karne-blackbeard.json'));
+  const plain = APP.parseImport(JSON.stringify(hubWindow.RF_PARTY_CLEAN(file.character)));
+  APP.setState(plain.state); APP.normalize();
+  const before = JSON.stringify(APP.compute(APP.getState()).attacks);
+  const withInv = { ...file.character, inventory: { items: [{ id: 'i1', name: 'Crypt key', qty: 1, note: '' }], coins: null, used: [], log: [] } };
+  const r = APP.parseImport(JSON.stringify(hubWindow.RF_PARTY_CLEAN(withInv)));
+  assert.ok(r.ok);
+  APP.setState(r.state); APP.normalize();
+  // The builder keeps only its own fields, so it never saves the inventory back.
+  assert.equal(APP.getState().inventory, undefined);
+  assert.equal(JSON.stringify(APP.compute(APP.getState()).attacks), before);
+});
+
+test('gear controls are textContent only and send the server ops', () => {
+  const js = read('../public/ravenloft-forge/party-sheet.js');
+  for (const op of ['item_add', 'item_qty', 'item_remove', 'coin', 'pkg_used']) assert.match(js, new RegExp(`op: '${op}'`));
+  assert.match(js, /call\('POST', 'c\/' \+ slug \+ '\/inventory', body\)/);
+  assert.match(js, /if \(!can\.write \|\| !state \|\| gearBusy\)/);
+  assert.match(js, /if \(!can\.write \|\| box\.firstChild\) return;/);
+  assert.doesNotMatch(js, /innerHTML|outerHTML|insertAdjacentHTML/);
 });

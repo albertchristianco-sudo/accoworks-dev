@@ -11,7 +11,11 @@
 // Karne is read only. Karne's damage, heal, slot and Long Rest work, and the
 // DM's open hub picks the damage up by polling. Kaelen saved at level 4 shows
 // "Level up" and, once a pick is sent, the DM sees "Approve level-up (1)";
-// Kaelen's open hub redraws at level 4 without a reload. The roster card
+// Kaelen's open hub redraws at level 4 without a reload. Loot and coin:
+// Karne adds an item and coin, changes the quantity, is refused an
+// overspend and marks starting gear used up; it all survives a reload and
+// shows in the loot log; the DM's and Silas's hubs see it live, Silas has no
+// controls and the server refuses him; the table still reads the sheet. The roster card
 // and the table's "Open sheet" both land on the hub.
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync } from 'node:fs';
@@ -137,6 +141,87 @@ try {
   await waitText(karne.page, '[data-live-hp]', '27 / 27');
   await waitText(karne.page, '[data-live-slot="1"] [data-live-left]', '4 of 4 left');
   log('Karne: damage 5 (DM and Silas see 22 / 27 by polling), heal 3, slot used, Long Rest restores');
+
+  // 3b. Loot, rewards and coin on Karne's hub (local D1 only).
+  const kp = karne.page;
+  assert.ok(await kp.isVisible('[data-hub-item-form]'), 'Karne has the add item form');
+  assert.equal(await kp.textContent('[data-hub-total]'), '30 gp');
+  await kp.fill('[data-item-name]', 'Silver holy symbol');
+  await kp.fill('[data-item-qty]', '2');
+  await kp.fill('[data-item-reason]', 'looted from the crypt');
+  await kp.click('[data-item-add]');
+  await waitText(kp, '[data-hub-loot]', 'Silver holy symbol');
+  await waitText(kp, '[data-hub-loot] li [data-qty]', '2');
+  assert.equal(await kp.inputValue('[data-item-name]'), '', 'the item form clears after a save');
+  assert.equal(await kp.inputValue('[data-item-reason]'), '');
+  await kp.click('[data-hub-loot] li button[aria-label="One more Silver holy symbol"]');
+  await waitText(kp, '[data-hub-loot] li [data-qty]', '3');
+  await kp.click('[data-hub-loot] li button[aria-label="One fewer Silver holy symbol"]');
+  await waitText(kp, '[data-hub-loot] li [data-qty]', '2');
+  await kp.fill('[data-coin-amount]', '5');
+  await kp.fill('[data-coin-reason]', 'reward from the burgomaster');
+  await kp.click('[data-coin-add]');
+  await waitText(kp, '[data-hub-total]', '35 gp');
+  assert.equal(await kp.inputValue('[data-coin-amount]'), '', 'the coin form clears after a save');
+  await kp.fill('[data-coin-amount]', '3');
+  await kp.selectOption('[data-coin-denom]', 'sp');
+  await kp.click('[data-coin-add]');
+  await waitText(kp, '[data-hub-total]', '35.3 gp');
+  await kp.fill('[data-coin-amount]', '50');
+  await kp.selectOption('[data-coin-denom]', 'gp');
+  await kp.click('[data-coin-spend]');
+  await waitText(kp, '[data-hub-gear-msg]', 'Not enough GP');
+  assert.equal(await kp.textContent('[data-hub-total]'), '35.3 gp', 'a spend past zero changes nothing');
+  assert.equal(await kp.locator('button[data-pkg]').count(), 0, 'used-up buttons stay folded away');
+  await kp.click('[data-pkg-edit]');
+  await kp.click(`button[data-pkg="class:Entertainer's Pack"]`);
+  await kp.waitForSelector('[data-hub-gear] li.used');
+  log('Karne: item added (2), quantity up and down, 5 GP and 3 SP added (35.3 gp), overspend refused, package item used up');
+
+  // Persisted: a reload shows the same, and the log has every change.
+  await kp.reload();
+  await ready(kp);
+  await waitText(kp, '[data-hub-loot] li [data-qty]', '2');
+  assert.equal(await kp.textContent('[data-hub-total]'), '35.3 gp');
+  assert.ok(await kp.isVisible('[data-hub-gear] li.used'));
+  const logText = await kp.textContent('[data-hub-log]');
+  for (const t of ['Karne: Added 2 Silver holy symbol', 'looted from the crypt', 'Silver holy symbol: 2 to 3', 'Added 5 GP', 'reward from the burgomaster', 'Added 3 SP', "Used up: Entertainer's Pack"]) {
+    assert.ok(logText.includes(t), 'loot log shows: ' + t);
+  }
+  log('after a reload: loot, coin and used-up gear persist; the loot log lists every change with who and why');
+
+  // Live: the DM's and Silas's open hubs pick it up; Silas reads it only.
+  await waitText(dm.page, '[data-hub-total]', '35.3 gp');
+  await waitText(silas.page, '[data-hub-loot]', 'Silver holy symbol');
+  assert.ok(!(await silas.page.isVisible('[data-hub-gear-forms]')), 'no forms for another character');
+  assert.equal(await silas.page.locator('[data-hub-gear] button').count(), 0, 'no gear buttons for another character');
+  // Straight to the server (not through a page): another character is refused,
+  // and so is an overspend the page would not have sent.
+  const direct = (actor, body) => fetch(`${BASE}/ravenloft-forge/api/forge/c/karne-blackbeard/inventory`, {
+    method: 'POST', headers: { 'x-forge-actor': actor, 'content-type': 'application/json' }, body: JSON.stringify(body),
+  }).then(async (r) => ({ status: r.status, data: await r.json() }));
+  assert.equal((await direct('silas-crane', { op: 'item_add', name: 'Stolen', qty: 1 })).status, 403, 'the server refuses another character');
+  const over = await direct('karne-blackbeard', { op: 'coin', change: 'spend', coins: { gp: 500 } });
+  assert.equal(over.status, 409, 'the server refuses an overspend');
+  assert.match(over.data.error, /Not enough GP/);
+  // The DM grants coin from their hub; Karne sees it by polling.
+  await dm.page.fill('[data-coin-amount]', '1');
+  await dm.page.selectOption('[data-coin-denom]', 'pp');
+  await dm.page.click('[data-coin-add]');
+  await waitText(dm.page, '[data-hub-total]', '45.3 gp');
+  await waitText(kp, '[data-hub-total]', '45.3 gp');
+  assert.ok((await kp.textContent('[data-hub-log]')).includes('DM: Added 1 PP'));
+  if (SHOTS) await kp.locator('#gear').screenshot({ path: join(SHOTS, 'hub-karne-gear-375.png') });
+  const gearSide = await sections(kp);
+  assert.equal(gearSide.sideways, false, 'gear forms fit 375px');
+  assert.deepEqual(gearSide.small, [], 'gear buttons are 44px');
+  log('DM and Silas see the loot live; Silas has no gear controls and the server refuses him; the DM adds 1 PP and Karne sees it');
+
+  // The table still works with a sheet that carries an inventory.
+  await dm.page.goto(`${BASE}/ravenloft-forge/party/table/`);
+  await dm.page.waitForSelector('[data-slug="karne-blackbeard"] [data-class]:not(:empty)', { timeout: 15000 });
+  await waitText(dm.page, '[data-slug="karne-blackbeard"] [data-hp]', '27 / 27');
+  log('the table reads Karne (with loot and coin on the sheet) as before');
 
   // 4. Level-up: Kaelen saved at level 4 (local D1 only).
   const kaelen = await open('kaelen-nightshade', 'kaelen');

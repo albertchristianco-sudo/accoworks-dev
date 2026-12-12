@@ -95,8 +95,50 @@
   /* The gear: class package, background package, worn armor and shield,
      weapons added beyond the package, anything else bought, and coin.
      A bought piece is listed once, with its price. */
-  function inventory(R, sheet) {
+  /* Loot, rewards and coin (sheet.inventory, owned by the server: see
+     POST c/<slug>/inventory). Read defensively: anything malformed is
+     left out. */
+  var DENOMS = ['pp', 'gp', 'ep', 'sp', 'cp'];
+  var CP_PER = { pp: 1000, gp: 100, ep: 50, sp: 10, cp: 1 };
+  function wholeIn(v, lo, hi) { return typeof v === 'number' && Math.floor(v) === v && v >= lo && v <= hi; }
+  function isObj(v) { return v !== null && typeof v === 'object' && !Array.isArray(v); }
+  function inventoryIn(v) {
+    var inv = { items: [], coins: null, used: [], log: [] };
+    if (!isObj(v)) return inv;
+    if (Array.isArray(v.items)) {
+      inv.items = v.items.filter(function (x) {
+        return isObj(x) && typeof x.id === 'string' && /^i\d{1,6}$/.test(x.id) && typeof x.name === 'string' && wholeIn(x.qty, 1, 9999);
+      }).map(function (x) { return { id: x.id, name: x.name, qty: x.qty, note: typeof x.note === 'string' ? x.note : '' }; });
+    }
+    if (isObj(v.coins) && DENOMS.every(function (d) { return wholeIn(v.coins[d], 0, 999999); })) {
+      inv.coins = {};
+      DENOMS.forEach(function (d) { inv.coins[d] = v.coins[d]; });
+    }
+    if (Array.isArray(v.used)) inv.used = v.used.filter(function (x) { return typeof x === 'string'; });
+    if (Array.isArray(v.log)) {
+      inv.log = v.log.filter(function (x) { return isObj(x) && typeof x.text === 'string' && typeof x.by === 'string' && typeof x.at === 'string'; })
+        .map(function (x) { return { at: x.at, by: x.by, text: x.text, reason: typeof x.reason === 'string' ? x.reason : '' }; });
+    }
+    return inv;
+  }
+  /* The starting coin the builder's gear step leaves (R.equipment.gp), in
+     GP, SP and CP: the purse until the first coin change seeds it. */
+  function startCoins(R) {
+    var gp = R && R.equipment && typeof R.equipment.gp === 'number' ? R.equipment.gp : 0;
+    var cp = Math.max(0, Math.round(gp * 100));
+    return { pp: 0, gp: Math.floor(cp / 100), ep: 0, sp: Math.floor((cp % 100) / 10), cp: cp % 10 };
+  }
+  function purse(R, inv) {
+    var start = startCoins(R), coins = inv && inv.coins ? inv.coins : start;
+    var total = DENOMS.reduce(function (t, d) { return t + coins[d] * CP_PER[d]; }, 0);
+    var gp = total / 100;
+    return { coins: coins, start: start, seeded: !!(inv && inv.coins), totalGp: String(Math.round(gp * 100) / 100) };
+  }
+  function isCoinLine(name) { return /^\d+\s*(pp|gp|ep|sp|cp)$/i.test(name) || /^nothing but coin$/i.test(name); }
+
+  function inventory(R, sheet, inv) {
     var eq = R && R.equipment, ac = (R && R.ac) || {}, groups = [];
+    inv = inv || inventoryIn(null);
     if (!eq) return { groups: [], coin: '', wearing: '' };
     var bought = {};
     (eq.bought || []).forEach(function (b) { bought[b.name] = b.price; });
@@ -109,9 +151,16 @@
       if (items.length) groups.push({ label: label, items: items });
     }
     var pkg = eq.pkg;
-    group('Class equipment' + (pkg && pkg.label ? ' (option ' + pkg.label + ')' : ''),
-      (eq.items || []).map(function (n) { return { name: n, note: '' }; }));
-    group('Background equipment', (eq.bgItems || []).map(function (n) { return { name: n, note: '' }; }));
+    /* Starting gear keeps its package; an item can only be marked used up
+       (its id in inventory.used), never edited. Coin lines are coin. */
+    function start(kind) {
+      return function (n) {
+        var id = kind + ':' + n;
+        return { name: n, note: '', pkg: isCoinLine(n) ? '' : id, used: has(inv.used, id) };
+      };
+    }
+    group('Class equipment' + (pkg && pkg.label ? ' (option ' + pkg.label + ')' : ''), (eq.items || []).map(start('class')));
+    group('Background equipment', (eq.bgItems || []).map(start('bg')));
     /* What is worn is said once, in a line; it is listed as an item only
        when no package already lists it (bought, or added by hand). */
     var worn = [], packages = (eq.items || []).concat(eq.bgItems || []);
@@ -152,7 +201,8 @@
     return { groups: groups, training: training };
   }
 
-  function model(R, sheet, D) {
+  function model(R, sheet, D, rawInventory) {
+    var inv = inventoryIn(rawInventory);
     var abilities = ((D && D.ABILITIES) || []).map(function (a) {
       var save = (R.saves && R.saves[a.key]) || { value: 0, prof: false };
       return { key: a.key, name: a.name, score: R.scores[a.key], mod: R.mods[a.key], save: save.value, saveProf: !!save.prof };
@@ -187,7 +237,10 @@
       combatNotes: notes,
       spells: spells(R, D),
       features: features(R),
-      inventory: inventory(R, sheet)
+      inventory: inventory(R, sheet, inv),
+      purse: purse(R, inv),
+      loot: inv.items,
+      log: inv.log
     };
   }
 
@@ -201,7 +254,7 @@
       });
   }
 
-  window.RF_HUB = { pendingFeats: pendingFeats, access: hubAccess, model: model, inventory: inventory, spells: spells, spellLink: spellLink };
+  window.RF_HUB = { inventoryIn: inventoryIn, purse: purse, startCoins: startCoins, pendingFeats: pendingFeats, access: hubAccess, model: model, inventory: inventory, spells: spells, spellLink: spellLink };
 
   /* ---------- the page ---------- */
 
@@ -420,28 +473,235 @@
       fill('[data-hub-features]', nodes);
     }
 
+    function whoName(by) {
+      if (by === 'dm') return 'DM';
+      var c = window.RF_PARTY_ROSTER.filter(function (x) { return x.slug === by; })[0];
+      return c ? c.name.replace(/^Doctor /, '').split(' ')[0] : by;
+    }
+    function when(at) {
+      var d = new Date(at);
+      if (isNaN(d.getTime())) return '';
+      try { return d.toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); } catch (e) { return at.slice(0, 16); }
+    }
+    function small(text, cls) { return el('button', { type: 'button', class: 'mini' + (cls ? ' ' + cls : '') }, text); }
+
     function renderGear(m) {
-      var inv = m.inventory, nodes = [];
-      if (inv.coin) {
-        var c = el('p', { class: 'coin' });
-        c.appendChild(el('span', {}, 'Coin'));
-        c.appendChild(el('strong', {}, inv.coin));
-        nodes.push(c);
-      }
+      var inv = m.inventory, P = m.purse, nodes = [];
+      var purseBox = el('div', { class: 'purse', 'data-hub-purse': '' });
+      var head = el('p', { class: 'coin' });
+      head.appendChild(el('span', {}, 'Purse'));
+      head.appendChild(el('strong', { 'data-hub-total': '' }, P.totalGp + ' gp'));
+      head.appendChild(el('span', { class: 'muted small' }, 'in all'));
+      purseBox.appendChild(head);
+      var coins = el('ul', { class: 'coins', 'aria-label': 'Coins' });
+      DENOMS.forEach(function (d) {
+        var li = el('li', { 'data-coin': d });
+        li.appendChild(el('strong', {}, String(P.coins[d])));
+        li.appendChild(el('span', {}, d.toUpperCase()));
+        coins.appendChild(li);
+      });
+      purseBox.appendChild(coins);
+      if (!P.seeded) purseBox.appendChild(el('p', { class: 'muted small' }, 'Starting coin from the builder. Changes made here are kept on the party server.'));
+      nodes.push(purseBox);
       if (inv.wearing) nodes.push(el('p', { class: 'wearing' }, 'Wearing: ' + inv.wearing));
+
+      nodes.push(el('h3', {}, 'Loot and rewards (added)'));
+      if (!m.loot.length) nodes.push(empty(can.write ? 'Nothing added yet. Add loot or rewards below.' : 'Nothing added yet.'));
+      else {
+        var ul = el('ul', { class: 'gear loot', 'data-hub-loot': '' });
+        m.loot.forEach(function (it) {
+          var li = el('li', { 'data-item': it.id });
+          var name = el('span', { class: 'loot-name' }, it.name);
+          li.appendChild(name);
+          if (it.note) li.appendChild(el('small', {}, it.note));
+          var qty = el('span', { class: 'qty' });
+          if (can.write) {
+            var less = small('−', 'step');
+            less.setAttribute('aria-label', 'One fewer ' + it.name);
+            less.disabled = it.qty <= 1;
+            less.addEventListener('click', function () { send({ op: 'item_qty', id: it.id, qty: it.qty - 1 }); });
+            var more = small('+', 'step');
+            more.setAttribute('aria-label', 'One more ' + it.name);
+            more.addEventListener('click', function () { send({ op: 'item_qty', id: it.id, qty: it.qty + 1 }); });
+            qty.appendChild(less);
+            qty.appendChild(el('strong', { 'data-qty': '' }, String(it.qty)));
+            qty.appendChild(more);
+            var drop = small('Remove', 'ghost');
+            drop.setAttribute('aria-label', 'Remove ' + it.name);
+            drop.addEventListener('click', function () {
+              if (!window.confirm('Remove ' + it.qty + ' ' + it.name + ' from the pack?')) return;
+              send({ op: 'item_remove', id: it.id });
+            });
+            li.appendChild(qty);
+            li.appendChild(drop);
+          } else {
+            qty.appendChild(el('strong', { 'data-qty': '' }, '× ' + it.qty));
+            li.appendChild(qty);
+          }
+          ul.appendChild(li);
+        });
+        nodes.push(ul);
+      }
+
+      var markable = can.write && inv.groups.some(function (g) { return g.items.some(function (i) { return i.pkg; }); });
+      if (markable) {
+        var toggle = el('button', { type: 'button', class: 'ghost pkg-toggle', 'aria-pressed': String(pkgEdit), 'data-pkg-edit': '' },
+          pkgEdit ? 'Done marking starting gear' : 'Mark starting gear used up');
+        toggle.addEventListener('click', function () {
+          pkgEdit = !pkgEdit;
+          renderGear(model(state.R, state.saved, window.RF_DATA, state.inv));
+        });
+        nodes.push(toggle);
+      }
       inv.groups.forEach(function (g) {
-        nodes.push(el('h3', {}, g.label));
+        var starting = g.items.some(function (i) { return i.pkg !== undefined; });
+        nodes.push(el('h3', {}, g.label + (starting ? ' (starting gear)' : '')));
         var ul = el('ul', { class: 'gear' });
         g.items.forEach(function (i) {
-          var li = el('li');
+          var li = el('li', { class: i.used ? 'used' : '' });
           li.appendChild(el('span', {}, i.name));
+          if (i.used) li.appendChild(el('small', { class: 'used-tag' }, 'used up'));
           if (i.note) li.appendChild(el('small', {}, i.note));
+          if (can.write && i.pkg && pkgEdit) {
+            var b = small(i.used ? 'Put back' : 'Used up', 'ghost');
+            b.setAttribute('aria-label', (i.used ? 'Put back ' : 'Mark used up: ') + i.name);
+            b.setAttribute('data-pkg', i.pkg);
+            b.addEventListener('click', function () { send({ op: 'pkg_used', item: i.pkg, used: !i.used }); });
+            li.appendChild(b);
+          }
           ul.appendChild(li);
         });
         nodes.push(ul);
       });
-      if (!inv.groups.length && !inv.coin) nodes.push(empty('No gear on this sheet.'));
+
+      var log = el('details', { class: 'loot-log', 'data-hub-log': '', open: '' });
+      log.appendChild(el('summary', {}, 'Loot log (' + m.log.length + ')'));
+      if (!m.log.length) log.appendChild(empty('No loot or coin changes yet.'));
+      else {
+        var ol = el('ol');
+        m.log.forEach(function (e) {
+          var li = el('li');
+          li.appendChild(el('span', { class: 'what' }, whoName(e.by) + ': ' + e.text));
+          li.appendChild(el('small', {}, [e.reason, when(e.at)].filter(Boolean).join(' · ')));
+          ol.appendChild(li);
+        });
+        log.appendChild(ol);
+      }
       fill('[data-hub-gear]', nodes);
+      var keepOpen = $('[data-hub-log]');
+      if (keepOpen && !keepOpen.open) log.open = false;
+      fill('[data-hub-log-box]', [log]);
+    }
+
+    /* ---------- loot and coin changes (character or DM only) ---------- */
+
+    var gearMsg = $('[data-hub-gear-msg]'), gearBusy = false;
+    /* Starting gear's Used up / Put back buttons show only while marking. */
+    var pkgEdit = false;
+    function gearSay(text, warn) { gearMsg.textContent = text || ''; gearMsg.className = 'gear-msg ' + (warn ? 'warn' : 'muted'); }
+    function send(body) {
+      if (!can.write || !state || gearBusy) return Promise.resolve(false);
+      gearBusy = true;
+      $('[data-hub-gear-section]').setAttribute('aria-busy', 'true');
+      gearSay('Saving…');
+      return call('POST', 'c/' + slug + '/inventory', body).then(function (r) {
+        gearBusy = false;
+        $('[data-hub-gear-section]').removeAttribute('aria-busy');
+        if (r.data && r.data.inventory && state) {
+          state.inv = r.data.inventory;
+          if (typeof r.data.sheetVersion === 'number' && r.data.sheetVersion > state.version) state.version = r.data.sheetVersion;
+          renderGear(model(state.R, state.saved, window.RF_DATA, state.inv));
+        }
+        if (r.status === 200) { gearSay(''); return true; }
+        gearSay((r.data && r.data.error) || errText(r), true);
+        return false;
+      }, function () {
+        gearBusy = false;
+        $('[data-hub-gear-section]').removeAttribute('aria-busy');
+        gearSay('Not saved. Check the connection and try again.', true);
+        return false;
+      });
+    }
+    function field(label, attrs) {
+      var l = el('label', { class: 'fld' });
+      l.appendChild(el('span', {}, label));
+      attrs.autocomplete = 'off';
+      var i = el('input', attrs);
+      l.appendChild(i);
+      return { label: l, input: i };
+    }
+    function buildGearForms() {
+      var box = $('[data-hub-gear-forms]');
+      if (!can.write || box.firstChild) return;
+      box.hidden = false;
+
+      var coin = el('form', { class: 'gear-form', 'data-hub-coin-form': '', autocomplete: 'off' });
+      coin.appendChild(el('h3', {}, 'Coin'));
+      var amt = field('Amount', { type: 'number', min: '1', max: '99999', step: '1', inputmode: 'numeric', required: '', 'data-coin-amount': '' });
+      var dl = el('label', { class: 'fld' });
+      dl.appendChild(el('span', {}, 'Coin'));
+      var denom = el('select', { 'data-coin-denom': '' });
+      DENOMS.forEach(function (d) {
+        var o = el('option', { value: d }, d.toUpperCase());
+        if (d === 'gp') o.selected = true;
+        denom.appendChild(o);
+      });
+      dl.appendChild(denom);
+      var cr = field('Reason (optional)', { type: 'text', maxlength: '80', placeholder: 'e.g. sold the candlesticks', 'data-coin-reason': '' });
+      var row = el('div', { class: 'gear-row' });
+      [amt.label, dl, cr.label].forEach(function (n) { row.appendChild(n); });
+      coin.appendChild(row);
+      var acts = el('div', { class: 'gear-actions' });
+      var addC = el('button', { type: 'submit', class: 'primary', value: 'add', 'data-coin-add': '' }, 'Add coin');
+      var spend = el('button', { type: 'submit', value: 'spend', 'data-coin-spend': '' }, 'Spend');
+      acts.appendChild(addC);
+      acts.appendChild(spend);
+      coin.appendChild(acts);
+      coin.addEventListener('submit', function (e) {
+        e.preventDefault();
+        var change = e.submitter && e.submitter.value === 'spend' ? 'spend' : 'add';
+        var n = Number(amt.input.value);
+        if (!wholeIn(n, 1, 99999)) { gearSay('Type a whole amount from 1 to 99999.', true); amt.input.focus(); return; }
+        var coins = {};
+        coins[denom.value] = n;
+        /* The server refuses a spend past zero too; this just says so first. */
+        var have = purse(state.R, inventoryIn(state.inv)).coins[denom.value];
+        if (change === 'spend' && n > have) {
+          gearSay('Not enough ' + denom.value.toUpperCase() + ': there ' + (have === 1 ? 'is ' : 'are ') + have + '.', true);
+          return;
+        }
+        var body = { op: 'coin', change: change, coins: coins, start: startCoins(state.R) };
+        if (cr.input.value.trim()) body.reason = cr.input.value.trim().slice(0, 80);
+        send(body).then(function (ok) { if (ok) { amt.input.value = ''; cr.input.value = ''; } });
+      });
+
+      var item = el('form', { class: 'gear-form', 'data-hub-item-form': '', autocomplete: 'off' });
+      item.appendChild(el('h3', {}, 'Add loot or a reward'));
+      var nm = field('Item', { type: 'text', maxlength: '60', required: '', placeholder: 'e.g. Rope (50 ft)', 'data-item-name': '' });
+      var q = field('Qty', { type: 'number', min: '1', max: '9999', step: '1', value: '1', inputmode: 'numeric', 'data-item-qty': '' });
+      var nt = field('Note (optional)', { type: 'text', maxlength: '80', 'data-item-note': '' });
+      var ir = field('Reason (optional)', { type: 'text', maxlength: '80', placeholder: 'e.g. found in a chest', 'data-item-reason': '' });
+      var row2 = el('div', { class: 'gear-row' });
+      [nm.label, q.label, nt.label, ir.label].forEach(function (n) { row2.appendChild(n); });
+      item.appendChild(row2);
+      var acts2 = el('div', { class: 'gear-actions' });
+      acts2.appendChild(el('button', { type: 'submit', class: 'primary', 'data-item-add': '' }, 'Add item'));
+      item.appendChild(acts2);
+      item.addEventListener('submit', function (e) {
+        e.preventDefault();
+        var name = nm.input.value.replace(/\s+/g, ' ').trim(), n = Number(q.input.value || 1);
+        if (!name) { gearSay('Name the item first.', true); nm.input.focus(); return; }
+        if (!wholeIn(n, 1, 9999)) { gearSay('Quantity must be a whole number from 1 to 9999.', true); q.input.focus(); return; }
+        var body = { op: 'item_add', name: name.slice(0, 60), qty: n };
+        if (nt.input.value.trim()) body.note = nt.input.value.trim().slice(0, 80);
+        if (ir.input.value.trim()) body.reason = ir.input.value.trim().slice(0, 80);
+        send(body).then(function (ok) {
+          if (!ok) return;
+          nm.input.value = ''; q.input.value = '1'; nt.input.value = ''; ir.input.value = '';
+        });
+      });
+      box.appendChild(item);
+      box.appendChild(coin);
     }
 
     function renderFeats() {
@@ -454,7 +714,7 @@
     }
 
     function render() {
-      var m = model(state.R, state.saved, window.RF_DATA);
+      var m = model(state.R, state.saved, window.RF_DATA, state.inv);
       m.header.name = state.name;
       renderHeader(m);
       renderAbilities(m);
@@ -463,6 +723,7 @@
       renderSpells(m);
       renderFeatures(m);
       renderGear(m);
+      buildGearForms();
       renderFeats();
       main.hidden = false;
       main.setAttribute('data-hub-ready', '');
@@ -511,7 +772,8 @@
           var saved = JSON.parse(JSON.stringify(APP.getState()));
           state = {
             saved: saved, R: APP.compute(saved), version: r.data.sheetVersion, role: r.data.role,
-            name: r.data.name || saved.name || rosterName, feats: r.data.feats
+            name: r.data.name || saved.name || rosterName, feats: r.data.feats,
+            inv: r.data.sheet && r.data.sheet.inventory
           };
         } catch (e) {
           failed('This party sheet could not be read' + (e && e.message ? ': ' + String(e.message).slice(0, 200) : '') +
