@@ -70,7 +70,7 @@
     const contents = node(pack, 'div');
     let items = [], custom = [], editing, busy = false;
     function edit(x) {
-      editing = x?.id;
+      editing = x;
       form.reset();
       if (x) for (const key in inputs) inputs[key][key === 'attunement' ? 'checked' : 'value'] = x[key];
       inputs.attunement.onchange();
@@ -98,7 +98,7 @@
     }
     async function definitions() {
       const r = await call('GET', 'magic');
-      if (r.status !== 200) throw Error(r.data.error);
+      if (r.status !== 200) throw Error((r.data && r.data.error) || 'Could not save.');
       custom = r.data.items;
       render();
     }
@@ -111,7 +111,7 @@
           if (!await send(body)) throw Error('Check the inventory message below.');
         } else {
           const r = await call('POST', definition ? 'magic' : 'c/' + target.value + '/inventory', body);
-          if (r.status !== 200) throw Error(r.data.error);
+          if (r.status !== 200) throw Error((r.data && r.data.error) || 'Could not save.');
           if (definition) { edit(); await definitions(); }
           if (target) { loadPack(); refresh(); }
         }
@@ -121,7 +121,7 @@
     }
     form.onsubmit = event => {
       event.preventDefault();
-      const body = { id: editing };
+      const body = { id: editing?.id, revision: editing?.revision };
       for (const key in inputs) body[key] = inputs[key].value;
       body.attunement = inputs.attunement.checked;
       if (!body.attunement) body.who = '';
@@ -141,7 +141,7 @@
         if (!x.category) {
           button(row, 'Edit', () => edit(x));
           button(row, 'Delete', () => {
-            if (confirm('Delete this definition? Granted copies stay in packs.')) change({id:x.id, remove:true}, true);
+            if (confirm('Delete this definition? Granted copies stay in packs.')) change({id:x.id, revision:x.revision, remove:true}, true);
           });
         }
         if (dm || kind !== 'magic') button(row, dm ? 'Grant' : 'Add', () => {
