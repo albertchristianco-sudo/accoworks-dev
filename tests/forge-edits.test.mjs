@@ -644,3 +644,31 @@ test('an untouched ability at 0 does not block a score edit', () => {
   assert.equal(out.error, undefined);
   assert.equal(out.changes.length, 1);
 });
+
+/* ---------- D1 follow-up review ---------- */
+
+test('a portraits table from an older 0006 draft (no image column) falls back like a missing migration', async () => {
+  const env = setup();
+  env.DB.raw.exec(`DROP TABLE portraits;
+    CREATE TABLE portraits (character_id INTEGER PRIMARY KEY, object_key TEXT NOT NULL, content_type TEXT NOT NULL,
+      bytes INTEGER NOT NULL, sha256 TEXT NOT NULL, updated_at TEXT NOT NULL);`);
+  const up = await putPortrait(env, PLAYER, PLAYER, PNG);
+  assert.equal(up.status, 503);
+  assert.match(up.json.error, /migration|set up/i);
+  assert.equal((await call(env, 'GET', `/c/${PLAYER}/portrait`)).status, 404);
+  assert.equal((await call(env, 'DELETE', `/c/${PLAYER}/portrait`, { actor: PLAYER })).status, 404, 'nothing uploaded to remove');
+  assert.equal((await call(env, 'GET', '/party')).status, 200);
+  assert.equal(logRows(env).length, 0, 'no log row without the portrait');
+});
+
+test('a stored portrait whose bytes cannot be read is a 500, not a quiet "no portrait"', async () => {
+  const env = setup();
+  assert.equal((await putPortrait(env, PLAYER, PLAYER, PNG)).status, 200);
+  const real = env.DB.prepare.bind(env.DB);
+  env.DB.prepare = (sql) => {
+    const st = real(sql);
+    if (!/SELECT p\.content_type, p\.sha256, p\.image/.test(sql)) return st;
+    return { bind: (...a) => ({ first: async () => ({ ...(await st.bind(...a).first()), image: 'not bytes' }) }) };
+  };
+  assert.equal((await call(env, 'GET', `/c/${PLAYER}/portrait`)).status, 500);
+});

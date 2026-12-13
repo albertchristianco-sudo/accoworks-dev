@@ -1540,7 +1540,8 @@ function withoutInventory(sheetJson) {
 // Until migration 0006 is applied the edit routes say so, and no sheet
 // changes: the change_log insert is in the same batch as the change, so a
 // missing table rolls the whole edit back.
-const EDITS_MISSING_RE = /no such table:?\s*(change_log|portraits)/i;
+// Also a portraits table from an earlier draft of 0006, without the image column.
+const EDITS_MISSING_RE = /no such table:?\s*(change_log|portraits)|no such column:?\s*(p\.)?image|table portraits has no column named image/i;
 async function editsGuard(run) {
   try {
     return await run();
@@ -1676,9 +1677,13 @@ async function getPortrait(DB, slug, url) {
   const row = await DB.prepare(
     'SELECT p.content_type, p.sha256, p.image FROM portraits p JOIN characters c ON c.id = p.character_id WHERE c.slug = ?1',
   ).bind(slug).first();
-  const none = () => fail(404, 'No uploaded portrait.');
-  const bytes = row && blobBytes(row.image);
-  if (!row || !bytes || !bytes.length || !PORTRAIT_TYPES[row.content_type]) return none();
+  if (!row) return fail(404, 'No uploaded portrait.');
+  const bytes = blobBytes(row.image);
+  // A row that exists but cannot be served is a server fault, said loudly.
+  if (!bytes || !bytes.length || !PORTRAIT_TYPES[row.content_type]) {
+    console.error('forge api: stored portrait unreadable', slug, typeof row.image);
+    return fail(500, 'This portrait could not be read.');
+  }
   const current = new URL(url).searchParams.get('v') === portraitVersion(row);
   return new Response(bytes, {
     status: 200,

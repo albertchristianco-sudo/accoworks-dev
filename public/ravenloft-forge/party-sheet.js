@@ -999,6 +999,7 @@
         editSay('portrait', 'Preparing…');
         shrink(f).then(function (b) {
           var blob = b || f;
+          if (!b && f.size > PORTRAIT_MAX) { editSay('portrait', 'This browser could not prepare that image, and it is over 1 MB. Try a different file.', true); return; }
           if (blob.size > PORTRAIT_MAX) { editSay('portrait', 'That image is still too large after shrinking (at most 1 MB). Try a smaller picture.', true); return; }
           sendEdit('portrait', 'PUT', 'c/' + slug + '/portrait', blob);
         });
