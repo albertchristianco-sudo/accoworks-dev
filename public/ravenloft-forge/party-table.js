@@ -149,6 +149,12 @@
     $('[data-changes-msg]').textContent = list.length ? '' : 'No player edits yet.';
     list.forEach(function (c) {
       var li = el('li');
+      if (c.field === 'magic' || c.field === 'inventory') {
+        li.appendChild(el('span', 'what', whoName(c.actor) + (c.slug ? ' on ' + whoName(c.slug) : '') + ' · ' + c.note));
+        li.appendChild(el('small', '', when(c.at)));
+        ol.appendChild(li);
+        return;
+      }
       var field = FIELD_LABEL[c.field] || c.field;
       var spells = c.field === 'cantrips' || c.field === 'prepared' || c.field === 'spellbook';
       var who = c.actor === c.slug ? whoName(c.actor) + ' (own sheet)' : whoName(c.actor) + ' on ' + whoName(c.slug);
@@ -232,6 +238,7 @@
       main.hidden = false;
       role = r.data.role; init = r.data.initiative;
       $('[data-changes]').hidden = role !== 'dm';
+      if (role === 'dm' && window.mountBank) window.mountBank(null, loadChanges);
       loadChanges();
       $('[data-setup]').open = !init.order.length;
       renderInit();

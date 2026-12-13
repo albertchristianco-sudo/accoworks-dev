@@ -160,7 +160,7 @@
     if (Array.isArray(v.items)) {
       inv.items = v.items.filter(function (x) {
         return isObj(x) && typeof x.id === 'string' && /^i\d{1,6}$/.test(x.id) && typeof x.name === 'string' && wholeIn(x.qty, 1, 9999);
-      }).map(function (x) { return { id: x.id, name: x.name, qty: x.qty, note: typeof x.note === 'string' ? x.note : '' }; });
+      }).map(function (x) { return { id: x.id, name: x.name, qty: x.qty, ...(x.magic ? { magic: true } : {}), note: typeof x.note === 'string' ? x.note : '' }; });
     }
     if (isObj(v.coins) && DENOMS.every(function (d) { return wholeIn(v.coins[d], 0, 999999); })) {
       inv.coins = {};
@@ -372,6 +372,7 @@
     var builder = $('[data-hub-builder]');
     builder.href = new URL('./?c=' + encodeURIComponent(slug), BASE).href;
     builder.hidden = !can.builder;
+    if (write && window.mountBank) window.mountBank(send);
     $('[data-hub-readonly]').hidden = write;
     $('[data-hub-readonly]').textContent = 'Viewing ' + rosterName + '. Only ' + rosterName + ' or the DM can change this sheet.';
     var portraitImg = window.RF_PARTY_PORTRAIT(slug);
@@ -602,7 +603,7 @@
           li.appendChild(name);
           if (it.note) li.appendChild(el('small', {}, it.note));
           var qty = el('span', { class: 'qty' });
-          if (can.write) {
+          if (can.write && (!it.magic || access.actor === 'dm')) {
             var less = small('−', 'step');
             less.setAttribute('aria-label', 'One fewer ' + it.name);
             less.disabled = it.qty <= 1;

@@ -1,3 +1,4 @@
+import catalog from '../../../public/ravenloft-forge/items.json' with { type: 'json' };
 import { progressFor, applyProgress, progressChanged, supports } from '../../../src/lib/forge-progress.js';
 import {
   parseScoreEdit, applyScoreEdit, parseSpellEdit, applySpellEdit, scoreAdjustIn, scoreAdjustProblem,
@@ -215,6 +216,7 @@ function route(seg) {
   if (seg.length === 1 && seg[0] === 'party') return { name: 'party', methods: ['GET'] };
   if (seg.length === 1 && seg[0] === 'poll') return { name: 'poll', methods: ['GET'] };
   if (seg.length === 1 && seg[0] === 'initiative') return { name: 'initiative', methods: ['GET', 'POST'] };
+  if (seg.length === 1 && seg[0] === 'magic') return { name: 'magic', methods: ['GET', 'POST'] };
   if (seg.length === 1 && seg[0] === 'changes') return { name: 'changes', methods: ['GET'] };
   if (seg[0] !== 'c' || !SLUG_RE.test(seg[1] || '')) return null;
   if (seg.length === 2) return { name: 'character', slug: seg[1], methods: ['GET'] };
@@ -1393,7 +1395,7 @@ export function inventoryIn(v) {
   if (Array.isArray(v.items)) {
     inv.items = v.items.filter((x) => isObj(x) && typeof x.id === 'string' && ITEM_ID_RE.test(x.id) &&
       typeof x.name === 'string' && wholeIn(x.qty, 1, INVENTORY_LIMITS.qty) && (x.note === undefined || typeof x.note === 'string'))
-      .slice(0, INVENTORY_LIMITS.items).map((x) => ({ id: x.id, name: x.name, qty: x.qty, note: x.note || '' }));
+      .slice(0, INVENTORY_LIMITS.items).map((x) => ({ id: x.id, name: x.name, qty: x.qty, note: x.note || '', ...(x.bankId ? { bankId: x.bankId, magic: x.magic === true } : {}) }));
   }
   if (wholeIn(v.next, 1, 999999)) inv.next = v.next;
   if (wholeIn(v.base, 1, Number.MAX_SAFE_INTEGER)) inv.base = v.base;
@@ -1418,14 +1420,17 @@ export function applyInventoryOp(stored, op, by, at) {
   const inv = structuredClone(stored), L = INVENTORY_LIMITS;
   let text;
   if (op.op === 'item_add') {
-    const same = inv.items.find((x) => sameName(x.name, op.name));
+    const same = inv.items.find((x) => op.bankId
+      ? x.bankId === op.bankId && x.name === op.name && x.note === op.note
+      : !x.bankId && sameName(x.name, op.name));
     if (same) {
       if (same.qty + op.qty > L.qty) return { error: `${same.name} would go past ${L.qty}.`, status: 409 };
       same.qty += op.qty;
       if (op.note && !same.note) same.note = op.note;
     } else {
       if (inv.items.length >= L.items) return { error: `The pack is full: at most ${L.items} added items. Remove one first.`, status: 409 };
-      inv.items.push({ id: 'i' + inv.next, name: op.name, qty: op.qty, note: op.note });
+      inv.items.push({ id: 'i' + inv.next, name: op.name, qty: op.qty, note: op.note,
+        ...(op.bankId ? { bankId: op.bankId, magic: op.magic } : {}) });
       inv.next += 1;
     }
     text = `Added ${op.qty} ${op.name}`;
@@ -1433,6 +1438,7 @@ export function applyInventoryOp(stored, op, by, at) {
     const i = inv.items.findIndex((x) => x.id === op.id);
     if (i === -1) return { error: 'That item is no longer in the pack. Reload.', status: 409 };
     const it = inv.items[i];
+    if (it.magic && by !== 'dm') return { error: 'Only the DM can change magic items.', status: 403 };
     if (op.op === 'item_remove') {
       if (it.qty !== op.expectedQty) return { error: `${it.name} changed to ${it.qty} since you looked. Check it, then remove it again.`, status: 409 };
       inv.items.splice(i, 1);
@@ -1472,11 +1478,72 @@ export function applyInventoryOp(stored, op, by, at) {
   return { inv };
 }
 
+const rarities = ['Common', 'Uncommon', 'Rare', 'Very Rare', 'Legendary', 'Artifact'];
+const customId = (id) => typeof id === 'string' && /^dm-[a-f0-9-]{36}$/.test(id);
+
+async function magicItems(DB, request) {
+  if (request.method === 'GET') {
+    const { results } = await DB.prepare('SELECT definition FROM magic_items ORDER BY rowid DESC').all();
+    return json({ items: results.map(row => JSON.parse(row.definition)) });
+  }
+  const { body, error } = await readBody(request);
+  if (error) return error;
+  if (!isObj(body) || ('id' in body && !customId(body.id))) return fail(400, 'Invalid magic item.');
+  const remove = body.remove === true;
+  const id = body.id || 'dm-' + crypto.randomUUID();
+  const fields = { name: 60, who: 80, description: 400, properties: 160 };
+  if (remove) {
+    if (!body.id || !onlyKeys(body, ['id', 'remove'])) return fail(400, 'Invalid deletion.');
+  } else {
+    if (!onlyKeys(body, ['id', 'rarity', 'attunement', ...Object.keys(fields)]) ||
+        !rarities.includes(body.rarity) || typeof body.attunement !== 'boolean' ||
+        (!body.attunement && body.who)) return fail(400, 'Check rarity and attunement.');
+    for (const [key, max] of Object.entries(fields)) {
+      const value = body[key] === undefined ? '' : body[key];
+      if (typeof value !== 'string' || value.length > max || CONTROL_RE.test(value) || /[<>]/.test(value) ||
+          (!value.trim() && ['name', 'description'].includes(key))) return fail(400, 'Check ' + key + ' (plain text, max ' + max + ').');
+      body[key] = value.trim();
+    }
+  }
+  const old = body.id && await DB.prepare('SELECT definition FROM magic_items WHERE id = ?').bind(id).first();
+  if (body.id && !old) return fail(404, 'Item no longer exists.');
+  const next = remove ? '' : JSON.stringify({ ...body, id });
+  const mutation = remove ? DB.prepare('DELETE FROM magic_items WHERE id = ? AND definition = ?').bind(id, old.definition)
+    : old ? DB.prepare('UPDATE magic_items SET definition = ? WHERE id = ? AND definition = ?').bind(next, id, old.definition)
+      : DB.prepare('INSERT INTO magic_items (id, definition) VALUES (?, ?)').bind(id, next);
+  const [result] = await DB.batch([
+    mutation,
+    DB.prepare(`INSERT INTO change_log (actor, field, old_value, new_value, note, created_at)
+      SELECT 'dm', 'magic', ?, ?, ?, ? WHERE changes() = 1`)
+      .bind(old?.definition || '', next, remove ? 'Deleted ' + JSON.parse(old.definition).name : (old ? 'Edited ' : 'Created ') + body.name, nowIso()),
+  ]);
+  return result.meta.changes ? json({ id }) : fail(409, 'Item changed. Reload.');
+}
+
+async function bankAdd(DB, role, body) {
+  if (!onlyKeys(body, ['op', 'id', 'qty']) || typeof body.id !== 'string' || !wholeIn(body.qty, 1, INVENTORY_LIMITS.qty)) {
+    return { error: 'Choose an item and quantity.' };
+  }
+  let item = catalog.find(x => x.id === body.id);
+  if (customId(body.id)) {
+    if (role !== 'dm') return { status: 403, error: 'Only the DM can grant magic items.' };
+    const row = await DB.prepare('SELECT definition FROM magic_items WHERE id = ?').bind(body.id).first();
+    if (row) {
+      const x = JSON.parse(row.definition);
+      item = { ...x, category: 'magic', stats: [x.rarity, x.attunement && ('Attunement ' + x.who), x.description, x.properties].filter(Boolean).join(' · ') };
+    }
+  }
+  if (!item) return { error: 'Unknown item.' };
+  const magic = item.category === 'magic';
+  if (magic && role !== 'dm') return { status: 403, error: 'Only the DM can grant magic items.' };
+  return { op: { op: 'item_add', bankId: item.id, magic, name: item.name, qty: body.qty, note: item.stats, reason: '' } };
+}
+
 async function postInventory(DB, role, actor, slug, request) {
   const { body, error } = await readBody(request);
   if (error) return error;
-  const parsed = parseInventoryOp(body);
-  if (parsed.error) return fail(400, parsed.error);
+  const parsed = body?.op === 'bank_add' ? await bankAdd(DB, role, body) : parseInventoryOp(body);
+  if (parsed.error) return fail(parsed.status || 400, parsed.error);
   const by = role === 'dm' ? 'dm' : actor;
   // Read, apply, compare-and-swap on sheet_version. A save or another change
   // in between makes the swap miss; the change is then applied again to the
@@ -1505,6 +1572,11 @@ async function postInventory(DB, role, actor, slug, request) {
     const [upd] = await DB.batch([
       DB.prepare(`UPDATE characters SET sheet_json = ?1, sheet_version = sheet_version + 1, updated_at = ?2
         WHERE id = ?3 AND sheet_version = ?4 RETURNING sheet_version`).bind(sheetJson, at, cur.id, cur.sheet_version),
+      ...(parsed.op.op.startsWith('item_') ? [
+        DB.prepare(`INSERT INTO change_log (character_id, actor, field, note, created_at)
+          SELECT ?, ?, 'inventory', ?, ? WHERE changes() = 1`)
+          .bind(cur.id, by, done.inv.log[0].text, at),
+      ] : []),
       DB.prepare(`INSERT INTO sheet_versions (character_id, version, sheet_json, saved_by, created_at)
         SELECT ?1, ?2, ?4, ?5, ?3 WHERE ${ours}
         ON CONFLICT(character_id, version) DO NOTHING`).bind(cur.id, version, at, sheetJson, role),
@@ -1546,6 +1618,7 @@ async function editsGuard(run) {
   try {
     return await run();
   } catch (err) {
+    if (/no such table:?\s*magic_items|CHECK constraint failed: field IN/i.test(String(err))) return fail(503, 'Item bank needs migration 0007.');
     if (EDITS_MISSING_RE.test(String(err && err.message))) {
       console.error('forge api: change_log/portraits table missing (apply migrations/0006_player_edits.sql)');
       return fail(503, 'Player edits are not set up yet: the DM has to apply the player edits migration.');
@@ -1564,6 +1637,7 @@ async function portraitVersions(DB) {
     const { results } = await DB.prepare('SELECT c.slug, p.sha256 FROM portraits p JOIN characters c ON c.id = p.character_id').all();
     return Object.fromEntries(results.map((r) => [r.slug, portraitVersion(r)]));
   } catch (err) {
+    if (/no such table:?\s*magic_items|CHECK constraint failed: field IN/i.test(String(err))) return fail(503, 'Item bank needs migration 0007.');
     if (EDITS_MISSING_RE.test(String(err && err.message))) return {};
     throw err;
   }
@@ -1782,7 +1856,7 @@ async function getChanges(DB, url) {
   const limit = limitText === null ? 100 : Number(limitText);
   if (!/^\d{1,3}$/.test(limitText ?? '100') || limit < 1 || limit > 200) return fail(400, 'limit must be a whole number from 1 to 200.');
   const { results } = await DB.prepare(
-    `SELECT l.*, c.slug, c.name FROM change_log l JOIN characters c ON c.id = l.character_id
+    `SELECT l.*, c.slug, c.name FROM change_log l LEFT JOIN characters c ON c.id = l.character_id
      WHERE (?1 IS NULL OR c.slug = ?1) ORDER BY l.id DESC LIMIT ?2`,
   ).bind(slug, limit).all();
   return json({
@@ -1860,6 +1934,7 @@ export async function onRequest(context) {
       if (!actor || actor !== r.slug) return fail(403, 'Select this character before making changes.');
     }
 
+    if (r.name === 'magic' && role !== 'dm') return fail(403, 'Only the DM can manage magic items.');
     if (r.name === 'changes' && role !== 'dm') return fail(403, 'Only the DM can read the change log.');
 
     // A level-up screen is the character's own: only that character or the DM
@@ -1897,7 +1972,8 @@ export async function onRequest(context) {
     if (r.name === 'levelup-pick') return await levelUpGuard(() => postLevelUpPick(DB, r.slug, r.slot, request));
     if (r.name === 'levelup-decide') return await levelUpGuard(() => decideLevelUp(DB, r.slug, r.slot, request));
     if (r.name === 'sheet') return await putSheet(DB, role, r.slug, request);
-    if (r.name === 'inventory') return await postInventory(DB, role, actor, r.slug, request);
+    if (r.name === 'inventory') return await editsGuard(() => postInventory(DB, role, actor, r.slug, request));
+    if (r.name === 'magic') return await editsGuard(() => magicItems(DB, request));
     if (r.name === 'scores') return await editsGuard(() => postScores(DB, role, actor, r.slug, request));
     if (r.name === 'spells') return await editsGuard(() => postSpells(DB, role, actor, r.slug, request));
     if (r.name === 'changes') return await editsGuard(() => getChanges(DB, request.url));

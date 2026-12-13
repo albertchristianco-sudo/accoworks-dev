@@ -47,3 +47,24 @@ progress{
 progress::-webkit-progress-bar{background:transparent}
 progress::-webkit-progress-value{background:var(--tone)}
 progress::-moz-progress-bar{background:var(--tone)}
+
+.bank{padding:18px;border:1px solid var(--line);border-radius:12px;background:var(--white);margin:16px 0;min-width:0}
+.bank h3{margin:0 0 12px;font-size:24px}
+.bank-fields,.bank-list>div{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+.bank-fields{align-items:end;margin-bottom:12px}
+.bank-fields label{display:grid;gap:5px;font-size:14px;color:var(--slate);flex:1 1 130px;min-width:0}
+.bank-fields label:first-child,.bank form label:nth-child(5){flex-grow:3}
+.bank .bank-fields :is(input,select){width:100%;box-sizing:border-box;padding:9px;background:var(--paper);border:1px solid var(--line);color:var(--ink);border-radius:6px;font-size:16px;min-width:0}
+.bank .bank-fields input[type=checkbox]{width:22px;height:32px}
+.bank-list{max-height:320px;overflow:auto}
+.bank-list>div{padding:12px 0;border-top:1px solid var(--line)}
+.bank-list>div>div{flex:1 1 160px;overflow-wrap:anywhere}
+.bank small{display:block;color:var(--slate);font-size:14px}
+.bank a,.bank p{color:var(--gold)}
+.bank button{border:1px solid var(--line);border-radius:6px;padding:8px 14px;color:var(--ink);background:var(--tile);cursor:pointer}
+.bank button:hover{background:var(--tile-hover)}
+.bank-list button:last-child,.bank form button:first-of-type{color:var(--paper);background:var(--gold)}
+[data-table] .bank{grid-column:1/-1}
+.bank form.bank-fields label:first-child{flex-basis:240px}
+.bank form.bank-fields label:nth-child(5){flex-basis:min(100%,420px)}
+.bank form.bank-fields label:nth-child(6){flex-basis:200px}

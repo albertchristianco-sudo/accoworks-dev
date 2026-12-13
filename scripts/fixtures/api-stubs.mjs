@@ -21,6 +21,9 @@ export function apiStub(url, method = 'GET', actor) {
       return { json: { characters, role } };
     }
     if (path === '/api/forge/initiative') return { json: { role, initiative: { round: 1, turn: 0, order: [], rev: 0 } } };
+    if (path === '/api/forge/magic') {
+      return role === 'dm' ? { json: { items: [] } } : { status: 403, json: { error: 'DM only.' } };
+    }
     if (path === '/api/forge/poll') return { json: { clock: 0, live: [], sheets: [] } };
     // The DM's change log (player edits); DM only, as on the server.
     if (path === '/api/forge/changes') {
