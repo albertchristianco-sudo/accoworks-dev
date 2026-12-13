@@ -404,6 +404,9 @@ test('hub keeps the portrait input clipped during press and focus', () => {
   const css = read('../public/ravenloft-forge/party/hub.css');
   const rule = css.match(/^\.visually-hidden\s*\{([^}]*)\}/m);
   assert.ok(rule, 'the hidden utility must apply unconditionally, including :active and :focus');
+  assert.doesNotMatch(css, /\.visually-hidden:(?:active|focus(?:-visible)?)\s*(?=[,{])/);
+  assert.match(rule[1], /width:\s*1px\b/);
+  assert.match(rule[1], /overflow:\s*hidden\b/);
   assert.match(rule[1], /position:\s*absolute/);
   assert.match(rule[1], /clip-path:\s*inset\(50%\)/);
 });

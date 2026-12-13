@@ -112,7 +112,9 @@ async function portraitPicker(desktop) {
     // Hold a save open without writing to the seeded character.
     const file = { name: 'portrait.png', mimeType: 'image/png', buffer: await label.screenshot() };
     const hold = Promise.withResolvers();
+    const uploads = [];
     await page.route('**/portrait', async (route) => {
+      uploads.push(route.request());
       await hold.promise;
       await route.fulfill({ json: {} });
     });
@@ -128,9 +130,31 @@ async function portraitPicker(desktop) {
     await waitText(page, '[data-hub-portrait-msg]', 'Wait for the current save');
     hold.resolve();
     await waitText(page, '[data-hub-portrait-msg]', 'Saved.');
+    // Release the first encode only after a newer pick has saved.
+    await page.evaluate(() => {
+      const proto = HTMLCanvasElement.prototype;
+      const encode = proto.toBlob;
+      proto.toBlob = function (callback, ...args) {
+        proto.toBlob = encode;
+        encode.call(this, (blob) => { window.finishFirst = () => callback(blob); }, ...args);
+      };
+    });
+    await input.setInputFiles({ ...file, name: 'first.png' });
+    await page.waitForFunction(() => !!window.finishFirst, null, { timeout: SYNC_MS });
+    await upload();
+    await waitText(page, '[data-hub-portrait-msg]', 'Saved.');
+    const status = await page.evaluate(async () => {
+      window.finishFirst();
+      // Drain the preparation promises before the next network response.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      return document.querySelector('[data-hub-portrait-msg]').textContent;
+    });
+    assert.equal(status, 'Saved.', 'a stale pick must not start another save');
     await page.evaluate(() => { HTMLCanvasElement.prototype.getContext = () => null; });
     const fallback = await upload();
     assert.deepEqual(fallback.postDataBuffer(), file.buffer);
+    await waitText(page, '[data-hub-portrait-msg]', 'Saved.');
+    assert.equal(uploads.length, 3, 'only the held save, latest pick and fallback should upload');
   } else {
     await choose(() => label.tap());
   }

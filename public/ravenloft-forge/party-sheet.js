@@ -965,6 +965,7 @@
 
     /* The portrait: shrunk in the browser (at most 768 px, WebP or JPEG)
        before upload; the server checks the bytes again and is the authority. */
+    var portraitPick = 0;
     var PORTRAIT_TYPES = ['image/png', 'image/jpeg', 'image/webp'], PORTRAIT_MAX = 1024 * 1024;
     function shrink(file) {
       return new Promise(function (resolve) {
@@ -1005,18 +1006,20 @@
         return editBusy;
       }
       pick.addEventListener('change', function () {
+        var pickId = ++portraitPick;
         var f = pick.files && pick.files[0];
         pick.value = '';
         if (!f || savePending()) return;
         if (PORTRAIT_TYPES.indexOf(f.type) === -1) { editSay('portrait', 'Choose a PNG, JPEG or WebP image.', true); return; }
         editSay('portrait', 'Preparing…');
         shrink(f).then(function (b) {
-          if (savePending()) return;
+          if (pickId !== portraitPick || savePending()) return;
           var blob = b || f;
           if (!b && f.size > PORTRAIT_MAX) { editSay('portrait', 'This browser could not prepare that image, and it is over 1 MB. Try a different file.', true); return; }
           if (blob.size > PORTRAIT_MAX) { editSay('portrait', 'That image is still too large after shrinking (at most 1 MB). Try a smaller picture.', true); return; }
           sendEdit('portrait', 'PUT', 'c/' + slug + '/portrait', blob);
-        }).catch(function (e) {
+        }, function (e) {
+          if (pickId !== portraitPick) return;
           console.error(e);
           editSay('portrait', 'Could not prepare that image. Try a different PNG, JPEG or WebP file.', true);
         });
