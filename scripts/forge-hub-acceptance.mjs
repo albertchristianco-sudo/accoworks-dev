@@ -5,6 +5,8 @@
 //
 //   node scripts/forge-hub-acceptance.mjs http://127.0.0.1:8795 [shots-dir]
 //
+// At 1280x800 check the portrait picker by mouse click, Tab then Enter
+// and Space, plus a busy save and canvas fallback. At 375px check tap.
 // Flow: each of the six characters opens their own hub, and the DM opens all
 // six: every section renders, no console error or failed request, no
 // sideways scroll, controls and the level-up mount present. Silas viewing
@@ -99,9 +101,36 @@ async function portraitPicker(desktop) {
   if (desktop) {
     await choose(() => label.click());
     for (const key of ['Enter', 'Space']) {
-      await input.focus();
+      // The picker is the first tab stop. Start from the document.
+      await page.reload();
+      await ready(page);
+      await page.keyboard.press('Tab');
+      assert.ok(await input.evaluate((el) => document.activeElement === el));
+      assert.equal(await label.evaluate((el) => getComputedStyle(el).outlineStyle), 'solid');
       await choose(() => page.keyboard.press(key));
     }
+    // Hold a save open without writing to the seeded character.
+    const file = { name: 'portrait.png', mimeType: 'image/png', buffer: await label.screenshot() };
+    const hold = Promise.withResolvers();
+    await page.route('**/portrait', async (route) => {
+      await hold.promise;
+      await route.fulfill({ json: {} });
+    });
+    async function upload() {
+      const [request] = await Promise.all([
+        page.waitForRequest('**/portrait', { timeout: SYNC_MS }),
+        input.setInputFiles(file),
+      ]);
+      return request;
+    }
+    await upload();
+    await input.setInputFiles(file);
+    await waitText(page, '[data-hub-portrait-msg]', 'Wait for the current save');
+    hold.resolve();
+    await waitText(page, '[data-hub-portrait-msg]', 'Saved.');
+    await page.evaluate(() => { HTMLCanvasElement.prototype.getContext = () => null; });
+    const fallback = await upload();
+    assert.deepEqual(fallback.postDataBuffer(), file.buffer);
   } else {
     await choose(() => label.tap());
   }

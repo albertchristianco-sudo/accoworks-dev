@@ -972,20 +972,25 @@
         img.onload = function () { URL.revokeObjectURL(url); resolve(img); };
         img.onerror = function () { URL.revokeObjectURL(url); resolve(null); };
         img.src = url;
-      }).then(function (img) {
+      }).then(async function (img) {
         if (!img) return null;
         var w = img.naturalWidth, h = img.naturalHeight;
         if (!w || !h) return null;
-        var k = Math.min(1, 768 / Math.max(w, h)), c = document.createElement('canvas');
-        c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
-        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-        function encode(type) {
-          return new Promise(function (resolve) { c.toBlob(resolve, type, 0.86); });
-        }
-        return encode('image/webp').then(function (b) {
+        try {
+          var k = Math.min(1, 768 / Math.max(w, h)), c = document.createElement('canvas');
+          c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
+          c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+          function encode(type) {
+            return new Promise(function (resolve) { c.toBlob(resolve, type, 0.86); });
+          }
+          var b = await encode('image/webp');
           if (b && b.type === 'image/webp') return b;
-          return encode('image/jpeg').then(function (j) { return j && j.type === 'image/jpeg' ? j : null; });
-        });
+          var j = await encode('image/jpeg');
+          return j && j.type === 'image/jpeg' ? j : null;
+        } catch (e) {
+          // The original file can still be uploaded if it fits.
+          return null;
+        }
       });
     }
     function renderPortraitEdit() {
@@ -995,18 +1000,24 @@
       if (!can.write) return;
       var pick = el('input', { type: 'file', accept: PORTRAIT_TYPES.join(','), class: 'visually-hidden', id: 'hub-portrait-file', 'data-portrait-file': '' });
       var lab = el('label', { for: 'hub-portrait-file', class: 'btn-like' }, state && state.portrait ? 'Change portrait' : 'Upload portrait');
+      function savePending() {
+        if (editBusy) editSay('portrait', 'Wait for the current save to finish, then try again.', true);
+        return editBusy;
+      }
       pick.addEventListener('change', function () {
         var f = pick.files && pick.files[0];
         pick.value = '';
-        if (!f) return;
+        if (!f || savePending()) return;
         if (PORTRAIT_TYPES.indexOf(f.type) === -1) { editSay('portrait', 'Choose a PNG, JPEG or WebP image.', true); return; }
         editSay('portrait', 'Preparing…');
         shrink(f).then(function (b) {
+          if (savePending()) return;
           var blob = b || f;
           if (!b && f.size > PORTRAIT_MAX) { editSay('portrait', 'This browser could not prepare that image, and it is over 1 MB. Try a different file.', true); return; }
           if (blob.size > PORTRAIT_MAX) { editSay('portrait', 'That image is still too large after shrinking (at most 1 MB). Try a smaller picture.', true); return; }
           sendEdit('portrait', 'PUT', 'c/' + slug + '/portrait', blob);
-        }).catch(function () {
+        }).catch(function (e) {
+          console.error(e);
           editSay('portrait', 'Could not prepare that image. Try a different PNG, JPEG or WebP file.', true);
         });
       });

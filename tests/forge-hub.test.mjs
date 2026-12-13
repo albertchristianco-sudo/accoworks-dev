@@ -399,3 +399,11 @@ test('hub: a loot answer only moves the version on when the sheet itself is unch
   assert.match(js, /function setGearBusy\(on\)/);
   assert.match(js, /setGearBusy\(true\);/);
 });
+
+test('hub keeps the portrait input clipped during press and focus', () => {
+  const css = read('../public/ravenloft-forge/party/hub.css');
+  const rule = css.match(/^\.visually-hidden\s*\{([^}]*)\}/m);
+  assert.ok(rule, 'the hidden utility must apply unconditionally, including :active and :focus');
+  assert.match(rule[1], /position:\s*absolute/);
+  assert.match(rule[1], /clip-path:\s*inset\(50%\)/);
+});
