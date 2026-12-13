@@ -22,6 +22,16 @@ export function apiStub(url, method = 'GET', actor) {
     }
     if (path === '/api/forge/initiative') return { json: { role, initiative: { round: 1, turn: 0, order: [], rev: 0 } } };
     if (path === '/api/forge/poll') return { json: { clock: 0, live: [], sheets: [] } };
+    // The DM's change log (player edits); DM only, as on the server.
+    if (path === '/api/forge/changes') {
+      if (role !== 'dm') return { status: 403, json: { error: 'Only the DM can read the change log.' } };
+      return { json: { changes: [
+        { id: 2, slug: 'kaelen-nightshade', name: 'Kaelen Nightshade', actor: 'kaelen-nightshade', field: 'prepared',
+          oldValue: 'Misty Step, Hold Person, Hex, Witch Bolt', newValue: 'Misty Step, Hold Person, Hex, Witch Bolt, Shield', note: 'added Shield', at: '2026-12-12T20:05:00.000Z' },
+        { id: 1, slug: 'karne-blackbeard', name: 'Karne Blackbeard', actor: 'karne-blackbeard', field: 'cha',
+          oldValue: '17', newValue: '18', note: 'manual adjustment 0 to +1', at: '2026-12-12T20:00:00.000Z' },
+      ] } };
+    }
     for (const character of party) {
       const sheetPath = '/api/forge/c/' + character.slug;
       if (path === sheetPath) return { json: { ...character, role, sheetVersion: 1, feats: [] } };

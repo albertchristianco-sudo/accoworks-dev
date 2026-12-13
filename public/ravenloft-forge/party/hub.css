@@ -199,3 +199,24 @@ footer{margin-top:20px}
   .coins strong{font-size:18px}
   .party-table .lbl{min-width:0}
 }
+
+/* Player edits: scores, spells, portrait (character or DM only). */
+.edit-bar{display:flex; flex-wrap:wrap; gap:8px 12px; align-items:center; margin-top:12px}
+.edit-msg{margin:6px 0 0; min-height:0}
+.edit-msg:empty{display:none}
+.ability.edited{border-color:var(--gold)}
+.ability .ab-edited{font-size:12px; color:var(--gold)}
+.ab-input{display:grid; gap:2px; justify-items:center; font-size:13px; color:var(--slate)}
+.ab-input input{width:4.2em; min-height:44px; text-align:center; font-size:18px; color:var(--ink)}
+.spell-edit{display:grid; gap:14px; margin-top:12px; padding-top:12px; border-top:1px solid var(--line)}
+.spell-edit h3{margin:0 0 6px}
+.spell-edit .gear-row{margin-top:8px; align-items:end}
+.spell-edit .gear-row button{min-height:44px}
+.any-class{display:flex; gap:8px; align-items:center; font-size:14px; color:var(--slate)}
+.any-class input{width:20px; height:20px; min-height:0}
+.portrait-edit{display:flex; flex-wrap:wrap; gap:8px; margin-top:10px}
+.btn-like{display:inline-flex; align-items:center; min-height:44px; padding:0 14px; border:1px solid var(--line); border-radius:var(--r-pill);
+  color:var(--gold); cursor:pointer; font-weight:550}
+.btn-like:hover{border-color:currentColor}
+.visually-hidden:not(:focus):not(:active){position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap}
+.visually-hidden:focus-visible + .btn-like{outline:2px solid var(--gold); outline-offset:2px}

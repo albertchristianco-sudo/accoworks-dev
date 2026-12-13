@@ -3004,7 +3004,10 @@ var RF_APP = (function (D) {
        - featNoteFor: per slot, the feat name the DM approved (see
          featNoteAnchors);
        - the fields of improvements past level 4 ("asi8Mode"...), which use
-         the same names as "asi" (see LATER_SLOTS). */
+         the same names as "asi" (see LATER_SLOTS);
+       - scoreAdjust: per ability, the player's own +/- edit on the play-sheet
+         hub, added to the computed score (see scoreAdjustOf). The party
+         server owns it: only its logged edit route changes it. */
     return b;
   }
 
@@ -3016,7 +3019,7 @@ var RF_APP = (function (D) {
   function savedState(st) {
     var out = {};
     for (var k in st) {
-      if ((k === 'featNotes' || k === 'featNoteFor') && !(isPlainObject(st[k]) && Object.keys(st[k]).length)) continue;
+      if ((k === 'featNotes' || k === 'featNoteFor' || k === 'scoreAdjust') && !(isPlainObject(st[k]) && Object.keys(st[k]).length)) continue;
       out[k] = st[k];
     }
     return out;
@@ -3058,6 +3061,8 @@ var RF_APP = (function (D) {
       });
       if (Object.keys(anchors).length) b.featNoteFor = anchors;
     }
+    var adjust = scoreAdjustOf(o);
+    if (Object.keys(adjust).length) b.scoreAdjust = adjust;
     migrateSkilledKeys(b);
     if (Array.isArray(o.arcanum) && o.arcanum.length) b.arcanum = o.arcanum.slice();
     migrateSpellNames(b);
@@ -3136,6 +3141,18 @@ var RF_APP = (function (D) {
     var t = 0;
     for (var k in pb) { t += (D.POINT_BUY_COST[pb[k]] != null ? D.POINT_BUY_COST[pb[k]] : 99); }
     return t;
+  }
+
+  /* The hub's per-ability edits (st.scoreAdjust), defensively: whole,
+     non-zero numbers from -29 to 29 for the six abilities only. */
+  function scoreAdjustOf(st) {
+    var out = {}, v = st && st.scoreAdjust;
+    if (!isPlainObject(v)) return out;
+    D.ABILITIES.forEach(function (a) {
+      var n = v[a.key];
+      if (typeof n === 'number' && Math.floor(n) === n && n !== 0 && n >= -29 && n <= 29) out[a.key] = n;
+    });
+    return out;
   }
 
   /* Base scores before background bonuses. */
@@ -4208,9 +4225,13 @@ var RF_APP = (function (D) {
     });
     R.resources = D.progression && D.progression.supports(st) ? D.progression.stats(st.cls, lv).resources : {};
     R.scores = {}; R.mods = {};
+    var adjust = scoreAdjustOf(st);
+    R.scoreAdjust = adjust;
     D.ABILITIES.forEach(function (a) {
       var v = Math.min(D.MAX_SCORE, (base[a.key] || 0) + (bonus[a.key] || 0) + (asiExtra[a.key] || 0));
       if (st.cls === 'Monk' && lv === 20 && has(['dex','wis'], a.key)) v = Math.min(25, v + 4);
+      /* A player's own edit on the hub moves the final score, within 1 to 30. */
+      if (adjust[a.key]) v = Math.max(1, Math.min(30, v + adjust[a.key]));
       R.scores[a.key] = v;
       R.mods[a.key] = mod(v);
     });

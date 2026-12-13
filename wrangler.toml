@@ -15,3 +15,10 @@ binding = "DB"
 database_name = "forge"
 database_id = "365b0284-ad76-40df-b730-28c6edf12548"
 migrations_dir = "migrations"
+
+# Uploaded party portraits (functions/api/forge, PUT c/:slug/portrait). AC
+# creates the bucket once, before this merges: npx wrangler r2 bucket create forge-portraits
+# Without the binding uploads answer 503 and pages show the default portraits.
+[[r2_buckets]]
+binding = "FORGE_PORTRAITS"
+bucket_name = "forge-portraits"

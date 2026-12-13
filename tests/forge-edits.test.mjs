@@ -1,0 +1,546 @@
+// Player edits on the play-sheet hub: ability scores, spells and portrait,
+// applied at once and recorded in the DM's change log (migrations/0006).
+// The API runs against the in-memory D1 (real migrations, real seed) and a
+// small in-memory R2 bucket.
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { onRequest } from '../functions/api/forge/[[path]].js';
+import {
+  sniffImage, KNOWN_SPELLS, PORTRAIT_MAX_BYTES, parseScoreEdit, applyScoreEdit, parseSpellEdit, applySpellEdit,
+} from '../src/lib/forge-edits.js';
+import { buildSeedSQL } from '../scripts/forge-seed.mjs';
+import { createD1 } from './support/d1-fake.mjs';
+import { loadForge, clone } from './support/load-forge.mjs';
+
+const PLAYER = 'kaelen-nightshade';
+const OTHER = 'silas-crane';
+const WIZARD = 'eldrad-eldradsson';
+const DM = 'dm';
+
+/* ---------- fakes ---------- */
+
+function fakeR2() {
+  const store = new Map();
+  return {
+    store,
+    async put(key, value, opts = {}) {
+      store.set(key, { bytes: new Uint8Array(value), httpMetadata: opts.httpMetadata || {} });
+      return { key };
+    },
+    async get(key) {
+      const o = store.get(key);
+      if (!o) return null;
+      return { body: new Blob([o.bytes]).stream(), httpMetadata: o.httpMetadata, size: o.bytes.length };
+    },
+    async delete(key) { store.delete(key); },
+  };
+}
+
+function setup({ r2 = true } = {}) {
+  const DB = createD1();
+  DB.raw.exec(buildSeedSQL());
+  const env = { DB };
+  if (r2) env.FORGE_PORTRAITS = fakeR2();
+  return env;
+}
+
+let ip = 0;
+async function call(env, method, path, { actor, body, raw, headers = {} } = {}) {
+  const h = { 'cf-connecting-ip': `198.51.100.${(ip++ % 250) + 1}`, ...headers };
+  if (actor !== undefined) h['x-forge-actor'] = actor;
+  let payload;
+  if (raw !== undefined) payload = raw;
+  else if (body !== undefined) { payload = JSON.stringify(body); h['content-type'] = 'application/json'; }
+  const request = new Request('https://accoworks.dev/api/forge' + path, { method, headers: h, body: payload });
+  const res = await onRequest({ request, env, params: {} });
+  const buf = new Uint8Array(await res.arrayBuffer());
+  let json = null;
+  try { json = JSON.parse(new TextDecoder().decode(buf)); } catch { /* not json */ }
+  return { status: res.status, headers: res.headers, json, bytes: buf };
+}
+
+const logRows = (env) => env.DB.raw.prepare('SELECT * FROM change_log ORDER BY id').all().map((r) => ({ ...r }));
+const storedSheet = (env, slug) => JSON.parse(env.DB.raw.prepare('SELECT sheet_json FROM characters WHERE slug = ?').get(slug).sheet_json);
+const version = (env, slug) => env.DB.raw.prepare('SELECT sheet_version FROM characters WHERE slug = ?').get(slug).sheet_version;
+
+// The scores a hub shows for a stored sheet: the engine's compute().
+const { D, APP } = loadForge();
+function engineScores(sheet) {
+  const parsed = APP.parseImport(JSON.stringify(sheet));
+  assert.ok(parsed.ok, parsed.error);
+  APP.setState(parsed.state);
+  APP.normalize();
+  return APP.compute(APP.getState());
+}
+
+async function scoreEdit(env, slug, actor, edits, extra = {}) {
+  const got = await call(env, 'GET', '/c/' + slug, { actor });
+  const R = engineScores(got.json.sheet);
+  const adj = got.json.sheet.scoreAdjust || {};
+  const changes = Object.entries(edits).map(([ability, to]) => ({ ability, from: R.scores[ability], to, adjust: adj[ability] || 0 }));
+  return call(env, 'POST', `/c/${slug}/scores`, { actor, body: { expectedVersion: got.json.sheetVersion, changes, ...extra } });
+}
+
+/* ---------- images ---------- */
+
+const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0]);
+const JPEG = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0]);
+const WEBP = Uint8Array.from([0x52, 0x49, 0x46, 0x46, 26, 0, 0, 0, 0x57, 0x45, 0x42, 0x50, 0x56, 0x50, 0x38, 0x20, 14, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+const text = (s) => new TextEncoder().encode(s);
+
+test('sniffImage knows png, jpeg and webp by their bytes and nothing else', () => {
+  assert.equal(sniffImage(PNG), 'image/png');
+  assert.equal(sniffImage(JPEG), 'image/jpeg');
+  assert.equal(sniffImage(WEBP), 'image/webp');
+  for (const bad of [
+    text('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'),
+    text('<!doctype html><html><script>alert(1)</script>'),
+    text('GIF89a\x01\x00\x01\x00'),
+    Uint8Array.from([0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x41, 0x56, 0x49, 0x20, 0, 0, 0, 0]), // RIFF but AVI
+    PNG.slice(0, 4),
+    new Uint8Array(0),
+    Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0b, 0, 0, 0, 0]), // one byte off
+  ]) assert.equal(sniffImage(bad), null);
+  assert.ok(PORTRAIT_MAX_BYTES >= 2 * 1024 * 1024 && PORTRAIT_MAX_BYTES <= 3 * 1024 * 1024);
+});
+
+/* ---------- spell data ---------- */
+
+test('KNOWN_SPELLS is exactly the spell list the Forge engine knows, with levels', () => {
+  const engine = new Map(D.SPELLS.map((s) => [s.n, s.l]));
+  assert.equal(KNOWN_SPELLS.size, engine.size);
+  for (const [n, l] of engine) assert.equal(KNOWN_SPELLS.get(n), l, n);
+});
+
+/* ---------- engine: scoreAdjust drives every derived number ---------- */
+
+test('the engine adds scoreAdjust to the score, and every derived value follows', () => {
+  const env = setup();
+  const sheet = storedSheet(env, PLAYER);
+  const before = engineScores(sheet);
+  const edited = clone(sheet);
+  edited.scoreAdjust = { con: 4, dex: 2, wis: 2, cha: 2 };
+  const after = engineScores(edited);
+  assert.equal(after.scores.con, before.scores.con + 4);
+  assert.equal(after.mods.con, before.mods.con + 2);
+  assert.equal(after.hp.max, before.hp.max + 2 * before.level, 'HP follows the CON modifier');
+  assert.equal(after.initiative, before.initiative + 1, 'initiative follows DEX');
+  assert.equal(after.passivePerception, before.passivePerception + 1, 'passive Perception follows WIS');
+  assert.equal(after.saves.cha.value, before.saves.cha.value + 1, 'saves follow');
+  assert.equal(after.caster.dc, before.caster.dc + 1, 'spell save DC follows (Warlock: CHA)');
+  assert.equal(after.caster.attack, before.caster.attack + 1, 'spell attack follows');
+  const stealth = (R) => R.skills.find((s) => s.name === 'Stealth').value;
+  assert.equal(stealth(after), stealth(before) + 1, 'skills follow');
+});
+
+test('scores stay within 1 to 30 and a sheet without scoreAdjust computes as before', () => {
+  const env = setup();
+  const sheet = storedSheet(env, PLAYER);
+  const plain = engineScores(sheet);
+  assert.deepEqual(engineScores({ ...clone(sheet), scoreAdjust: {} }).scores, plain.scores);
+  const high = engineScores({ ...clone(sheet), scoreAdjust: { str: 29 } });
+  assert.equal(high.scores.str, 30);
+  const low = engineScores({ ...clone(sheet), scoreAdjust: { str: -29 } });
+  assert.equal(low.scores.str, 1);
+});
+
+test('the builder keeps scoreAdjust through hydrate and does not write an empty one', () => {
+  const env = setup();
+  const sheet = { ...storedSheet(env, PLAYER), scoreAdjust: { str: 2 } };
+  const parsed = APP.parseImport(JSON.stringify(sheet));
+  APP.setState(parsed.state);
+  APP.normalize();
+  assert.deepEqual({ ...APP.getState().scoreAdjust }, { str: 2 });
+  const blank = APP.parseImport(JSON.stringify({ ...sheet, scoreAdjust: {} }));
+  APP.setState(blank.state);
+  assert.equal(Object.prototype.hasOwnProperty.call(JSON.parse(APP.serializeState(APP.getState())), 'scoreAdjust'), false);
+});
+
+/* ---------- pure validators ---------- */
+
+test('parseScoreEdit takes only whole scores 1 to 30 for known abilities, once each', () => {
+  const ok = { expectedVersion: 3, changes: [{ ability: 'str', from: 10, to: 12, adjust: 0 }] };
+  assert.ok(parseScoreEdit(ok).edit);
+  const bad = [
+    null, [], 'x', {},
+    { ...ok, expectedVersion: 0 },
+    { ...ok, changes: [] },
+    { ...ok, changes: [{ ability: 'luck', from: 10, to: 12, adjust: 0 }] },
+    { ...ok, changes: [{ ability: 'str', from: 10, to: 31, adjust: 0 }] },
+    { ...ok, changes: [{ ability: 'str', from: 10, to: 0, adjust: 0 }] },
+    { ...ok, changes: [{ ability: 'str', from: 10, to: 12.5, adjust: 0 }] },
+    { ...ok, changes: [{ ability: 'str', from: 10, to: '12', adjust: 0 }] },
+    { ...ok, changes: [{ ability: 'str', from: 10, to: 12, adjust: 0, level: 20 }] },
+    { ...ok, changes: [{ ability: 'str', from: 10, to: 12, adjust: 0 }, { ability: 'str', from: 10, to: 14, adjust: 0 }] },
+    { ...ok, cls: 'Wizard' },
+    { ...ok, sheet: { level: 20 } },
+  ];
+  for (const b of bad) assert.ok(parseScoreEdit(b).error, JSON.stringify(b));
+});
+
+test('applyScoreEdit moves the adjustment by the difference and refuses a stale one', () => {
+  const sheet = { scoreAdjust: { dex: 1 } };
+  const done = applyScoreEdit(sheet, [{ ability: 'dex', from: 15, to: 13, adjust: 1 }, { ability: 'str', from: 8, to: 10, adjust: 0 }]);
+  assert.deepEqual(done.sheet.scoreAdjust, { dex: -1, str: 2 });
+  assert.deepEqual(done.log.map((l) => [l.field, l.oldValue, l.newValue]), [['dex', '15', '13'], ['str', '8', '10']]);
+  assert.deepEqual(sheet.scoreAdjust, { dex: 1 }, 'the input is not changed');
+  assert.equal(applyScoreEdit(sheet, [{ ability: 'dex', from: 15, to: 13, adjust: 0 }]).status, 409);
+  const back = applyScoreEdit({ scoreAdjust: { dex: 2 } }, [{ ability: 'dex', from: 16, to: 14, adjust: 2 }]);
+  assert.equal(back.sheet.scoreAdjust, undefined, 'a zero adjustment leaves no field');
+  assert.ok(applyScoreEdit({}, [{ ability: 'str', from: 10, to: 10, adjust: 0 }]).error, 'nothing changed');
+});
+
+test('parseSpellEdit and applySpellEdit accept only known spells in a list that fits them', () => {
+  assert.ok(parseSpellEdit({ op: 'add', list: 'prepared', spell: 'Shield' }).edit);
+  for (const b of [
+    { op: 'add', list: 'prepared', spell: 'Wish Fulfilment' },
+    { op: 'add', list: 'prepared', spell: '<img src=x onerror=alert(1)>' },
+    { op: 'add', list: 'level', spell: 'Shield' },
+    { op: 'add', list: 'prepared', spell: 'Shield', level: 20 },
+    { op: 'swap', list: 'prepared', spell: 'Shield' },
+    { op: 'add', list: 'prepared', spell: 'x'.repeat(500) },
+    { op: 'add', list: 'prepared', spell: 42 },
+  ]) assert.ok(parseSpellEdit(b).error, JSON.stringify(b));
+  const sheet = { cls: 'Warlock', cantrips: ['Eldritch Blast'], prepared: ['Hex'], spellbook: [] };
+  const added = applySpellEdit(sheet, { op: 'add', list: 'prepared', spell: 'Shield' });
+  assert.deepEqual(added.sheet.prepared, ['Hex', 'Shield']);
+  assert.equal(added.log[0].field, 'prepared');
+  assert.equal(applySpellEdit(sheet, { op: 'add', list: 'prepared', spell: 'Fire Bolt' }).status, 400, 'a cantrip is not a prepared spell');
+  assert.equal(applySpellEdit(sheet, { op: 'add', list: 'cantrips', spell: 'Shield' }).status, 400, 'a levelled spell is not a cantrip');
+  assert.equal(applySpellEdit(sheet, { op: 'add', list: 'prepared', spell: 'Hex' }).status, 409);
+  assert.equal(applySpellEdit(sheet, { op: 'remove', list: 'prepared', spell: 'Shield' }).status, 409);
+  assert.equal(applySpellEdit(sheet, { op: 'add', list: 'spellbook', spell: 'Shield' }).status, 400, 'only a Wizard has a spellbook');
+  const wiz = { cls: 'Wizard', cantrips: [], prepared: ['Magic Missile'], spellbook: ['Magic Missile'] };
+  assert.equal(applySpellEdit(wiz, { op: 'add', list: 'prepared', spell: 'Shield' }).status, 400, 'a Wizard prepares from the book');
+  const dropped = applySpellEdit(wiz, { op: 'remove', list: 'spellbook', spell: 'Magic Missile' });
+  assert.deepEqual(dropped.sheet.prepared, [], 'leaving the book unprepares it');
+});
+
+/* ---------- API: scores ---------- */
+
+test('a player edits their own scores: applied at once, logged with who, what, old and new', async () => {
+  const env = setup();
+  const v0 = version(env, PLAYER);
+  const r = await scoreEdit(env, PLAYER, PLAYER, { con: 16, cha: 18 });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.equal(r.json.sheetVersion, v0 + 1);
+  const stored = storedSheet(env, PLAYER);
+  const R = engineScores(stored);
+  assert.equal(R.scores.con, 16);
+  assert.equal(R.scores.cha, 18);
+  const rows = logRows(env);
+  assert.equal(rows.length, 2);
+  for (const row of rows) {
+    assert.equal(row.actor, PLAYER);
+    assert.ok(row.created_at);
+    assert.ok(['con', 'cha'].includes(row.field));
+  }
+  assert.equal(rows.find((x) => x.field === 'con').new_value, '16');
+  assert.equal(stored.inventory === undefined || stored.inventory.base === v0 + 1, true, 'the sheet itself changed at this version');
+  assert.ok(env.DB.raw.prepare('SELECT 1 FROM sheet_versions s JOIN characters c ON c.id = s.character_id WHERE c.slug = ? AND s.version = ?').get(PLAYER, v0 + 1));
+});
+
+test('only the character or the DM can edit scores; others and nobody are refused', async () => {
+  const env = setup();
+  for (const actor of [OTHER, undefined, 'DM', 'x'.repeat(100)]) {
+    const r = await scoreEdit(env, PLAYER, actor, { str: 12 });
+    assert.equal(r.status, 403, String(actor));
+  }
+  assert.equal(logRows(env).length, 0);
+  const dm = await scoreEdit(env, PLAYER, DM, { str: 12 });
+  assert.equal(dm.status, 200);
+  assert.equal(logRows(env)[0].actor, 'dm');
+});
+
+test('a stale score edit (other adjustment or sheet saved since) changes nothing', async () => {
+  const env = setup();
+  const got = await call(env, 'GET', '/c/' + PLAYER, { actor: PLAYER });
+  const from = engineScores(got.json.sheet).scores.str;
+  assert.equal((await scoreEdit(env, PLAYER, PLAYER, { str: from + 2 })).status, 200);
+  const staleAdjust = await call(env, 'POST', `/c/${PLAYER}/scores`, {
+    actor: PLAYER, body: { expectedVersion: version(env, PLAYER), changes: [{ ability: 'str', from, to: from + 4, adjust: 0 }] },
+  });
+  assert.equal(staleAdjust.status, 409);
+  const staleVersion = await call(env, 'POST', `/c/${PLAYER}/scores`, {
+    actor: PLAYER, body: { expectedVersion: got.json.sheetVersion, changes: [{ ability: 'dex', from: 10, to: 12, adjust: 0 }] },
+  });
+  assert.equal(staleVersion.status, 409);
+  assert.equal(logRows(env).length, 1);
+});
+
+test('loot changes in between do not make a score edit stale', async () => {
+  const env = setup();
+  const got = await call(env, 'GET', '/c/' + PLAYER, { actor: PLAYER });
+  const from = engineScores(got.json.sheet).scores.wis;
+  assert.equal((await call(env, 'POST', `/c/${PLAYER}/inventory`, { actor: PLAYER, body: { op: 'item_add', name: 'Rope' } })).status, 200);
+  const r = await call(env, 'POST', `/c/${PLAYER}/scores`, {
+    actor: PLAYER, body: { expectedVersion: got.json.sheetVersion, changes: [{ ability: 'wis', from, to: from + 1, adjust: 0 }] },
+  });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.equal(storedSheet(env, PLAYER).inventory.items[0].name, 'Rope', 'the loot is kept');
+});
+
+test('locked fields cannot ride along on an edit, and a sheet save cannot change scoreAdjust', async () => {
+  const env = setup();
+  const before = storedSheet(env, PLAYER);
+  for (const body of [
+    { expectedVersion: 1, changes: [{ ability: 'str', from: 10, to: 12, adjust: 0 }], level: 20 },
+    { expectedVersion: 1, changes: [{ ability: 'str', from: 10, to: 12, adjust: 0 }], sheet: { cls: 'Wizard' } },
+    { expectedVersion: 1, changes: [{ ability: 'cls', from: 10, to: 12, adjust: 0 }] },
+    { expectedVersion: 1, changes: [{ ability: 'str', from: 10, to: 12, adjust: 0, species: 'Elf' }] },
+  ]) {
+    const r = await call(env, 'POST', `/c/${PLAYER}/scores`, { actor: PLAYER, body });
+    assert.equal(r.status, 400, JSON.stringify(body));
+  }
+  for (const body of [{ op: 'add', list: 'prepared', spell: 'Shield', level: 20 }, { op: 'add', list: 'cls', spell: 'Wizard' }]) {
+    assert.equal((await call(env, 'POST', `/c/${PLAYER}/spells`, { actor: PLAYER, body })).status, 400);
+  }
+  assert.deepEqual(storedSheet(env, PLAYER), before);
+  // The builder's sheet save keeps the stored adjustment whatever it sends.
+  assert.equal((await scoreEdit(env, PLAYER, PLAYER, { str: 14 })).status, 200);
+  const kept = storedSheet(env, PLAYER).scoreAdjust;
+  const got = await call(env, 'GET', '/c/' + PLAYER, { actor: PLAYER });
+  const sheet = got.json.sheet;
+  sheet.scoreAdjust = { str: 20, dex: 20 };
+  const put = await call(env, 'PUT', `/c/${PLAYER}/sheet`, { actor: PLAYER, body: { sheet, expectedVersion: got.json.sheetVersion } });
+  assert.equal(put.status, 200, JSON.stringify(put.json));
+  assert.deepEqual(storedSheet(env, PLAYER).scoreAdjust, kept);
+  delete sheet.scoreAdjust;
+  const put2 = await call(env, 'PUT', `/c/${PLAYER}/sheet`, { actor: PLAYER, body: { sheet, expectedVersion: put.json.sheetVersion } });
+  assert.equal(put2.status, 200);
+  assert.deepEqual(storedSheet(env, PLAYER).scoreAdjust, kept, 'a save without it does not clear it either');
+});
+
+test('malformed and oversize edit bodies are refused', async () => {
+  const env = setup();
+  assert.equal((await call(env, 'POST', `/c/${PLAYER}/scores`, { actor: PLAYER, raw: '{"changes":', headers: { 'content-type': 'application/json' } })).status, 400);
+  assert.equal((await call(env, 'POST', `/c/${PLAYER}/spells`, { actor: PLAYER, raw: 'x'.repeat(70 * 1024), headers: { 'content-type': 'application/json' } })).status, 413);
+});
+
+test('without migration 0006 an edit answers 503 and the sheet is not changed (no edit without a log row)', async () => {
+  const env = setup();
+  env.DB.raw.exec('DROP TABLE change_log');
+  const before = storedSheet(env, PLAYER);
+  const r = await scoreEdit(env, PLAYER, PLAYER, { str: 14 });
+  assert.equal(r.status, 503);
+  assert.deepEqual(storedSheet(env, PLAYER), before);
+  assert.equal((await call(env, 'POST', `/c/${PLAYER}/spells`, { actor: PLAYER, body: { op: 'add', list: 'prepared', spell: 'Shield' } })).status, 503);
+  assert.deepEqual(storedSheet(env, PLAYER), before);
+});
+
+/* ---------- API: spells ---------- */
+
+test('a player adds and removes their own spells; each change is logged', async () => {
+  const env = setup();
+  const add = await call(env, 'POST', `/c/${PLAYER}/spells`, { actor: PLAYER, body: { op: 'add', list: 'prepared', spell: 'Armor of Agathys' } });
+  assert.equal(add.status, 200, JSON.stringify(add.json));
+  assert.ok(storedSheet(env, PLAYER).prepared.includes('Armor of Agathys'));
+  const rm = await call(env, 'POST', `/c/${PLAYER}/spells`, { actor: PLAYER, body: { op: 'remove', list: 'prepared', spell: 'Witch Bolt' } });
+  assert.equal(rm.status, 200);
+  assert.ok(!storedSheet(env, PLAYER).prepared.includes('Witch Bolt'));
+  const rows = logRows(env);
+  assert.deepEqual(rows.map((r) => [r.actor, r.field]), [[PLAYER, 'prepared'], [PLAYER, 'prepared']]);
+  assert.match(rows[0].new_value, /Armor of Agathys/);
+  assert.match(rows[1].old_value, /Witch Bolt/);
+  assert.doesNotMatch(rows[1].new_value, /Witch Bolt/);
+});
+
+test('spell edits: unknown names, wrong lists and other players are refused', async () => {
+  const env = setup();
+  const before = storedSheet(env, PLAYER);
+  const send = (actor, body) => call(env, 'POST', `/c/${PLAYER}/spells`, { actor, body });
+  assert.equal((await send(OTHER, { op: 'add', list: 'prepared', spell: 'Shield' })).status, 403);
+  assert.equal((await send(undefined, { op: 'add', list: 'prepared', spell: 'Shield' })).status, 403);
+  assert.equal((await send(PLAYER, { op: 'add', list: 'prepared', spell: 'Made Up Spell' })).status, 400);
+  assert.equal((await send(PLAYER, { op: 'add', list: 'prepared', spell: '</script><script>alert(1)</script>' })).status, 400);
+  assert.equal((await send(PLAYER, { op: 'add', list: 'cantrips', spell: 'Shield' })).status, 400);
+  assert.equal((await send(PLAYER, { op: 'add', list: 'spellbook', spell: 'Shield' })).status, 400);
+  assert.equal((await send(PLAYER, { op: 'add', list: 'prepared', spell: 'Hex' })).status, 409);
+  assert.deepEqual(storedSheet(env, PLAYER), before);
+  assert.equal(logRows(env).length, 0);
+  // The DM may edit anyone's.
+  const dm = await call(env, 'POST', `/c/${WIZARD}/spells`, { actor: DM, body: { op: 'add', list: 'spellbook', spell: 'Shield' } });
+  assert.equal(dm.status, 200);
+  assert.equal(logRows(env)[0].actor, 'dm');
+});
+
+test('spell edits wait while a level-up proposal is pending for the DM', async () => {
+  const env = setup();
+  const pick = JSON.stringify({ rev: 1, status: 'pending', choices: { level: 4 }, from: 3, cls: 'Warlock', subclass: 'Fiend Patron' });
+  env.DB.raw.prepare('UPDATE characters SET progress_pick = ? WHERE slug = ?').run(pick, PLAYER);
+  const r = await call(env, 'POST', `/c/${PLAYER}/spells`, { actor: PLAYER, body: { op: 'add', list: 'prepared', spell: 'Shield' } });
+  assert.equal(r.status, 409);
+  assert.equal(env.DB.raw.prepare('SELECT progress_pick FROM characters WHERE slug = ?').get(PLAYER).progress_pick, pick);
+  assert.equal(logRows(env).length, 0);
+});
+
+/* ---------- API: portrait ---------- */
+
+const putPortrait = (env, slug, actor, bytes, type = 'image/png') =>
+  call(env, 'PUT', `/c/${slug}/portrait`, { actor, raw: bytes, headers: { 'content-type': type } });
+
+test('a player uploads their own portrait: stored, served safely, shown in the party list, logged without bytes', async () => {
+  const env = setup();
+  const up = await putPortrait(env, PLAYER, PLAYER, PNG);
+  assert.equal(up.status, 200, JSON.stringify(up.json));
+  const v = up.json.portrait.v;
+  assert.match(v, /^[0-9a-f]{16}$/);
+  const got = await call(env, 'GET', `/c/${PLAYER}/portrait?v=${v}`);
+  assert.equal(got.status, 200);
+  assert.deepEqual([...got.bytes], [...PNG]);
+  assert.equal(got.headers.get('content-type'), 'image/png');
+  assert.equal(got.headers.get('x-content-type-options'), 'nosniff');
+  assert.match(got.headers.get('content-security-policy'), /default-src 'none'/);
+  assert.match(got.headers.get('content-security-policy'), /sandbox/);
+  assert.match(got.headers.get('cache-control'), /immutable/);
+  const old = await call(env, 'GET', `/c/${PLAYER}/portrait?v=0000000000000000`);
+  assert.doesNotMatch(old.headers.get('cache-control') || '', /immutable/, 'an old version is not cached for good');
+  const party = await call(env, 'GET', '/party');
+  assert.equal(party.json.characters.find((c) => c.slug === PLAYER).portrait, v);
+  assert.equal(party.json.characters.find((c) => c.slug === OTHER).portrait, null);
+  const sheet = await call(env, 'GET', '/c/' + PLAYER);
+  assert.equal(sheet.json.portrait, v);
+  const [row] = logRows(env);
+  assert.equal(row.field, 'portrait');
+  assert.equal(row.actor, PLAYER);
+  assert.match(row.new_value, /image\/png/);
+  assert.match(row.new_value, new RegExp(v.slice(0, 8)));
+  assert.ok(row.new_value.length < 200, 'a short note, never the image');
+});
+
+test('portrait validation goes by the bytes: svg, html and lies about the type are refused', async () => {
+  const env = setup();
+  const svg = text('<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"/>');
+  assert.equal((await putPortrait(env, PLAYER, PLAYER, svg, 'image/svg+xml')).status, 415);
+  assert.equal((await putPortrait(env, PLAYER, PLAYER, svg, 'image/png')).status, 415, 'Content-Type is not trusted');
+  assert.equal((await putPortrait(env, PLAYER, PLAYER, text('<html><script>alert(1)</script>'), 'image/jpeg')).status, 415);
+  assert.equal((await putPortrait(env, PLAYER, PLAYER, new Uint8Array(0))).status, 400);
+  const big = new Uint8Array(PORTRAIT_MAX_BYTES + 1);
+  big.set(PNG);
+  assert.equal((await putPortrait(env, PLAYER, PLAYER, big)).status, 413);
+  // A webp declared as png is stored and served as webp.
+  const up = await putPortrait(env, PLAYER, PLAYER, WEBP, 'image/png');
+  assert.equal(up.status, 200);
+  assert.equal((await call(env, 'GET', `/c/${PLAYER}/portrait`)).headers.get('content-type'), 'image/webp');
+  assert.equal(env.FORGE_PORTRAITS.store.size, 1);
+  assert.equal(logRows(env).length, 1);
+});
+
+test('only the character or the DM can change a portrait', async () => {
+  const env = setup();
+  assert.equal((await putPortrait(env, PLAYER, OTHER, PNG)).status, 403);
+  assert.equal((await putPortrait(env, PLAYER, undefined, PNG)).status, 403);
+  assert.equal((await call(env, 'DELETE', `/c/${PLAYER}/portrait`, { actor: OTHER })).status, 403);
+  assert.equal(env.FORGE_PORTRAITS.store.size, 0);
+  assert.equal((await putPortrait(env, PLAYER, DM, JPEG)).status, 200);
+});
+
+test('a new portrait replaces the old one and Remove resets it; both are logged', async () => {
+  const env = setup();
+  const a = await putPortrait(env, PLAYER, PLAYER, PNG);
+  const b = await putPortrait(env, PLAYER, PLAYER, JPEG);
+  assert.notEqual(a.json.portrait.v, b.json.portrait.v);
+  assert.equal(env.FORGE_PORTRAITS.store.size, 1, 'the old image is deleted');
+  const rm = await call(env, 'DELETE', `/c/${PLAYER}/portrait`, { actor: PLAYER });
+  assert.equal(rm.status, 200);
+  assert.equal(env.FORGE_PORTRAITS.store.size, 0);
+  assert.equal((await call(env, 'GET', `/c/${PLAYER}/portrait`)).status, 404);
+  assert.equal((await call(env, 'GET', '/c/' + PLAYER)).json.portrait, null);
+  assert.equal((await call(env, 'DELETE', `/c/${PLAYER}/portrait`, { actor: PLAYER })).status, 404);
+  const rows = logRows(env);
+  assert.equal(rows.length, 3);
+  assert.match(rows[1].old_value, new RegExp(a.json.portrait.v.slice(0, 8)));
+  assert.match(rows[2].new_value, /default|none|removed/i);
+});
+
+test('without the R2 binding portrait uploads answer 503 and reads fall back cleanly', async () => {
+  const env = setup({ r2: false });
+  const up = await putPortrait(env, PLAYER, PLAYER, PNG);
+  assert.equal(up.status, 503);
+  assert.match(up.json.error, /portrait/i);
+  assert.equal((await call(env, 'GET', `/c/${PLAYER}/portrait`)).status, 404);
+  assert.equal((await call(env, 'GET', '/party')).status, 200);
+  assert.equal(logRows(env).length, 0);
+});
+
+/* ---------- API: the DM's change log ---------- */
+
+test('the DM reads the change log newest first, optionally for one character; players cannot', async () => {
+  const env = setup();
+  await scoreEdit(env, PLAYER, PLAYER, { str: 14 });
+  await call(env, 'POST', `/c/${WIZARD}/spells`, { actor: WIZARD, body: { op: 'add', list: 'spellbook', spell: 'Shield' } });
+  await putPortrait(env, PLAYER, PLAYER, PNG);
+  assert.equal((await call(env, 'GET', '/changes', { actor: PLAYER })).status, 403);
+  assert.equal((await call(env, 'GET', '/changes')).status, 403);
+  const all = await call(env, 'GET', '/changes', { actor: DM });
+  assert.equal(all.status, 200);
+  assert.deepEqual(all.json.changes.map((c) => c.field), ['portrait', 'spellbook', 'str']);
+  const first = all.json.changes[2];
+  for (const k of ['id', 'slug', 'name', 'actor', 'field', 'oldValue', 'newValue', 'at']) assert.ok(k in first, k);
+  const one = await call(env, 'GET', `/changes?c=${WIZARD}`, { actor: DM });
+  assert.deepEqual(one.json.changes.map((c) => c.slug), [WIZARD]);
+  assert.equal((await call(env, 'GET', '/changes?c=..%2F', { actor: DM })).status, 400);
+  assert.equal((await call(env, 'GET', '/changes?limit=abc', { actor: DM })).status, 400);
+});
+
+test('log values are bounded in size', async () => {
+  const env = setup();
+  assert.throws(() => env.DB.raw.prepare(
+    `INSERT INTO change_log (character_id, actor, field, old_value, new_value, created_at) VALUES (1, 'dm', 'str', ?, '', 'now')`,
+  ).run('x'.repeat(5000)));
+});
+
+/* ---------- the hub's edit helpers (party-sheet.js RF_HUB) ---------- */
+
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+
+const HUB = (() => {
+  const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
+  const window = {};
+  const context = vm.createContext({
+    window, URL, URLSearchParams, location: { href: 'https://accoworks.dev/ravenloft-forge/party/sheet/', search: '' },
+    document: { currentScript: { src: 'https://accoworks.dev/ravenloft-forge/party-sheet.js' }, querySelector: () => null },
+  });
+  vm.runInContext(read('../public/ravenloft-forge/party.js'), context);
+  vm.runInContext(read('../public/ravenloft-forge/party-sheet.js'), context);
+  return window.RF_HUB;
+})();
+
+// Edit controls follow the hub's existing write access (its shape is fixed
+// by tests/forge-hub.test.mjs).
+test('hub access: edit controls only for the character or the DM', () => {
+  assert.equal(HUB.access(PLAYER, PLAYER).write, true);
+  assert.equal(HUB.access('dm', PLAYER).write, true);
+  assert.equal(HUB.access(OTHER, PLAYER).write, false);
+});
+
+test('hub scoreChanges sends only changed abilities, with the shown score and the stored adjustment', () => {
+  const R = { scores: { str: 10, dex: 14, con: 12, int: 8, wis: 13, cha: 16 } };
+  const sheet = { scoreAdjust: { cha: 1 } };
+  const out = JSON.parse(JSON.stringify(HUB.scoreChanges(R, sheet, { str: '10', dex: '15', cha: '18', wis: '' })));
+  assert.deepEqual(out, { changes: [{ ability: 'dex', from: 14, to: 15, adjust: 0 }, { ability: 'cha', from: 16, to: 18, adjust: 1 }] });
+  assert.ok(HUB.scoreChanges(R, sheet, { str: '31' }).error);
+  assert.ok(HUB.scoreChanges(R, sheet, { str: '0' }).error);
+  assert.ok(HUB.scoreChanges(R, sheet, { str: '12.5' }).error);
+  assert.ok(HUB.scoreChanges(R, sheet, { str: '10' }).error, 'nothing changed');
+});
+
+test('hub spellOptions offers known spells of the right level for the class, not ones already held', () => {
+  const sheet = { cls: 'Warlock', cantrips: ['Eldritch Blast'], prepared: ['Hex'] };
+  const cantrips = [...HUB.spellOptions(D, sheet, 'cantrips', 2, false)];
+  assert.ok(cantrips.includes('Minor Illusion'));
+  assert.ok(!cantrips.includes('Eldritch Blast'), 'held');
+  assert.ok(!cantrips.includes('Fire Bolt'), 'not a Warlock cantrip');
+  const prepared = [...HUB.spellOptions(D, sheet, 'prepared', 2, false)];
+  assert.ok(prepared.includes('Misty Step'));
+  assert.ok(!prepared.includes('Hex'));
+  assert.ok(!prepared.includes('Fireball'), 'above the castable level');
+  assert.ok(prepared.every((n) => KNOWN_SPELLS.get(n) >= 1 && KNOWN_SPELLS.get(n) <= 2));
+  const all = [...HUB.spellOptions(D, sheet, 'prepared', 2, true)];
+  assert.ok(all.includes('Shield'), 'any class when asked');
+  assert.ok(all.every((n) => KNOWN_SPELLS.has(n)));
+  const wiz = { cls: 'Wizard', cantrips: [], prepared: [], spellbook: ['Magic Missile', 'Shield'] };
+  assert.deepEqual([...HUB.spellOptions(D, wiz, 'prepared', 1, false)].sort(), ['Magic Missile', 'Shield'], 'a Wizard prepares from the book');
+});

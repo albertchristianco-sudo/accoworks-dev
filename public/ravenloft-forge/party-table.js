@@ -52,6 +52,8 @@
       var APP = x[0], r = x[1];
       if (r.status !== 200) return;
       rows[slug].version = r.data.sheetVersion;
+      var img = rows[slug].card.querySelector('img[data-portrait]');
+      if (img) window.RF_PARTY_PORTRAIT_SET(img, slug, r.data.portrait);
       var stats = APP && sheetStats(APP, r.data.sheet);
       rows[slug].max = stats ? stats.max : null;
       rows[slug].card.querySelector('[data-class]').textContent = stats ? stats.label : '';
@@ -118,6 +120,64 @@
     }, function () { setBusy(false); say('Not sent. Check the connection.', true); return false; });
   }
 
+  /* ---------- the DM's change log (player edits, GET changes) ---------- */
+
+  var FIELD_LABEL = {
+    str: 'Strength', dex: 'Dexterity', con: 'Constitution', int: 'Intelligence', wis: 'Wisdom', cha: 'Charisma',
+    cantrips: 'Cantrips', prepared: 'Prepared spells', spellbook: 'Spellbook', portrait: 'Portrait'
+  };
+  var changesBusy = false, changesAt = 0;
+  function whoName(by) {
+    if (by === 'dm') return 'DM';
+    var c = window.RF_PARTY_ROSTER.filter(function (x) { return x.slug === by; })[0];
+    return c ? c.name.replace(/^Doctor /, '').split(' ')[0] : String(by);
+  }
+  function when(at) {
+    var d = new Date(at);
+    if (isNaN(d.getTime())) return '';
+    try { return d.toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); } catch (e) { return String(at).slice(0, 16); }
+  }
+  function el(tag, cls, text) {
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined) n.textContent = String(text);
+    return n;
+  }
+  function renderChanges(list) {
+    var ol = $('[data-changes-list]');
+    ol.textContent = '';
+    $('[data-changes-msg]').textContent = list.length ? '' : 'No player edits yet.';
+    list.forEach(function (c) {
+      var li = el('li');
+      var field = FIELD_LABEL[c.field] || c.field;
+      var spells = c.field === 'cantrips' || c.field === 'prepared' || c.field === 'spellbook';
+      var who = c.actor === c.slug ? whoName(c.actor) + ' (own sheet)' : whoName(c.actor) + ' on ' + whoName(c.slug);
+      li.appendChild(el('span', 'what', who + ' · ' + field + ': ' + (spells || c.field === 'portrait' ? c.note : c.oldValue + ' to ' + c.newValue)));
+      li.appendChild(el('small', '', [when(c.at), spells ? '' : c.field === 'portrait' ? c.oldValue + ' to ' + c.newValue : c.note].filter(Boolean).join(' · ')));
+      if (spells) {
+        var d = el('details');
+        d.appendChild(el('summary', '', 'Lists'));
+        d.appendChild(el('p', '', 'Before: ' + c.oldValue));
+        d.appendChild(el('p', '', 'After: ' + c.newValue));
+        li.appendChild(d);
+      }
+      ol.appendChild(li);
+    });
+  }
+  function loadChanges() {
+    if (role !== 'dm' || changesBusy) return;
+    changesBusy = true;
+    changesAt = Date.now();
+    var c = $('[data-changes-filter]').value;
+    call('GET', 'changes?limit=100' + (c ? '&c=' + encodeURIComponent(c) : ''), undefined, false).then(function (r) {
+      changesBusy = false;
+      if (r.status === 200) renderChanges(r.data.changes || []);
+      else $('[data-changes-msg]').textContent = r.status === 503 ? 'The change log needs the player edits migration.' : errorText(r);
+    }, function () { changesBusy = false; $('[data-changes-msg]').textContent = 'The change log did not load.'; });
+  }
+  $('[data-changes-filter]').addEventListener('change', loadChanges);
+  $('[data-changes-refresh]').addEventListener('click', loadChanges);
+
   function cannotOpen(text) {
     clearTimeout(timer);
     main.hidden = true; retry.hidden = false;
@@ -143,7 +203,12 @@
           if (!rows[slug].live) rows[slug].live = { hpDamage: 0, tempHp: 0 };
           renderHp(slug);
         });
-        p.data.sheets.forEach(function (s) { if (rows[s.slug] && rows[s.slug].version !== s.sheetVersion) loadSheet(s.slug); });
+        var changed = false;
+        p.data.sheets.forEach(function (s) {
+          if (rows[s.slug] && rows[s.slug].version !== s.sheetVersion) { if (rows[s.slug].version !== null) changed = true; loadSheet(s.slug); }
+        });
+        /* Edits bump the sheet version (portraits do not): refresh then, and every 30 s. */
+        if (role === 'dm' && (changed || Date.now() - changesAt > 30000)) loadChanges();
       }
       if (i.status === 200 && !busy && (!init || i.data.initiative.rev !== init.rev)) { init = i.data.initiative; renderInit(); }
       say(p.status === 200 && (i.status === 200 || i.status === 0) ? '' : errorText(p.status === 200 ? i : p), true);
@@ -166,6 +231,8 @@
       if (r.status !== 200) { cannotOpen(errorText(r)); return; }
       main.hidden = false;
       role = r.data.role; init = r.data.initiative;
+      $('[data-changes]').hidden = role !== 'dm';
+      loadChanges();
       $('[data-setup]').open = !init.order.length;
       renderInit();
       Object.keys(rows).forEach(loadSheet);

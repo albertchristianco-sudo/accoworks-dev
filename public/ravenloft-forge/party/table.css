@@ -70,6 +70,15 @@ li button:hover{color:var(--ember); background:var(--soft)}
 [data-add-name]{flex:1 1 50%}
 [data-add-init]{width:5.5em}
 footer{grid-column:1/-1; gap:18px; margin:0}
+/* The DM's change log (player edits), full width under HP and initiative. */
+[data-changes]{grid-column:1/-1; background:var(--white) var(--grain); border-radius:var(--r-tile); padding:clamp(16px,1.45vw,26px)}
+[data-changes] h2{display:flex; align-items:center; justify-content:space-between; font-size:28px}
+[data-changes] select{font:inherit; font-size:16px; min-height:44px; border:1px solid #767066; border-radius:6px; padding:8px 12px; color:inherit; background:var(--paper)}
+[data-changes] li{display:grid; gap:2px; align-items:start; font-size:17px; padding:8px 10px}
+[data-changes] li .what{overflow-wrap:anywhere}
+[data-changes] li small{color:var(--slate); font-size:14px; overflow-wrap:anywhere}
+[data-changes] details{font-size:14px; color:var(--slate)}
+[data-changes-msg]:empty{display:none}
 .session{display:flex; align-items:center; flex-wrap:wrap; gap:8px 20px; font-size:16px; margin-bottom:16px}
 .session a{color:var(--gold)}
 .session button{margin-left:auto}
