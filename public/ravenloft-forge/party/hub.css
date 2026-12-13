@@ -218,5 +218,5 @@ footer{margin-top:20px}
 .btn-like{display:inline-flex; align-items:center; min-height:44px; padding:0 14px; border:1px solid var(--line); border-radius:var(--r-pill);
   color:var(--gold); cursor:pointer; font-weight:550}
 .btn-like:hover{border-color:currentColor}
-.visually-hidden:not(:focus):not(:active){position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap}
+.visually-hidden{position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap}
 .visually-hidden:focus-visible + .btn-like{outline:2px solid var(--gold); outline-offset:2px}

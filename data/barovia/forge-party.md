@@ -239,4 +239,6 @@ instead of `--remote`.
    (on a freshly seeded D1), then
    `node scripts/forge-party-acceptance.mjs http://127.0.0.1:8788`
 5. On another freshly seeded D1: `node scripts/forge-hub-acceptance.mjs
-   http://127.0.0.1:8788 [shots-dir]` (the hub at 375px for all six and the DM).
+   http://127.0.0.1:8788 [shots-dir]` checks the hub at 375px for all six and the DM.
+   It opens the portrait picker by mobile tap and, at 1280x800, by desktop
+   click, Enter and Space after tabbing to the input.

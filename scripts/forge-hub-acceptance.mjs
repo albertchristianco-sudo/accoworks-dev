@@ -5,6 +5,8 @@
 //
 //   node scripts/forge-hub-acceptance.mjs http://127.0.0.1:8795 [shots-dir]
 //
+// At 1280x800 check the portrait picker by mouse click, Tab then Enter
+// and Space, plus a busy save and canvas fallback. At 375px check tap.
 // Flow: each of the six characters opens their own hub, and the DM opens all
 // six: every section renders, no console error or failed request, no
 // sideways scroll, controls and the level-up mount present. Silas viewing
@@ -35,8 +37,8 @@ if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 
 const browser = await chromium.launch({ executablePath: CHROME });
 const errors = [];
-async function open(actor, label = actor) {
-  const ctx = await browser.newContext({ viewport: { width: 375, height: 812 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, reducedMotion: 'reduce' });
+async function open(actor, label = actor, desktop = false) {
+  const ctx = await browser.newContext(desktop ? { viewport: { width: 1280, height: 800 } } : { viewport: { width: 375, height: 812 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, reducedMotion: 'reduce' });
   if (actor) await ctx.addInitScript((a) => localStorage.setItem('forge-party-actor', a), actor);
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errors.push(`${label}: ${e.message}`));
@@ -85,7 +87,84 @@ function full(s, who) {
   assert.deepEqual(s.small, [], who + ' touch targets under 44px');
 }
 
+async function portraitPicker(desktop) {
+  const { ctx, page } = await open(PARTY[0], 'portrait', desktop);
+  await page.goto(HUB + PARTY[0]);
+  await ready(page);
+  const label = page.locator('label[for="hub-portrait-file"]');
+  const input = page.getByLabel('Upload portrait');
+  async function choose(action) {
+    const [picker] = await Promise.all([page.waitForEvent('filechooser', { timeout: SYNC_MS }), action()]);
+    assert.equal(await picker.element().getAttribute('id'), 'hub-portrait-file');
+    await picker.setFiles([]);
+  }
+  if (desktop) {
+    await choose(() => label.click());
+    for (const key of ['Enter', 'Space']) {
+      // The picker is the first tab stop. Start from the document.
+      await page.reload();
+      await ready(page);
+      await page.keyboard.press('Tab');
+      assert.ok(await input.evaluate((el) => document.activeElement === el));
+      assert.equal(await label.evaluate((el) => getComputedStyle(el).outlineStyle), 'solid');
+      await choose(() => page.keyboard.press(key));
+    }
+    // Hold a save open without writing to the seeded character.
+    const file = { name: 'portrait.png', mimeType: 'image/png', buffer: await label.screenshot() };
+    const hold = Promise.withResolvers();
+    const uploads = [];
+    await page.route('**/portrait', async (route) => {
+      uploads.push(route.request());
+      await hold.promise;
+      await route.fulfill({ json: {} });
+    });
+    async function upload() {
+      const [request] = await Promise.all([
+        page.waitForRequest('**/portrait', { timeout: SYNC_MS }),
+        input.setInputFiles(file),
+      ]);
+      return request;
+    }
+    await upload();
+    await input.setInputFiles(file);
+    await waitText(page, '[data-hub-portrait-msg]', 'Wait for the current save');
+    hold.resolve();
+    await waitText(page, '[data-hub-portrait-msg]', 'Saved.');
+    // Release the first encode only after a newer pick has saved.
+    await page.evaluate(() => {
+      const proto = HTMLCanvasElement.prototype;
+      const encode = proto.toBlob;
+      proto.toBlob = function (callback, ...args) {
+        proto.toBlob = encode;
+        encode.call(this, (blob) => { window.finishFirst = () => callback(blob); }, ...args);
+      };
+    });
+    await input.setInputFiles({ ...file, name: 'first.png' });
+    await page.waitForFunction(() => !!window.finishFirst, null, { timeout: SYNC_MS });
+    await upload();
+    await waitText(page, '[data-hub-portrait-msg]', 'Saved.');
+    const status = await page.evaluate(async () => {
+      window.finishFirst();
+      // Drain the preparation promises before the next network response.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      return document.querySelector('[data-hub-portrait-msg]').textContent;
+    });
+    assert.equal(status, 'Saved.', 'a stale pick must not start another save');
+    await page.evaluate(() => { HTMLCanvasElement.prototype.getContext = () => null; });
+    const fallback = await upload();
+    assert.deepEqual(fallback.postDataBuffer(), file.buffer);
+    await waitText(page, '[data-hub-portrait-msg]', 'Saved.');
+    assert.equal(uploads.length, 3, 'only the held save, latest pick and fallback should upload');
+  } else {
+    await choose(() => label.tap());
+  }
+  await ctx.close();
+  log('portrait chooser via ' + (desktop ? 'mouse, Enter and Space' : 'tap'));
+}
+
 try {
+  await portraitPicker(true);
+  await portraitPicker(false);
   // 1. Each character on their own hub, then the DM on all six.
   for (const slug of PARTY) {
     const { ctx, page } = await open(slug);
