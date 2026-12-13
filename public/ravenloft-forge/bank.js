@@ -98,7 +98,7 @@
     }
     async function definitions() {
       const r = await call('GET', 'magic');
-      if (r.status !== 200) throw Error((r.data && r.data.error) || 'Could not save.');
+      if (r.status !== 200) throw Error((r.data && r.data.error) || 'Could not load magic items.');
       custom = r.data.items;
       render();
     }
@@ -112,7 +112,10 @@
         } else {
           const r = await call('POST', definition ? 'magic' : 'c/' + target.value + '/inventory', body);
           if (r.status !== 200) throw Error((r.data && r.data.error) || 'Could not save.');
-          if (definition) { edit(); await definitions(); }
+          if (definition) {
+            if (!body.remove || editing?.id === body.id) edit();
+            await definitions();
+          }
           if (target) { loadPack(); refresh(); }
         }
         message.textContent = definition ? 'Magic item library updated.' : 'Inventory updated.';

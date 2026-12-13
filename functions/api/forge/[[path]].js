@@ -1395,7 +1395,7 @@ export function inventoryIn(v) {
   if (Array.isArray(v.items)) {
     inv.items = v.items.filter((x) => isObj(x) && typeof x.id === 'string' && ITEM_ID_RE.test(x.id) &&
       typeof x.name === 'string' && wholeIn(x.qty, 1, INVENTORY_LIMITS.qty) && (x.note === undefined || typeof x.note === 'string'))
-      .slice(0, INVENTORY_LIMITS.items).map((x) => ({ id: x.id, name: x.name, qty: x.qty, note: x.note || '', ...(x.bankId ? { bankId: x.bankId, magic: x.magic === true } : {}) }));
+      .slice(0, INVENTORY_LIMITS.items).map((x) => ({ id: x.id, name: x.name, qty: x.qty, note: x.note || '', ...(x.bankId ? { bankId: x.bankId } : {}), ...(x.magic === true ? { magic: true } : {}) }));
   }
   if (wholeIn(v.next, 1, 999999)) inv.next = v.next;
   if (wholeIn(v.base, 1, Number.MAX_SAFE_INTEGER)) inv.base = v.base;
@@ -1416,22 +1416,25 @@ const sameName = (a, b) => a.toLowerCase() === b.toLowerCase();
 const pkgLabel = (key) => key.replace(/^class:/, '').replace(/^bg:/, '') + (key.startsWith('class:') ? ' (class gear)' : ' (background gear)');
 
 // Applies one checked change to a copy. { inv } or { error, status }.
-export function applyInventoryOp(stored, op, by, at) {
+export function applyInventoryOp(stored, op, by, at, customNames = new Set()) {
   const inv = structuredClone(stored), L = INVENTORY_LIMITS;
   let text, itemId = op.id;
   if (op.op === 'item_add') {
+    const magic = op.bankId ? op.magic : isMagicName(op.name, customNames);
     const same = inv.items.find((x) => op.bankId
       ? x.bankId === op.bankId && x.name === op.name && x.note === op.note
       : !x.bankId && sameName(x.name, op.name));
+    if (by !== 'dm' && (magic || same?.magic)) return { error: 'Only the DM can grant magic items.', status: 403 };
     itemId = same?.id || 'i' + inv.next;
     if (same) {
       if (same.qty + op.qty > L.qty) return { error: `${same.name} would go past ${L.qty}.`, status: 409 };
       same.qty += op.qty;
+      if (magic) same.magic = true;
       if (op.note && !same.note) same.note = op.note;
     } else {
       if (inv.items.length >= L.items) return { error: `The pack is full: at most ${L.items} added items. Remove one first.`, status: 409 };
       inv.items.push({ id: itemId, name: op.name, qty: op.qty, note: op.note,
-        ...(op.bankId ? { bankId: op.bankId, magic: op.magic } : {}) });
+        ...(op.bankId ? { bankId: op.bankId } : {}), ...(magic ? { magic: true } : {}) });
       inv.next += 1;
     }
     text = `Added ${op.qty} ${op.name}`;
@@ -1439,7 +1442,9 @@ export function applyInventoryOp(stored, op, by, at) {
     const i = inv.items.findIndex((x) => x.id === op.id);
     if (i === -1) return { error: 'That item is no longer in the pack. Reload.', status: 409 };
     const it = inv.items[i];
-    if (it.magic && by !== 'dm') return { error: 'Only the DM can change magic items.', status: 403 };
+    if (by !== 'dm' && (it.magic || isMagicName(it.name, customNames))) {
+      return { error: 'Only the DM can change magic items.', status: 403 };
+    }
     if (op.op === 'item_remove') {
       if (it.qty !== op.expectedQty) return { error: `${it.name} changed to ${it.qty} since you looked. Check it, then remove it again.`, status: 409 };
       inv.items.splice(i, 1);
@@ -1480,8 +1485,26 @@ export function applyInventoryOp(stored, op, by, at) {
 }
 
 const MAGIC_LIMIT = 200;
-const magicName = name => name.trim().replace(/\s+/g, ' ').toLowerCase();
+// Compare compact keys so punctuation or invisible separators cannot disguise
+// a name. Keep the plus sign, which distinguishes a bonus from a quantity.
+const magicName = name => name.normalize('NFKC').toLowerCase()
+  .replace(/[\p{Default_Ignorable_Code_Point}\p{Cf}\p{P}\s]/gu, '');
 const reservedNames = new Set(catalog.filter(x => x.category === 'magic').map(x => magicName(x.name)));
+const mundaneNames = new Set(catalog.filter(x => x.category !== 'magic').map(x => magicName(x.name)));
+const bonusItems = new Set([
+  ...catalog.filter(x => x.category === 'weapon' || x.category === 'armor').map(x => magicName(x.name)),
+  'weapon', 'armor', 'ammunition', 'arrow', 'arrows', 'bolt', 'bolts', 'crossbowbolt', 'crossbowbolts',
+  'bullet', 'bullets', 'slingbullet', 'slingbullets', 'needle', 'needles', 'blowgunneedle', 'blowgunneedles',
+  'wandofthewarmage',
+]);
+
+function isMagicName(name, customNames) {
+  const key = magicName(name);
+  if (reservedNames.has(key) || customNames.has(key)) return true;
+  if (/^(?:potions?of|spellscroll|iounstone|beltof|figurineof)/.test(key)) return true;
+  const bonus = key.match(/^(?:\+[123](.+)|(.+)\+[123])$/);
+  return !!bonus && bonusItems.has(bonus[1] || bonus[2]);
+}
 
 export function inventoryNote(stats) {
   // The pack counts UTF-16 units. Never split a supplementary character.
@@ -1520,6 +1543,9 @@ async function magicItems(DB, request) {
           (!value.trim() && ['name', 'description'].includes(key))) return fail(400, 'Check ' + key + ' (plain text, max ' + max + ').');
       body[key] = value.trim();
     }
+    const key = magicName(body.name);
+    if (!key) return fail(400, 'Choose a name with visible characters.');
+    if (mundaneNames.has(key)) return fail(400, 'That name belongs to a mundane catalog item. Choose another name.');
   }
   const old = body.id && await DB.prepare('SELECT definition, revision FROM magic_items WHERE id = ?').bind(id).first();
   if (body.id && !old) return fail(404, 'Item no longer exists.');
@@ -1577,13 +1603,11 @@ async function postInventory(DB, role, actor, slug, request) {
   const audit = parsed.op.op.startsWith('item_') &&
     await DB.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'magic_items'").first();
   if (bank && !audit) return fail(503, 'Item bank needs migration 0007.');
-  if (!bank && parsed.op.op === 'item_add' && role !== 'dm') {
-    const name = magicName(parsed.op.name);
-    // SQLite's built-in lower() only handles ASCII. Compare names in JS.
-    const names = audit ? (await DB.prepare("SELECT json_extract(definition, '$.name') AS name FROM magic_items").all()).results : [];
-    if (reservedNames.has(name) || names.some(x => magicName(x.name) === name)) {
-      return fail(403, 'Only the DM can grant magic items.');
-    }
+  const customNames = new Set();
+  if (audit && !bank && (parsed.op.op === 'item_add' || role !== 'dm')) {
+    // SQLite lower() only handles ASCII. Use the same Unicode keys as the catalog.
+    const { results } = await DB.prepare("SELECT json_extract(definition, '$.name') AS name FROM magic_items").all();
+    for (const row of results) customNames.add(magicName(row.name));
   }
   const by = role === 'dm' ? 'dm' : actor;
   // Read, apply, compare-and-swap on sheet_version. A save or another change
@@ -1597,7 +1621,7 @@ async function postInventory(DB, role, actor, slug, request) {
     if (!isObj(sheet)) return fail(409, 'This sheet cannot be read. Ask the DM to restore an earlier version.');
     const before = inventoryIn(sheet.inventory);
     const at = nowIso();
-    const done = applyInventoryOp(before, parsed.op, by, at);
+    const done = applyInventoryOp(before, parsed.op, by, at, customNames);
     if (done.error) return fail(done.status, done.error, {}, { inventory: before, sheetVersion: cur.sheet_version });
     // The sheet itself last changed at base: an inventory change keeps it.
     done.inv.base = before.base || cur.sheet_version;

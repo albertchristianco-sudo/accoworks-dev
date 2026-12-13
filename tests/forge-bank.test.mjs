@@ -277,3 +277,77 @@ test('bank failure messages tolerate an empty API response', () => {
   assert.doesNotMatch(js, /throw Error\(r\.data\.error\)/);
   assert.match(js, /\(r\.data && r\.data\.error\) \|\| 'Could not save\.'/);
 });
+
+const loot = name => ({ op: 'item_add', name, qty: 2 });
+const increase = { op: 'item_qty', id: 'i1', delta: 1 };
+
+for (const name of [
+  'Bag of Holding.', 'Bag of\u200bHolding', 'Ｂag of Holding', 'Moon Glass!',
+  'Potion of Healing', 'Potion of Greater Healing', '+1 Longsword', 'Longsword +1',
+  'Weapon, +1', 'Spell Scroll (Fireball)', 'Belt of Hill Giant Strength',
+  'Ioun Stone of Protection', 'Figurine of Wondrous Power (Silver Raven)',
+  'Arrows +2', '+3 Chain Mail', 'B.a.g of Holding', 'Mo\u200don Glass',
+]) {
+  test('player cannot add magic loot as ' + JSON.stringify(name), async () => {
+    const e = setup();
+    assert.equal((await magic(e, custom)).status, 200);
+    assert.equal((await inv(e, loot(name))).status, 403);
+    assert.equal((await sheetOf(e)).sheetVersion, 1);
+    assert.equal(rows(e).length, 1);
+  });
+}
+
+test('ordinary loot remains available without magic bonuses', async () => {
+  const e = setup();
+  for (const name of ['Rope', 'Longsword', 'Chain Mail', "Healer's Kit", 'Potion-free kit']) {
+    assert.equal((await inv(e, loot(name))).status, 200, name);
+  }
+});
+
+test('custom definitions cannot shadow mundane items on create or edit', async () => {
+  const e = setup();
+  const { id } = (await magic(e, custom)).json;
+  for (const body of [{ ...custom, name: 'Rope' }, { ...custom, id, name: ' Ｒo\u200bpe! ' }]) {
+    const response = await magic(e, body);
+    assert.equal(response.status, 400);
+    assert.match(response.json.error, /mundane/i);
+  }
+  assert.equal((await inv(e, loot('Rope'))).status, 200);
+  assert.equal((await inv(e, add('gear-rope'))).status, 200);
+});
+
+test('DM free-text grants retain protection after definition deletion and unrelated writes', async () => {
+  const e = setup();
+  const { id } = (await magic(e, custom)).json;
+  for (const name of ['Moon Glass!', 'Bag of Holding.']) {
+    const grant = await inv(e, loot(name), 'dm');
+    assert.equal(grant.json.inventory.items.at(-1).magic, true);
+  }
+  assert.equal((await magic(e, { id, remove: true })).status, 200);
+  assert.equal((await inv(e, loot('Rope'))).status, 200);
+  assert.equal((await inv(e, loot('Moon Glass!'))).status, 403);
+  for (const op of [increase, drop('i1')]) assert.equal((await inv(e, op)).status, 403);
+  assert.equal((await inv(e, drop('i1'), 'dm')).status, 200);
+});
+
+for (const name of ['Bag of Holding.', 'Moon Glass!', '+1 Longsword']) {
+  test('unflagged legacy loot is DM-only when named ' + name, async () => {
+    const e = setup();
+    await magic(e, custom);
+    const legacy = { items: [{ id: 'i1', name, qty: 2, note: '' }], next: 2 };
+    e.DB.raw.prepare("UPDATE characters SET sheet_json=json_set(sheet_json,'$.inventory',json(?)) WHERE slug=?")
+      .run(JSON.stringify(legacy), KARNE);
+    for (const op of [increase, drop('i1')]) assert.equal((await inv(e, op)).status, 403);
+    assert.equal((await sheetOf(e)).sheetVersion, 1);
+    const grant = await inv(e, loot(name), 'dm');
+    assert.equal(grant.json.inventory.items[0].magic, true);
+    assert.equal(grant.json.inventory.items[0].qty, 4);
+    assert.equal((await inv(e, increase, 'dm')).status, 200);
+  });
+}
+
+test('magic library distinguishes load failures and only clears the deleted draft', () => {
+  const js = readFileSync('public/ravenloft-forge/bank.js', 'utf8');
+  assert.match(js, /async function definitions\(\)[^]*?Could not load magic items\./);
+  assert.match(js, /if \(!body\.remove \|\| editing\?\.id === body\.id\) edit\(\)/);
+});
