@@ -67,7 +67,10 @@
       var n = Number(raw);
       if (!wholeIn(n, 1, 30)) return { error: 'A score must be a whole number from 1 to 30.' };
       if (n === R.scores[a]) continue;
-      changes.push({ ability: a, from: R.scores[a], to: n, adjust: wholeIn(adj[a], -29, 29) ? adj[a] : 0 });
+      var change = { ability: a, from: R.scores[a], to: n, adjust: wholeIn(adj[a], -29, 29) ? adj[a] : 0 };
+      /* The score before the adjustment: the shown one can be clamped to 1..30. */
+      if (R.scoreBase && wholeIn(R.scoreBase[a], 0, 30)) change.base = R.scoreBase[a];
+      changes.push(change);
     }
     if (!changes.length) return { error: 'Nothing changed.' };
     return { changes: changes };
@@ -425,6 +428,9 @@
     }
 
     function renderAbilities(m) {
+      /* A poll-driven reload re-renders while the editor is open: keep what was typed. */
+      var typed = {};
+      document.querySelectorAll('[data-score]').forEach(function (i) { typed[i.getAttribute('data-score')] = i.value; });
       fill('[data-hub-abilities]', m.abilities.map(function (a) {
         var d = el('div', { class: 'ability' + (a.adjust ? ' edited' : '') });
         d.appendChild(el('span', { class: 'ab-name' }, a.name));
@@ -432,7 +438,7 @@
         if (editing.scores) {
           var l = el('label', { class: 'ab-input' });
           l.appendChild(el('span', {}, 'Score'));
-          var i = el('input', { type: 'number', min: '1', max: '30', step: '1', inputmode: 'numeric', value: String(a.score),
+          var i = el('input', { type: 'number', min: '1', max: '30', step: '1', inputmode: 'numeric', value: typed[a.key] !== undefined ? typed[a.key] : String(a.score),
             'data-score': a.key, 'aria-label': a.name + ' score' });
           l.appendChild(i);
           d.appendChild(l);
@@ -797,7 +803,15 @@
 
     /* ---------- player edits: scores, spells, portrait (character or DM only) ---------- */
 
-    var editing = { scores: false, spells: false, anyClass: false }, editBusy = false;
+    var editing = { scores: false, spells: false, anyClass: false }, editBusy = false, lastAdd = null;
+    /* After a reload: an added spell the Forge trimmed again (the stored list
+       was already full) is reported instead of a quiet "Saved." */
+    function checkLastAdd() {
+      if (!lastAdd || editBusy || !state) return;
+      var a = lastAdd;
+      lastAdd = null;
+      if (!has(state.saved[a.list], a.spell)) editSay('spell', a.spell + ' was saved but the Forge drops it: the list is full for this level. Remove one, then add it again.', true);
+    }
     function editSay(which, text, warn) {
       var p = $('[data-hub-' + which + '-msg]');
       if (!p) return;
@@ -931,6 +945,7 @@
               editSay('spell', 'No room for ' + n + ': the ' + LIST_LABEL[list].toLowerCase() + ' list is full for this level. Remove one first.', true);
               return;
             }
+            lastAdd = { list: list, spell: n };
             sendEdit('spell', 'POST', 'c/' + slug + '/spells', { op: 'add', list: list, spell: n });
           });
           row.appendChild(add);
@@ -1015,6 +1030,7 @@
       buildGearForms();
       renderFeats();
       renderPortraitEdit();
+      checkLastAdd();
       main.hidden = false;
       main.setAttribute('data-hub-ready', '');
     }

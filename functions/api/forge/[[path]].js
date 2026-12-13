@@ -1725,15 +1725,23 @@ async function putPortrait(DB, bucket, role, actor, slug, request) {
   // unused object, never a portrait without a log row.
   await bucket.put(key, bytes, { httpMetadata: { contentType: type } });
   const at = nowIso();
-  await DB.batch([
+  const shownKey = async () => ((await DB.prepare('SELECT object_key FROM portraits WHERE character_id = ?1').bind(cur.id).first()) || {}).object_key;
+  try {
+    await DB.batch([
     DB.prepare(`INSERT INTO change_log (character_id, actor, field, old_value, new_value, note, created_at)
       VALUES (?1, ?2, 'portrait', ?3, ?4, 'uploaded', ?5)`).bind(cur.id, actorOf(role, actor), portraitNote(old), portraitNote(meta), at),
     DB.prepare(`INSERT INTO portraits (character_id, object_key, content_type, bytes, sha256, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
       ON CONFLICT(character_id) DO UPDATE SET object_key = excluded.object_key, content_type = excluded.content_type,
         bytes = excluded.bytes, sha256 = excluded.sha256, updated_at = excluded.updated_at`)
       .bind(cur.id, key, type, bytes.length, sha, at),
-  ]);
-  if (old && old.object_key !== key) await bucket.delete(old.object_key).catch(() => {});
+    ]);
+  } catch (err) {
+    // Not shown, so not kept (unless another upload of the same image is).
+    if ((await shownKey().catch(() => key)) !== key) await bucket.delete(key).catch(() => {});
+    throw err;
+  }
+  // The replaced image goes, unless a racing upload made it the shown one again.
+  if (old && old.object_key !== key && (await shownKey()) !== old.object_key) await bucket.delete(old.object_key).catch(() => {});
   return json({ slug, portrait: { v: portraitVersion(meta), type, bytes: bytes.length } });
 }
 
@@ -1759,8 +1767,8 @@ async function getChanges(DB, url) {
   const slug = q.get('c');
   if (slug !== null && !SLUG_RE.test(slug)) return fail(400, 'c must be a character slug.');
   const limitText = q.get('limit');
-  if (limitText !== null && !/^\d{1,3}$/.test(limitText)) return fail(400, 'limit must be a whole number from 1 to 200.');
-  const limit = Math.max(1, Math.min(200, Number(limitText || 100)));
+  const limit = limitText === null ? 100 : Number(limitText);
+  if (!/^\d{1,3}$/.test(limitText ?? '100') || limit < 1 || limit > 200) return fail(400, 'limit must be a whole number from 1 to 200.');
   const { results } = await DB.prepare(
     `SELECT l.*, c.slug, c.name FROM change_log l JOIN characters c ON c.id = l.character_id
      WHERE (?1 IS NULL OR c.slug = ?1) ORDER BY l.id DESC LIMIT ?2`,

@@ -984,7 +984,7 @@
       r.data.characters.forEach(function (c) {
         if (!SLUG_RE.test(c.slug)) return;
         var img = list.querySelector('[data-slug="' + c.slug + '"] img[data-portrait]');
-        if (img && c.portrait) setPortrait(img, c.slug, c.portrait);
+        if (img) setPortrait(img, c.slug, c.portrait);
         var meta = list.querySelector('[data-slug="' + c.slug + '"] [data-roster-meta]');
         if (!meta) return;
         var line = 'Level ' + c.level + ' ' + c.cls + (c.subclass ? ' · ' + c.subclass : '');

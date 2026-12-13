@@ -43,6 +43,11 @@ const ENGINE_ONLY = [
   ["Crusader's Mantle", 3], ['Elemental Weapon', 3], ['Feign Death', 3], ['Hunger of Hadar', 3], ["Leomund's Tiny Hut", 3],
   ['Lightning Arrow', 3], ['Summon Fey', 3], ['Summon Undead', 3],
 ];
+// Old spell names the engine renames on load (SPELL_ALIASES in index.html;
+// tests/forge-edits.test.mjs checks they agree).
+export const SPELL_ALIASES = { "Tasha's Hideous Laughter": 'Hideous Laughter' };
+const currentName = (n) => (Object.prototype.hasOwnProperty.call(SPELL_ALIASES, n) ? SPELL_ALIASES[n] : n);
+
 export const KNOWN_SPELLS = new Map([...rules.spells.map((s) => [s.n, s.l]), ...ENGINE_ONLY]);
 
 /* ---------- ability scores ---------- */
@@ -64,9 +69,11 @@ export function scoreAdjustProblem(v) {
   return '';
 }
 
-// { expectedVersion, changes: [{ ability, from, to, adjust }] }: from is the
-// score the page showed (the engine's compute() of that sheet version), to
-// the score the player wants, adjust the stored adjustment the page saw.
+// { expectedVersion, changes: [{ ability, from, to, adjust, base? }] }: from
+// is the score the page showed (the engine's compute() of that sheet
+// version), to the score the player wants, adjust the stored adjustment the
+// page saw, base the score before the adjustment (compute()'s scoreBase).
+// base matters when from was clamped to 1..30; without it, base = from - adjust.
 export function parseScoreEdit(body) {
   const shape = 'Send { expectedVersion, changes: [{ ability, from, to, adjust }] }.';
   if (!isObj(body) || !onlyKeys(body, ['expectedVersion', 'changes'])) return { error: shape };
@@ -76,14 +83,17 @@ export function parseScoreEdit(body) {
   const seen = new Set();
   const changes = [];
   for (const c of list) {
-    if (!isObj(c) || !onlyKeys(c, ['ability', 'from', 'to', 'adjust'])) return { error: shape };
+    if (!isObj(c) || !onlyKeys(c, ['ability', 'from', 'to', 'adjust', 'base'])) return { error: shape };
     if (typeof c.ability !== 'string' || !ABILITIES.includes(c.ability)) return { error: 'Only the six ability scores can be edited.' };
     if (seen.has(c.ability)) return { error: 'Each ability once per edit.' };
     seen.add(c.ability);
     if (!wholeIn(c.to, SCORE_MIN, SCORE_MAX)) return { error: `A score must be a whole number from ${SCORE_MIN} to ${SCORE_MAX}.` };
     if (!wholeIn(c.from, 0, SCORE_MAX)) return { error: 'from must be the score shown on the sheet.' };
     if (!wholeIn(c.adjust, -ADJUST_MAX, ADJUST_MAX)) return { error: 'adjust must be the adjustment shown on the sheet.' };
-    changes.push({ ability: c.ability, from: c.from, to: c.to, adjust: c.adjust });
+    if (c.base !== undefined && !wholeIn(c.base, 0, SCORE_MAX)) return { error: 'base must be the score before the adjustment.' };
+    const change = { ability: c.ability, from: c.from, to: c.to, adjust: c.adjust };
+    if (c.base !== undefined) change.base = c.base;
+    changes.push(change);
   }
   return { edit: { expectedVersion: body.expectedVersion, changes } };
 }
@@ -99,7 +109,8 @@ export function applyScoreEdit(sheet, changes) {
       return { error: `${c.ability.toUpperCase()} was changed after you opened the sheet. Reload and try again.`, status: 409 };
     }
     if (c.from === c.to) continue;
-    const now = c.adjust + (c.to - c.from);
+    const base = c.base !== undefined ? c.base : c.from - c.adjust;
+    const now = c.to - base;
     if (!wholeIn(now, -ADJUST_MAX, ADJUST_MAX)) return { error: `${c.ability.toUpperCase()} cannot be set to ${c.to}.`, status: 400 };
     if (now) adj[c.ability] = now; else delete adj[c.ability];
     log.push({
@@ -137,8 +148,11 @@ const listText = (list) => {
 export function applySpellEdit(sheet, edit) {
   const { op, list, spell } = edit;
   if (list === 'spellbook' && sheet.cls !== 'Wizard') return { error: 'Only a Wizard keeps a spellbook.', status: 400 };
-  const held = Array.isArray(sheet[list]) ? sheet[list].filter((x) => typeof x === 'string') : [];
+  // Lists as the Forge reads them: old names under their current ones, once.
+  const current = (l) => [...new Set((Array.isArray(l) ? l : []).filter((x) => typeof x === 'string').map(currentName))];
+  const held = current(sheet[list]);
   const next = structuredClone(sheet);
+  for (const k of SPELL_LISTS) if (Array.isArray(next[k])) next[k] = current(next[k]);
   let note;
   if (op === 'add') {
     const level = KNOWN_SPELLS.get(spell);

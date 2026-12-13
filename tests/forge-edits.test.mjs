@@ -544,3 +544,47 @@ test('hub spellOptions offers known spells of the right level for the class, not
   const wiz = { cls: 'Wizard', cantrips: [], prepared: [], spellbook: ['Magic Missile', 'Shield'] };
   assert.deepEqual([...HUB.spellOptions(D, wiz, 'prepared', 1, false)].sort(), ['Magic Missile', 'Shield'], 'a Wizard prepares from the book');
 });
+
+/* ---------- review round 1 ---------- */
+
+test('a score edit from a clamped score lands on the typed number (base sent with the edit)', async () => {
+  // Raw STR + adjustment is past 30, so the shown score (30) is clamped.
+  const sheet = { scoreAdjust: { str: 12 } };
+  const done = applyScoreEdit(sheet, [{ ability: 'str', from: 30, to: 28, adjust: 12, base: 20 }]);
+  assert.deepEqual(done.sheet.scoreAdjust, { str: 8 }, '20 + 8 = 28');
+  assert.equal(done.log[0].oldValue, '30');
+  assert.equal(done.log[0].newValue, '28');
+  assert.ok(parseScoreEdit({ expectedVersion: 1, changes: [{ ability: 'str', from: 30, to: 28, adjust: 12, base: 20 }] }).edit);
+  assert.ok(parseScoreEdit({ expectedVersion: 1, changes: [{ ability: 'str', from: 30, to: 28, adjust: 12, base: 31 }] }).error);
+  // The engine reports the score before the adjustment, for the hub to send.
+  const env = setup();
+  const R = engineScores({ ...storedSheet(env, PLAYER), scoreAdjust: { str: 29 } });
+  assert.equal(R.scores.str, 30);
+  assert.equal(R.scoreBase.str + 29 > 30, true);
+  assert.equal(engineScores(storedSheet(env, PLAYER)).scoreBase.str, engineScores(storedSheet(env, PLAYER)).scores.str);
+  // The hub sends it.
+  const out = JSON.parse(JSON.stringify(HUB.scoreChanges({ scores: { str: 30 }, scoreBase: { str: 20 } }, sheet, { str: '28' })));
+  assert.deepEqual(out.changes, [{ ability: 'str', from: 30, to: 28, adjust: 12, base: 20 }]);
+});
+
+test('spell edits see legacy spell names as the Forge does (SPELL_ALIASES)', async () => {
+  const sheet = { cls: 'Warlock', cantrips: [], prepared: ["Tasha's Hideous Laughter", 'Hex'] };
+  const rm = applySpellEdit(sheet, { op: 'remove', list: 'prepared', spell: 'Hideous Laughter' });
+  assert.deepEqual(rm.sheet.prepared, ['Hex']);
+  assert.equal(applySpellEdit(sheet, { op: 'add', list: 'prepared', spell: 'Hideous Laughter' }).status, 409, 'no duplicate under the new name');
+  const env = setup();
+  const r = await call(env, 'POST', `/c/${WIZARD}/spells`, { actor: WIZARD, body: { op: 'remove', list: 'spellbook', spell: 'Hideous Laughter' } });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.ok(!storedSheet(env, WIZARD).spellbook.some((n) => /Hideous Laughter/.test(n)));
+});
+
+test('the change log limit is 1 to 200', async () => {
+  const env = setup();
+  for (const limit of ['0', '201', '999']) assert.equal((await call(env, 'GET', '/changes?limit=' + limit, { actor: DM })).status, 400, limit);
+  assert.equal((await call(env, 'GET', '/changes?limit=200', { actor: DM })).status, 200);
+});
+
+test('SPELL_ALIASES is the engine alias map', async () => {
+  const { SPELL_ALIASES } = await import('../src/lib/forge-edits.js');
+  assert.deepEqual({ ...SPELL_ALIASES }, JSON.parse(JSON.stringify(D.SPELL_ALIASES)));
+});

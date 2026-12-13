@@ -4227,10 +4227,13 @@ var RF_APP = (function (D) {
     R.scores = {}; R.mods = {};
     var adjust = scoreAdjustOf(st);
     R.scoreAdjust = adjust;
+    R.scoreBase = {};
     D.ABILITIES.forEach(function (a) {
       var v = Math.min(D.MAX_SCORE, (base[a.key] || 0) + (bonus[a.key] || 0) + (asiExtra[a.key] || 0));
       if (st.cls === 'Monk' && lv === 20 && has(['dex','wis'], a.key)) v = Math.min(25, v + 4);
-      /* A player's own edit on the hub moves the final score, within 1 to 30. */
+      /* A player's own edit on the hub moves the final score, within 1 to 30.
+         scoreBase is the score before it, which the hub's edit sends. */
+      R.scoreBase[a.key] = v;
       if (adjust[a.key]) v = Math.max(1, Math.min(30, v + adjust[a.key]));
       R.scores[a.key] = v;
       R.mods[a.key] = mod(v);
