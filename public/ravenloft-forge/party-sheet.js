@@ -16,7 +16,14 @@
    Who sees what: the character and the DM get every control and a
    secondary "Open in builder" link; another character reads the sheet and
    its live HP without controls (the server refuses their writes anyway);
-   nobody chosen goes to the roster to choose. Spells show name, level,
+   nobody chosen goes to the roster to choose.
+
+   Player edits (the character or the DM only): the six ability scores,
+   the spell lists and the portrait. They apply at once, with no DM
+   approval, and the server logs each one for the DM screen. A score edit
+   moves sheet.scoreAdjust, which the Forge's compute() adds to the score,
+   so every derived number follows. Species, class, subclass, background
+   and level stay locked. Spells show name, level,
    school, Concentration and Ritual tags and a 5e.tools link, never rules
    text. All text goes in with textContent. */
 (function () {
@@ -45,6 +52,51 @@
     if (!actor) return { choose: true, write: false, levelUp: false, builder: false };
     var own = actor === 'dm' || actor === slug;
     return { choose: false, write: own, levelUp: own, builder: own };
+  }
+
+  var ABILITY_KEYS = ['str', 'dex', 'con', 'int', 'wis', 'cha'];
+  /* The score edit to send (POST c/<slug>/scores) from the typed values:
+     only abilities whose value changed, each with the score shown and the
+     stored adjustment the server compares against. */
+  function scoreChanges(R, sheet, inputs) {
+    var adj = sheet && isObj(sheet.scoreAdjust) ? sheet.scoreAdjust : {};
+    var changes = [];
+    for (var i = 0; i < ABILITY_KEYS.length; i++) {
+      var a = ABILITY_KEYS[i], raw = inputs ? inputs[a] : undefined;
+      if (raw === undefined || raw === null || String(raw).trim() === '') continue;
+      var n = Number(raw);
+      if (n === R.scores[a]) continue;
+      if (!wholeIn(n, 1, 30)) return { error: 'A score must be a whole number from 1 to 30.' };
+      if (n === R.scores[a]) continue;
+      var change = { ability: a, from: R.scores[a], to: n, adjust: wholeIn(adj[a], -29, 29) ? adj[a] : 0 };
+      /* The score before the adjustment: the shown one can be clamped to 1..30. */
+      if (R.scoreBase && wholeIn(R.scoreBase[a], 0, 30)) change.base = R.scoreBase[a];
+      changes.push(change);
+    }
+    if (!changes.length) return { error: 'Nothing changed.' };
+    return { changes: changes };
+  }
+
+  /* Spells the picker offers for one list: known to the Forge, the right
+     level (cantrips, or 1 to the highest castable level), on the class's
+     list unless "any class" is ticked, not already held. A Wizard prepares
+     from the spellbook. The server accepts any known spell of the right
+     level; this is the sensible default. */
+  function spellOptions(D, sheet, list, maxLevel, anyClass) {
+    var held = (sheet && sheet[list]) || [];
+    var abbr = String((sheet && sheet.cls) || '').slice(0, 2);
+    var spells = (D && D.SPELLS) || [];
+    var level = {};
+    spells.forEach(function (x) { level[x.n] = x.l; });
+    if (list === 'prepared' && sheet.cls === 'Wizard') {
+      return uniq((sheet.spellbook || []).concat(sheet.savant || []))
+        .filter(function (n) { return !has(held, n) && level[n] >= 1 && level[n] <= maxLevel; }).sort();
+    }
+    return spells.filter(function (x) {
+      if (list === 'cantrips' ? x.l !== 0 : !(x.l >= 1 && x.l <= maxLevel)) return false;
+      if (list === 'spellbook' && has(sheet.savant, x.n)) return false;
+      return (anyClass || has(x.cl, abbr)) && !has(held, x.n);
+    }).map(function (x) { return x.n; }).sort();
   }
 
   function spellLink(name) {
@@ -212,7 +264,8 @@
     var inv = inventoryIn(rawInventory);
     var abilities = ((D && D.ABILITIES) || []).map(function (a) {
       var save = (R.saves && R.saves[a.key]) || { value: 0, prof: false };
-      return { key: a.key, name: a.name, score: R.scores[a.key], mod: R.mods[a.key], save: save.value, saveProf: !!save.prof };
+      var adj = R.scoreAdjust && R.scoreAdjust[a.key];
+      return { key: a.key, name: a.name, score: R.scores[a.key], mod: R.mods[a.key], save: save.value, saveProf: !!save.prof, adjust: adj || 0 };
     });
     var notes = [];
     if (R.martialArts) notes.push(R.martialArts.note);
@@ -261,7 +314,7 @@
       });
   }
 
-  window.RF_HUB = { inventoryIn: inventoryIn, purse: purse, startCoins: startCoins, pendingFeats: pendingFeats, access: hubAccess, model: model, inventory: inventory, spells: spells, spellLink: spellLink };
+  window.RF_HUB = { scoreChanges: scoreChanges, spellOptions: spellOptions, inventoryIn: inventoryIn, purse: purse, startCoins: startCoins, pendingFeats: pendingFeats, access: hubAccess, model: model, inventory: inventory, spells: spells, spellLink: spellLink };
 
   /* ---------- the page ---------- */
 
@@ -321,7 +374,8 @@
     builder.hidden = !can.builder;
     $('[data-hub-readonly]').hidden = write;
     $('[data-hub-readonly]').textContent = 'Viewing ' + rosterName + '. Only ' + rosterName + ' or the DM can change this sheet.';
-    $('[data-hub-portrait]').replaceWith(window.RF_PARTY_PORTRAIT(slug));
+    var portraitImg = window.RF_PARTY_PORTRAIT(slug);
+    $('[data-hub-portrait]').replaceWith(portraitImg);
     $('[data-hub-name]').textContent = rosterName;
     document.title = rosterName + ' · Play sheet';
 
@@ -376,14 +430,31 @@
     }
 
     function renderAbilities(m) {
+      /* A poll-driven reload re-renders while the editor is open: keep what was typed. */
+      var typed = {};
+      document.querySelectorAll('[data-score][data-dirty]').forEach(function (i) { typed[i.getAttribute('data-score')] = i.value; });
       fill('[data-hub-abilities]', m.abilities.map(function (a) {
-        var d = el('div', { class: 'ability' });
+        var d = el('div', { class: 'ability' + (a.adjust ? ' edited' : '') });
         d.appendChild(el('span', { class: 'ab-name' }, a.name));
         d.appendChild(el('strong', {}, signed(a.mod)));
-        d.appendChild(el('span', { class: 'ab-score' }, 'Score ' + a.score));
+        if (editing.scores) {
+          var l = el('label', { class: 'ab-input' });
+          l.appendChild(el('span', {}, 'Score'));
+          var i = el('input', { type: 'number', min: '1', max: '30', step: '1', inputmode: 'numeric', value: typed[a.key] !== undefined ? typed[a.key] : String(a.score),
+            'data-score': a.key, 'aria-label': a.name + ' score' });
+          /* Only values the player typed survive a reload; the rest show the new score. */
+          if (typed[a.key] !== undefined) i.setAttribute('data-dirty', '');
+          i.addEventListener('input', function () { i.setAttribute('data-dirty', ''); });
+          l.appendChild(i);
+          d.appendChild(l);
+        } else {
+          d.appendChild(el('span', { class: 'ab-score' }, 'Score ' + a.score));
+        }
         d.appendChild(el('span', { class: 'ab-save' + (a.saveProf ? ' trained' : '') }, 'Save ' + signed(a.save)));
+        if (a.adjust) d.appendChild(el('small', { class: 'ab-edited', title: 'Changed by hand on the play sheet' }, 'Edited ' + signed(a.adjust)));
         return d;
       }));
+      renderScoreBar();
     }
 
     function renderSkills(m, training) {
@@ -463,6 +534,7 @@
       }
       else nodes.push(el('p', { class: 'muted small' }, 'Spell names link to 5e.tools for the rules.'));
       fill('[data-hub-spells]', nodes);
+      renderSpellEditor();
     }
 
     function renderFeatures(m) {
@@ -734,6 +806,216 @@
       box.appendChild(coin);
     }
 
+    /* ---------- player edits: scores, spells, portrait (character or DM only) ---------- */
+
+    var editing = { scores: false, spells: false, anyClass: false }, editBusy = false, lastAdd = null;
+    /* After a reload: an added spell the Forge trimmed again (the stored list
+       was already full) is reported instead of a quiet "Saved." */
+    function checkLastAdd() {
+      if (!lastAdd || editBusy || !state) return;
+      var a = lastAdd;
+      lastAdd = null;
+      if (!has(state.saved[a.list], a.spell)) editSay('spell', a.spell + ' was saved but the Forge drops it: the list is full for this level. Remove one, then add it again.', true);
+    }
+    function editSay(which, text, warn) {
+      var p = $('[data-hub-' + which + '-msg]');
+      if (!p) return;
+      p.textContent = text || '';
+      p.className = 'edit-msg ' + (warn ? 'warn' : 'muted');
+    }
+    function editErr(r) {
+      if (r.status === 409) return ((r.data && r.data.error) || 'This sheet changed.') + ' The sheet has been reloaded.';
+      return (r.data && r.data.error) || errText(r);
+    }
+    /* One edit at a time; the sheet reloads after each, so every number on
+       the page comes from compute() of what the server stored. */
+    function sendEdit(which, method, path, body) {
+      if (!can.write || !state || editBusy) return Promise.resolve(false);
+      editBusy = true;
+      editSay(which, 'Saving…');
+      return call(method, path, body).then(function (r) {
+        editBusy = false;
+        if (r.status === 200) { editSay(which, 'Saved.'); load(); return r; }
+        lastAdd = null;
+        editSay(which, editErr(r), true);
+        if (r.status === 409) load();
+        return false;
+      }, function () {
+        editBusy = false;
+        lastAdd = null;
+        editSay(which, 'Not saved. Check the connection and try again.', true);
+        return false;
+      });
+    }
+
+    function renderScoreBar() {
+      var bar = $('[data-hub-score-bar]');
+      bar.textContent = '';
+      bar.hidden = !can.write;
+      if (!can.write) return;
+      if (!editing.scores) {
+        var start = el('button', { type: 'button', class: 'ghost', 'data-edit-scores': '' }, 'Edit scores');
+        start.addEventListener('click', function () { editing.scores = true; editSay('score', ''); render(); });
+        bar.appendChild(start);
+        return;
+      }
+      var save = el('button', { type: 'button', class: 'primary', 'data-save-scores': '' }, 'Save scores');
+      var cancel = el('button', { type: 'button', class: 'ghost' }, 'Cancel');
+      save.addEventListener('click', function () {
+        var inputs = {};
+        document.querySelectorAll('[data-score][data-dirty]').forEach(function (i) { inputs[i.getAttribute('data-score')] = i.value; });
+        var plan = scoreChanges(state.R, state.saved, inputs);
+        if (plan.error) { editSay('score', plan.error, true); return; }
+        sendEdit('score', 'POST', 'c/' + slug + '/scores', { expectedVersion: state.version, changes: plan.changes })
+          .then(function (ok) { if (ok) editing.scores = false; });
+      });
+      cancel.addEventListener('click', function () { editing.scores = false; editSay('score', ''); render(); });
+      bar.appendChild(save);
+      bar.appendChild(cancel);
+      bar.appendChild(el('span', { class: 'muted small' }, 'Scores 1 to 30. Modifiers, saves, skills and spell numbers follow. The DM sees every change.'));
+    }
+
+    var LIST_LABEL = { cantrips: 'Cantrips', prepared: 'Prepared spells', spellbook: 'Spellbook' };
+    /* Would the Forge keep this spell? Runs the edited sheet through its
+       normalize() (which trims lists to the class's counts) and restores. */
+    function forgeKeeps(list, spell) {
+      var APP = state.APP, next = JSON.parse(JSON.stringify(state.saved));
+      next[list] = (next[list] || []).concat([spell]);
+      try {
+        var parsed = APP.parseImport(JSON.stringify(next));
+        if (!parsed.ok) return false;
+        APP.setState(parsed.state);
+        APP.normalize();
+        return has(APP.getState()[list], spell);
+      } catch (e) { return false; } finally { APP.setState(JSON.parse(JSON.stringify(state.saved))); }
+    }
+    function spellLists() {
+      var APP = state.APP, st = state.saved, out = [];
+      var ci = APP.casterInfo(st);
+      if (APP.cantripCount(st) > 0 || (st.cantrips || []).length) out.push('cantrips');
+      if (ci || (st.prepared || []).length) out.push('prepared');
+      if (st.cls === 'Wizard') out.push('spellbook');
+      return out;
+    }
+    function renderSpellEditor() {
+      var bar = $('[data-hub-spell-bar]'), box = $('[data-hub-spell-edit]');
+      bar.textContent = ''; box.textContent = '';
+      var lists = can.write && state ? spellLists() : [];
+      bar.hidden = !lists.length;
+      box.hidden = !(lists.length && editing.spells);
+      if (!lists.length) return;
+      var toggle = el('button', { type: 'button', class: 'ghost', 'aria-pressed': String(editing.spells), 'data-edit-spells': '' },
+        editing.spells ? 'Done editing spells' : 'Edit spells');
+      toggle.addEventListener('click', function () { editing.spells = !editing.spells; editSay('spell', ''); renderSpellEditor(); });
+      bar.appendChild(toggle);
+      if (!editing.spells) return;
+      var top = state.APP.maxSpellLevel(state.saved);
+      var any = el('label', { class: 'any-class' });
+      var anyBox = el('input', { type: 'checkbox', 'data-any-class': '' });
+      anyBox.checked = editing.anyClass;
+      anyBox.addEventListener('change', function () { editing.anyClass = anyBox.checked; renderSpellEditor(); });
+      any.appendChild(anyBox);
+      any.appendChild(el('span', {}, 'Offer spells from any class'));
+      box.appendChild(any);
+      lists.forEach(function (list) {
+        var sec = el('div', { class: 'spell-list', 'data-spell-list': list });
+        sec.appendChild(el('h3', {}, LIST_LABEL[list]));
+        var held = uniq(state.saved[list]);
+        var ul = el('ul', { class: 'gear' });
+        if (!held.length) ul.appendChild(el('li', { class: 'muted' }, 'None.'));
+        held.forEach(function (n) {
+          var li = el('li');
+          li.appendChild(el('span', {}, n));
+          var rm = small('Remove', 'ghost');
+          rm.setAttribute('aria-label', 'Remove ' + n + ' from ' + LIST_LABEL[list].toLowerCase());
+          rm.addEventListener('click', function () {
+            sendEdit('spell', 'POST', 'c/' + slug + '/spells', { op: 'remove', list: list, spell: n });
+          });
+          li.appendChild(rm);
+          ul.appendChild(li);
+        });
+        sec.appendChild(ul);
+        var opts = spellOptions(window.RF_DATA, state.saved, list, list === 'cantrips' ? 0 : top, editing.anyClass);
+        if (opts.length) {
+          var row = el('div', { class: 'gear-row' });
+          var lab = el('label', { class: 'fld' });
+          lab.appendChild(el('span', {}, 'Add to ' + LIST_LABEL[list].toLowerCase()));
+          var sel = el('select', { 'data-spell-add': list });
+          opts.forEach(function (n) { sel.appendChild(el('option', { value: n }, n)); });
+          lab.appendChild(sel);
+          row.appendChild(lab);
+          var add = el('button', { type: 'button', class: 'primary' }, 'Add');
+          add.addEventListener('click', function () {
+            var n = sel.value;
+            if (!n) return;
+            if (!forgeKeeps(list, n)) {
+              editSay('spell', 'No room for ' + n + ': the ' + LIST_LABEL[list].toLowerCase() + ' list is full for this level. Remove one first.', true);
+              return;
+            }
+            lastAdd = { list: list, spell: n };
+            sendEdit('spell', 'POST', 'c/' + slug + '/spells', { op: 'add', list: list, spell: n });
+          });
+          row.appendChild(add);
+          sec.appendChild(row);
+        }
+        box.appendChild(sec);
+      });
+    }
+
+    /* The portrait: shrunk in the browser (at most 768 px, WebP or JPEG)
+       before upload; the server checks the bytes again and is the authority. */
+    var PORTRAIT_TYPES = ['image/png', 'image/jpeg', 'image/webp'], PORTRAIT_MAX = 1024 * 1024;
+    function shrink(file) {
+      return new Promise(function (resolve) {
+        var url = URL.createObjectURL(file), img = new Image();
+        img.onload = function () {
+          URL.revokeObjectURL(url);
+          var w = img.naturalWidth, h = img.naturalHeight;
+          if (!w || !h) { resolve(null); return; }
+          var k = Math.min(1, 768 / Math.max(w, h)), c = document.createElement('canvas');
+          c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
+          c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+          c.toBlob(function (b) {
+            if (b && b.type === 'image/webp') { resolve(b); return; }
+            c.toBlob(function (j) { resolve(j && j.type === 'image/jpeg' ? j : null); }, 'image/jpeg', 0.86);
+          }, 'image/webp', 0.86);
+        };
+        img.onerror = function () { URL.revokeObjectURL(url); resolve(null); };
+        img.src = url;
+      });
+    }
+    function renderPortraitEdit() {
+      var box = $('[data-hub-portrait-edit]');
+      box.textContent = '';
+      box.hidden = !can.write;
+      if (!can.write) return;
+      var pick = el('input', { type: 'file', accept: PORTRAIT_TYPES.join(','), class: 'visually-hidden', id: 'hub-portrait-file', 'data-portrait-file': '' });
+      var lab = el('label', { for: 'hub-portrait-file', class: 'btn-like' }, state && state.portrait ? 'Change portrait' : 'Upload portrait');
+      pick.addEventListener('change', function () {
+        var f = pick.files && pick.files[0];
+        pick.value = '';
+        if (!f) return;
+        if (PORTRAIT_TYPES.indexOf(f.type) === -1) { editSay('portrait', 'Choose a PNG, JPEG or WebP image.', true); return; }
+        editSay('portrait', 'Preparing…');
+        shrink(f).then(function (b) {
+          var blob = b || f;
+          if (!b && f.size > PORTRAIT_MAX) { editSay('portrait', 'This browser could not prepare that image, and it is over 1 MB. Try a different file.', true); return; }
+          if (blob.size > PORTRAIT_MAX) { editSay('portrait', 'That image is still too large after shrinking (at most 1 MB). Try a smaller picture.', true); return; }
+          sendEdit('portrait', 'PUT', 'c/' + slug + '/portrait', blob);
+        });
+      });
+      box.appendChild(pick);
+      box.appendChild(lab);
+      if (state && state.portrait) {
+        var rm = el('button', { type: 'button', class: 'ghost', 'data-portrait-remove': '' }, 'Use default portrait');
+        rm.addEventListener('click', function () {
+          if (!window.confirm('Remove the uploaded portrait and use the default one?')) return;
+          sendEdit('portrait', 'DELETE', 'c/' + slug + '/portrait');
+        });
+        box.appendChild(rm);
+      }
+    }
+
     function renderFeats() {
       var box = $('[data-hub-feats]'), list = can.write ? pendingFeats(state.feats) : [];
       box.textContent = '';
@@ -755,6 +1037,8 @@
       renderGear(m);
       buildGearForms();
       renderFeats();
+      renderPortraitEdit();
+      checkLastAdd();
       main.hidden = false;
       main.setAttribute('data-hub-ready', '');
     }
@@ -803,8 +1087,9 @@
           state = {
             saved: saved, R: APP.compute(saved), version: r.data.sheetVersion, role: r.data.role,
             name: r.data.name || saved.name || rosterName, feats: r.data.feats,
-            inv: r.data.sheet && r.data.sheet.inventory
+            inv: r.data.sheet && r.data.sheet.inventory, APP: APP, portrait: r.data.portrait || null
           };
+          window.RF_PARTY_PORTRAIT_SET(portraitImg, slug, state.portrait);
         } catch (e) {
           failed('This party sheet could not be read' + (e && e.message ? ': ' + String(e.message).slice(0, 200) : '') +
             '. Ask the DM to restore an earlier version.');

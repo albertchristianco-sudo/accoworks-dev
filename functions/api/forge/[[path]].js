@@ -1,4 +1,8 @@
 import { progressFor, applyProgress, progressChanged, supports } from '../../../src/lib/forge-progress.js';
+import {
+  parseScoreEdit, applyScoreEdit, parseSpellEdit, applySpellEdit, scoreAdjustIn, scoreAdjustProblem,
+  sniffImage, portraitNote, PORTRAIT_MAX_BYTES, PORTRAIT_TYPES,
+} from '../../../src/lib/forge-edits.js';
 
 // Pages Function: the Barovia party's shared Character Forge sheets.
 //
@@ -26,6 +30,18 @@ import { progressFor, applyProgress, progressChanged, supports } from '../../../
 //   POST /api/forge/c/:slug/levelup/:slot/decide  body { status, rev }  DM only
 //        -> { pick, sheetVersion? }  approved writes the pick onto the sheet
 //        (migrations/0004_level_up.sql, 503 until applied)
+//   POST /api/forge/c/:slug/scores         body { expectedVersion, changes: [{ ability, from, to, adjust }] }
+//        character or DM -> { sheetVersion }  (moves sheet.scoreAdjust; applied at once)
+//   POST /api/forge/c/:slug/spells         body { op: add|remove, list, spell }  character or DM
+//        -> { sheetVersion }  (409 while a level-up proposal waits for the DM)
+//   GET  /api/forge/c/:slug/portrait?v=    -> the uploaded image (404: use the default one)
+//   PUT  /api/forge/c/:slug/portrait       raw png/jpeg/webp body  character or DM -> { portrait }
+//   DELETE /api/forge/c/:slug/portrait     character or DM -> { portrait: null }
+//   GET  /api/forge/changes?c=&limit=      -> { changes[] } newest first  DM only
+//        Every edit above writes change_log rows in the same batch as the
+//        change (migrations/0006_player_edits.sql, 503 until applied). The
+//        portrait image is a BLOB in D1 (portraits.image, at most 1 MB); only
+//        GET c/:slug/portrait reads it, so sheet loads and polls stay light.
 //
 // Live play state (migrations/0002_live.sql) stores only what has been used:
 // damage taken, temp HP, slots used per level (Pact Magic as "pact"), hit
@@ -53,6 +69,8 @@ export const LIMITS = {
   // Loot, coin and used-up gear (POST inventory): its own budget, so a busy
   // looting session at one address never blocks sheet saves or level-ups.
   inventoryWrites: { max: 120, windowSeconds: 10 * 60 },
+  // Portrait uploads and removals: up to 1 MB each, so a small budget.
+  portraitWrites: { max: 20, windowSeconds: 10 * 60 },
 };
 
 // Hit die per class (CLASSES[cls].hd in index.html; tests/forge-live.test.mjs
@@ -197,11 +215,15 @@ function route(seg) {
   if (seg.length === 1 && seg[0] === 'party') return { name: 'party', methods: ['GET'] };
   if (seg.length === 1 && seg[0] === 'poll') return { name: 'poll', methods: ['GET'] };
   if (seg.length === 1 && seg[0] === 'initiative') return { name: 'initiative', methods: ['GET', 'POST'] };
+  if (seg.length === 1 && seg[0] === 'changes') return { name: 'changes', methods: ['GET'] };
   if (seg[0] !== 'c' || !SLUG_RE.test(seg[1] || '')) return null;
   if (seg.length === 2) return { name: 'character', slug: seg[1], methods: ['GET'] };
   if (seg.length === 3 && seg[2] === 'live') return { name: 'live', slug: seg[1], methods: ['GET', 'POST'] };
   if (seg.length === 3 && seg[2] === 'sheet') return { name: 'sheet', slug: seg[1], methods: ['PUT'] };
   if (seg.length === 3 && seg[2] === 'inventory') return { name: 'inventory', slug: seg[1], methods: ['POST'] };
+  if (seg.length === 3 && seg[2] === 'scores') return { name: 'scores', slug: seg[1], methods: ['POST'] };
+  if (seg.length === 3 && seg[2] === 'spells') return { name: 'spells', slug: seg[1], methods: ['POST'] };
+  if (seg.length === 3 && seg[2] === 'portrait') return { name: 'portrait', slug: seg[1], methods: ['GET', 'PUT', 'DELETE'] };
   if (seg.length === 4 && seg[2] === 'feat' && SLOT_RE.test(seg[3])) return { name: 'feat', slug: seg[1], slot: seg[3], methods: ['POST'] };
   if (seg.length === 3 && seg[2] === 'levelup') return { name: 'levelup', slug: seg[1], methods: ['GET'] };
   if (seg.length === 4 && seg[2] === 'levelup' && (seg[3] === 'progress' || SLOT_RE.test(seg[3]))) return { name: 'levelup-pick', slug: seg[1], slot: seg[3], methods: ['POST'] };
@@ -292,13 +314,17 @@ function sheetShapeProblem(sheet, level) {
     if (!PROSE_FIELDS.includes(k) && protoNameIn(val)) return `The sheet field ${k} holds a name the Forge cannot use.`;
     let want = k === 'arcanum' ? 'array' : SHEET_SHAPE[k];
     if (!want && LATER_SLOT_FIELD_RE.test(k)) want = k.endsWith('FeatOpts') ? 'object' : 'string';
-    if (!want && (k === 'featNotes' || k === 'featNoteFor')) want = 'object';
+    if (!want && (k === 'featNotes' || k === 'featNoteFor' || k === 'scoreAdjust')) want = 'object';
     if (!want) return `The sheet has a field the Forge does not know (${k.slice(0, 40)}).`;
     if (kindOf(val) !== want) return `The sheet field ${k} must be ${want === 'array' ? 'a list' : want === 'object' ? 'an object' : want}.`;
     if (want === 'array' && val.length > 200) return `The sheet field ${k} is too long.`;
     if (want === 'string' && val.length > 8000) return `The sheet field ${k} is too long.`;
     if (want === 'array' && !NUMBER_ARRAYS.includes(k) && !NESTED[k]) {
       if (!val.every((x) => isText(x))) return `The sheet field ${k} holds an entry of the wrong kind.`;
+    }
+    if (k === 'scoreAdjust') {
+      const p = scoreAdjustProblem(val);
+      if (p) return p;
     }
     const nested = k.endsWith('FeatOpts') ? featOptsOk : NESTED[k];
     if (nested && !nested(val)) return `The sheet field ${k} holds a value the Forge does not use.`;
@@ -501,6 +527,8 @@ async function getParty(DB, role) {
       sheetVersion: r.sheet_version, updatedAt: r.updated_at, pendingChoices: r.pending,
     };
   });
+  const portraits = await portraitVersions(DB);
+  for (const c of characters) c.portrait = portraits[c.slug] || null;
   // Level-up picks waiting for the DM, when migration 0004 is applied.
   try {
     const { results: lp } = await DB.prepare(
@@ -521,7 +549,8 @@ async function getCharacter(DB, role, slug) {
   if (!row) return fail(404, 'No such character.');
   const rows = await featRows(DB, row.id);
   const sheet = await withStatuses(JSON.parse(row.sheet_json), rows);
-  return json({ slug: row.slug, name: row.name, role, sheet, sheetVersion: row.sheet_version, updatedAt: row.updated_at, feats: rows.map(featOut) });
+  const portrait = (await portraitVersions(DB))[row.slug] || null;
+  return json({ slug: row.slug, name: row.name, role, sheet, sheetVersion: row.sheet_version, updatedAt: row.updated_at, feats: rows.map(featOut), portrait });
 }
 
 async function putSheet(DB, role, slug, request) {
@@ -553,23 +582,19 @@ async function saveSheetOnce(DB, role, slug, body, sheet) {
   const id = cur.id, from = cur.sheet_version, version = from + 1;
   const stale = () => DB.prepare('SELECT sheet_version FROM characters WHERE id = ?1').bind(id).first()
     .then((now) => fail(409, 'Someone saved this character after you opened it.', {}, { sheetVersion: now.sheet_version }));
-  if (from !== body.expectedVersion) {
-    // Loot and coin changes (POST inventory) bump the version too. A save
-    // from an older copy still goes through when every version since that
-    // copy changed nothing but the inventory, which the save keeps (below).
-    if (body.expectedVersion > from) return stale();
-    const then = await DB.prepare('SELECT sheet_json FROM sheet_versions WHERE character_id = ?1 AND version = ?2')
-      .bind(id, body.expectedVersion).first();
-    const was = then && withoutInventory(then.sheet_json);
-    if (!was || was !== withoutInventory(cur.sheet_json)) return stale();
-  }
+  // Loot and coin changes (POST inventory) bump the version too. A save
+  // from an older copy still goes through when every version since that
+  // copy changed nothing but the inventory, which the save keeps (below).
+  if (!(await sameSheetSince(DB, cur, body.expectedVersion))) return stale();
   // The inventory is the server's: a save keeps the stored one (it has its
   // own size budget, so it never makes a save too large), and records that
-  // the sheet itself changed at this version.
-  try {
-    const kept = JSON.parse(cur.sheet_json).inventory;
-    if (isObj(kept)) sheet.inventory = { ...kept, base: version };
-  } catch { /* nothing to keep */ }
+  // the sheet itself changed at this version. So are the hub's score
+  // adjustments: only the logged edit route (POST scores) changes them.
+  let kept = {};
+  try { kept = JSON.parse(cur.sheet_json); } catch { /* nothing to keep */ }
+  if (isObj(kept) && isObj(kept.inventory)) sheet.inventory = { ...kept.inventory, base: version };
+  const adjust = scoreAdjustIn(isObj(kept) ? kept.scoreAdjust : null);
+  if (Object.keys(adjust).length) sheet.scoreAdjust = adjust; else delete sheet.scoreAdjust;
   const sheetJson = JSON.stringify(sheet);
   // Players spend improvements on the level-up screen, and the DM approves
   // them there; a save by a character (not the DM) may not change them. The compare-and-swap
@@ -1489,6 +1514,17 @@ async function postInventory(DB, role, actor, slug, request) {
   return fail(409, 'This sheet kept changing. Try again.');
 }
 
+// Is the stored sheet (cur) the one the client loaded at expectedVersion, or
+// has every version since changed only the inventory?
+async function sameSheetSince(DB, cur, expectedVersion) {
+  if (cur.sheet_version === expectedVersion) return true;
+  if (expectedVersion > cur.sheet_version) return false;
+  const then = await DB.prepare('SELECT sheet_json FROM sheet_versions WHERE character_id = ?1 AND version = ?2')
+    .bind(cur.id, expectedVersion).first();
+  const was = then && withoutInventory(then.sheet_json);
+  return !!was && was === withoutInventory(cur.sheet_json);
+}
+
 // The stored sheet as JSON text without its inventory, to tell whether
 // anything but loot and coin changed between two versions.
 function withoutInventory(sheetJson) {
@@ -1497,6 +1533,264 @@ function withoutInventory(sheetJson) {
     if (isObj(s)) delete s.inventory;
     return JSON.stringify(s);
   } catch { return null; }
+}
+
+/* ---------- player edits: scores, spells, portrait (migrations/0006_player_edits.sql) ---------- */
+
+// Until migration 0006 is applied the edit routes say so, and no sheet
+// changes: the change_log insert is in the same batch as the change, so a
+// missing table rolls the whole edit back.
+// Also a portraits table from an earlier draft of 0006, without the image column.
+const EDITS_MISSING_RE = /no such table:?\s*(change_log|portraits)|no such column:?\s*(p\.)?image|table portraits has no column named image/i;
+async function editsGuard(run) {
+  try {
+    return await run();
+  } catch (err) {
+    if (EDITS_MISSING_RE.test(String(err && err.message))) {
+      console.error('forge api: change_log/portraits table missing (apply migrations/0006_player_edits.sql)');
+      return fail(503, 'Player edits are not set up yet: the DM has to apply the player edits migration.');
+    }
+    throw err;
+  }
+}
+
+const actorOf = (role, actor) => (role === 'dm' ? 'dm' : actor);
+const PORTRAIT_VERSION_LEN = 16;
+const portraitVersion = (row) => (row ? String(row.sha256).slice(0, PORTRAIT_VERSION_LEN) : null);
+
+// Portrait versions per slug, for the roster and the sheet; {} until 0006.
+async function portraitVersions(DB) {
+  try {
+    const { results } = await DB.prepare('SELECT c.slug, p.sha256 FROM portraits p JOIN characters c ON c.id = p.character_id').all();
+    return Object.fromEntries(results.map((r) => [r.slug, portraitVersion(r)]));
+  } catch (err) {
+    if (EDITS_MISSING_RE.test(String(err && err.message))) return {};
+    throw err;
+  }
+}
+
+// Writes an edited sheet: compare-and-swap on the version read (and on the
+// level-up proposal, when one is stored), the history row, and one
+// change_log row per entry, all in one batch. Each statement after the
+// first runs only if this edit's own update landed. null when the swap missed.
+async function writeEdit(DB, cur, sheet, log, by, savedBy) {
+  const at = nowIso();
+  const version = cur.sheet_version + 1;
+  if (isObj(sheet.inventory)) sheet.inventory = { ...sheet.inventory, base: version };
+  const { inventory: _inv, ...checked } = sheet;
+  const problem = sheetProblem(checked);
+  if (problem) return fail(409, 'This edit cannot be written onto the sheet: ' + problem);
+  const sheetJson = JSON.stringify(sheet);
+  if (enc.encode(sheetJson).length > LIMITS.maxBodyBytes + 64 * 1024) return fail(413, 'This sheet is too large.');
+  const pickGuard = cur.progress_pick != null ? ' AND progress_pick = ?6' : '';
+  const ours = 'EXISTS (SELECT 1 FROM characters WHERE id = ?1 AND sheet_version = ?2 AND updated_at = ?3 AND sheet_json = ?4)';
+  const update = DB.prepare(`UPDATE characters SET sheet_json = ?1, sheet_version = sheet_version + 1, updated_at = ?2
+    WHERE id = ?3 AND sheet_version = ?4${pickGuard.replace('?6', '?5')} RETURNING sheet_version`);
+  const results = await DB.batch([
+    cur.progress_pick != null
+      ? update.bind(sheetJson, at, cur.id, cur.sheet_version, cur.progress_pick)
+      : update.bind(sheetJson, at, cur.id, cur.sheet_version),
+    DB.prepare(`INSERT INTO sheet_versions (character_id, version, sheet_json, saved_by, created_at)
+      SELECT ?1, ?2, ?4, ?5, ?3 WHERE ${ours}
+      ON CONFLICT(character_id, version) DO NOTHING`).bind(cur.id, version, at, sheetJson, savedBy),
+    ...log.map((e) => DB.prepare(`INSERT INTO change_log (character_id, actor, field, old_value, new_value, note, created_at)
+      SELECT ?1, ?5, ?6, ?7, ?8, ?9, ?3 WHERE ${ours}`)
+      .bind(cur.id, version, at, sheetJson, by, e.field, e.oldValue, e.newValue, e.note || '')),
+  ]);
+  if (!(results[0].results || []).length) return null;
+  return json({ slug: cur.slug, sheetVersion: version, updatedAt: at });
+}
+
+async function readSheetRow(DB, slug) {
+  const cur = await DB.prepare('SELECT * FROM characters WHERE slug = ?1').bind(slug).first();
+  if (!cur) return { error: fail(404, 'No such character.') };
+  let sheet;
+  try { sheet = JSON.parse(cur.sheet_json); } catch { sheet = null; }
+  if (!isObj(sheet)) return { error: fail(409, 'This sheet cannot be read. Ask the DM to restore an earlier version.') };
+  return { cur, sheet };
+}
+
+async function postScores(DB, role, actor, slug, request) {
+  const { body, error } = await readBody(request);
+  if (error) return error;
+  const parsed = parseScoreEdit(body);
+  if (parsed.error) return fail(400, parsed.error);
+  const { expectedVersion, changes } = parsed.edit;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const { cur, sheet, error: bad } = await readSheetRow(DB, slug);
+    if (bad) return bad;
+    // "from" is what the page computed from the sheet it loaded: the edit
+    // applies only to that sheet (loot changes since then do not count).
+    if (!(await sameSheetSince(DB, cur, expectedVersion))) {
+      return fail(409, 'This sheet changed after you opened it. Reload and edit again.', {}, { sheetVersion: cur.sheet_version });
+    }
+    const done = applyScoreEdit(sheet, changes);
+    if (done.error) return fail(done.status, done.error, {}, { sheetVersion: cur.sheet_version });
+    const res = await writeEdit(DB, cur, done.sheet, done.log, actorOf(role, actor), role);
+    if (res) return res;
+  }
+  return fail(409, 'This sheet kept changing. Reload and try again.');
+}
+
+async function postSpells(DB, role, actor, slug, request) {
+  const { body, error } = await readBody(request);
+  if (error) return error;
+  const parsed = parseSpellEdit(body);
+  if (parsed.error) return fail(400, parsed.error);
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const { cur, sheet, error: bad } = await readSheetRow(DB, slug);
+    if (bad) return bad;
+    // A level-up proposal was planned against the current lists: they stay
+    // as they are until the DM decides (writeEdit also swaps on it).
+    let pick = {};
+    try { pick = JSON.parse(cur.progress_pick || '{}'); } catch { /* none */ }
+    if (isObj(pick) && pick.status === 'pending') {
+      return fail(409, 'A level-up is waiting for the DM. Spell edits open again once the DM decides.');
+    }
+    const done = applySpellEdit(sheet, parsed.edit);
+    if (done.error) return fail(done.status, done.error, {}, { sheetVersion: cur.sheet_version });
+    const res = await writeEdit(DB, cur, done.sheet, done.log, actorOf(role, actor), role);
+    if (res) return res;
+  }
+  return fail(409, 'This sheet kept changing. Reload and try again.');
+}
+
+const PORTRAIT_HEADERS = {
+  'x-content-type-options': 'nosniff',
+  'content-security-policy': "default-src 'none'; sandbox",
+  'cross-origin-resource-policy': 'same-site',
+  'x-robots-tag': 'noindex, nofollow',
+};
+
+// A BLOB as D1 hands it back (ArrayBuffer, a typed array, or an array of
+// byte numbers, depending on the runtime) as a Uint8Array.
+function blobBytes(v) {
+  if (v instanceof Uint8Array) return v;
+  if (v instanceof ArrayBuffer) return new Uint8Array(v);
+  if (ArrayBuffer.isView(v)) return new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
+  if (Array.isArray(v)) return Uint8Array.from(v);
+  return null;
+}
+
+// The only route that reads the image bytes.
+async function getPortrait(DB, slug, url) {
+  const row = await DB.prepare(
+    'SELECT p.content_type, p.sha256, p.image FROM portraits p JOIN characters c ON c.id = p.character_id WHERE c.slug = ?1',
+  ).bind(slug).first();
+  if (!row) return fail(404, 'No uploaded portrait.');
+  const bytes = blobBytes(row.image);
+  // A row that exists but cannot be served is a server fault, said loudly.
+  if (!bytes || !bytes.length || !PORTRAIT_TYPES[row.content_type]) {
+    console.error('forge api: stored portrait unreadable', slug, typeof row.image);
+    return fail(500, 'This portrait could not be read.');
+  }
+  const current = new URL(url).searchParams.get('v') === portraitVersion(row);
+  return new Response(bytes, {
+    status: 200,
+    headers: {
+      ...PORTRAIT_HEADERS,
+      // The type the server found in the bytes at upload, never the client's.
+      'content-type': row.content_type,
+      'content-disposition': `inline; filename="portrait.${PORTRAIT_TYPES[row.content_type]}"`,
+      'content-length': String(bytes.length),
+      // A versioned address never changes; anything else is checked each time.
+      'cache-control': current ? 'public, max-age=31536000, immutable' : 'no-cache',
+    },
+  });
+}
+
+// The request body as bytes, or null once it passes max.
+async function readCapped(request, max) {
+  if (!request.body) return new Uint8Array(0);
+  const reader = request.body.getReader();
+  const parts = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.length;
+    if (size > max) { await reader.cancel().catch(() => {}); return null; }
+    parts.push(value);
+  }
+  const out = new Uint8Array(size);
+  let at = 0;
+  for (const part of parts) { out.set(part, at); at += part.length; }
+  return out;
+}
+
+const hex = (u8) => [...u8].map((b) => b.toString(16).padStart(2, '0')).join('');
+
+const portraitTooLarge = () => fail(413, `A portrait can be at most ${PORTRAIT_MAX_BYTES / 1024 / 1024} MB.`);
+
+// The current portrait as the change log describes it (portraitNote in
+// src/lib/forge-edits.js, same text), read inside the batch that replaces it.
+const PORTRAIT_NOTE_SQL = `COALESCE((SELECT content_type || ', ' || MAX(1, CAST(ROUND(bytes / 1024.0) AS INTEGER)) || ' KB, sha256 ' || substr(sha256, 1, 16)
+  FROM portraits WHERE character_id = ?1), 'default portrait')`;
+
+async function putPortrait(DB, role, actor, slug, request) {
+  const declared = Number(request.headers.get('content-length') || 0);
+  if (declared > PORTRAIT_MAX_BYTES) return portraitTooLarge();
+  // Read with a cap, so a body without a length (chunked) cannot run past it.
+  const bytes = await readCapped(request, PORTRAIT_MAX_BYTES);
+  if (!bytes) return portraitTooLarge();
+  if (!bytes.length) return fail(400, 'Send the image as the request body.');
+  const type = sniffImage(bytes);
+  if (!type) return fail(415, 'A portrait must be a PNG, JPEG or WebP image.');
+  const cur = await DB.prepare('SELECT id FROM characters WHERE slug = ?1').bind(slug).first();
+  if (!cur) return fail(404, 'No such character.');
+  const sha = hex(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)));
+  const meta = { content_type: type, bytes: bytes.length, sha256: sha };
+  const at = nowIso();
+  // One batch: the log row (naming the portrait it replaces, read in the
+  // same transaction, so racing uploads each log what they really replaced)
+  // and the image row itself. One row per character, so a replaced image
+  // goes with it; nothing is left behind.
+  await DB.batch([
+    DB.prepare(`INSERT INTO change_log (character_id, actor, field, old_value, new_value, note, created_at)
+      VALUES (?1, ?2, 'portrait', ${PORTRAIT_NOTE_SQL}, ?3, 'uploaded', ?4)`)
+      .bind(cur.id, actorOf(role, actor), portraitNote(meta), at),
+    DB.prepare(`INSERT INTO portraits (character_id, content_type, bytes, sha256, image, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+      ON CONFLICT(character_id) DO UPDATE SET content_type = excluded.content_type, bytes = excluded.bytes,
+        sha256 = excluded.sha256, image = excluded.image, updated_at = excluded.updated_at`)
+      .bind(cur.id, type, bytes.length, sha, bytes, at),
+  ]);
+  return json({ slug, portrait: { v: portraitVersion(meta), type, bytes: bytes.length } });
+}
+
+async function deletePortrait(DB, role, actor, slug) {
+  const cur = await DB.prepare('SELECT id FROM characters WHERE slug = ?1').bind(slug).first();
+  if (!cur) return fail(404, 'No such character.');
+  const old = await DB.prepare('SELECT content_type, bytes, sha256 FROM portraits WHERE character_id = ?1').bind(cur.id).first();
+  if (!old) return fail(404, 'This character already has the default portrait.');
+  // Delete only the portrait read above (same hash), with its log row: a
+  // racing upload in between makes this a 409, not a silent removal.
+  const [, gone] = await DB.batch([
+    DB.prepare(`INSERT INTO change_log (character_id, actor, field, old_value, new_value, note, created_at)
+      SELECT ?1, ?2, 'portrait', ?3, ?4, 'removed', ?5 WHERE EXISTS (SELECT 1 FROM portraits WHERE character_id = ?1 AND sha256 = ?6)`)
+      .bind(cur.id, actorOf(role, actor), portraitNote(old), portraitNote(null), nowIso(), old.sha256),
+    DB.prepare('DELETE FROM portraits WHERE character_id = ?1 AND sha256 = ?2 RETURNING character_id').bind(cur.id, old.sha256),
+  ]);
+  if (!(gone.results || []).length) return fail(409, 'The portrait changed while you removed it. Reload and try again.');
+  return json({ slug, portrait: null });
+}
+
+async function getChanges(DB, url) {
+  const q = new URL(url).searchParams;
+  const slug = q.get('c');
+  if (slug !== null && !SLUG_RE.test(slug)) return fail(400, 'c must be a character slug.');
+  const limitText = q.get('limit');
+  const limit = limitText === null ? 100 : Number(limitText);
+  if (!/^\d{1,3}$/.test(limitText ?? '100') || limit < 1 || limit > 200) return fail(400, 'limit must be a whole number from 1 to 200.');
+  const { results } = await DB.prepare(
+    `SELECT l.*, c.slug, c.name FROM change_log l JOIN characters c ON c.id = l.character_id
+     WHERE (?1 IS NULL OR c.slug = ?1) ORDER BY l.id DESC LIMIT ?2`,
+  ).bind(slug, limit).all();
+  return json({
+    changes: results.map((r) => ({
+      id: r.id, slug: r.slug, name: r.name, actor: r.actor, field: r.field,
+      oldValue: r.old_value, newValue: r.new_value, note: r.note, at: r.created_at,
+    })),
+  });
 }
 
 /* ---------- initiative (migrations/0003_initiative.sql) ---------- */
@@ -1566,6 +1860,8 @@ export async function onRequest(context) {
       if (!actor || actor !== r.slug) return fail(403, 'Select this character before making changes.');
     }
 
+    if (r.name === 'changes' && role !== 'dm') return fail(403, 'Only the DM can read the change log.');
+
     // A level-up screen is the character's own: only that character or the DM
     // reads it (its picks), as only they can write it.
     if (r.name === 'levelup' && role !== 'dm' && actor !== r.slug) return fail(403, 'Select this character to see its level-up.');
@@ -1580,7 +1876,8 @@ export async function onRequest(context) {
     const who = await clientKey(request);
     const [bucket, limit] = request.method === 'GET' ? ['read', LIMITS.reads]
       : r.name === 'live' || r.name === 'initiative' ? ['live', LIMITS.liveWrites]
-      : r.name === 'inventory' ? ['inventory', LIMITS.inventoryWrites] : ['write', LIMITS.writes];
+      : r.name === 'inventory' ? ['inventory', LIMITS.inventoryWrites]
+      : r.name === 'portrait' ? ['portrait', LIMITS.portraitWrites] : ['write', LIMITS.writes];
     const used = await hit(DB, bucket, who, limit.windowSeconds);
     if (used && used.count > limit.max) return tooMany(used.reset_at - nowSec());
 
@@ -1601,6 +1898,17 @@ export async function onRequest(context) {
     if (r.name === 'levelup-decide') return await levelUpGuard(() => decideLevelUp(DB, r.slug, r.slot, request));
     if (r.name === 'sheet') return await putSheet(DB, role, r.slug, request);
     if (r.name === 'inventory') return await postInventory(DB, role, actor, r.slug, request);
+    if (r.name === 'scores') return await editsGuard(() => postScores(DB, role, actor, r.slug, request));
+    if (r.name === 'spells') return await editsGuard(() => postSpells(DB, role, actor, r.slug, request));
+    if (r.name === 'changes') return await editsGuard(() => getChanges(DB, request.url));
+    if (r.name === 'portrait') {
+      // Before migration 0006 a read is just "no upload" (the page shows the default).
+      if (request.method === 'GET') {
+        return await editsGuard(() => getPortrait(DB, r.slug, request.url)).then((res) => (res.status === 503 ? fail(404, 'No uploaded portrait.') : res));
+      }
+      if (request.method === 'PUT') return await editsGuard(() => putPortrait(DB, role, actor, r.slug, request));
+      return await editsGuard(() => deletePortrait(DB, role, actor, r.slug));
+    }
     return await postFeat(DB, r.slug, r.slot, request);
   } catch (err) {
     console.error('forge api: request failed', err && err.message);

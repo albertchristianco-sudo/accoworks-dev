@@ -110,6 +110,22 @@
         </details>
       </div>
     </section>
+    <section aria-label="Change log" data-changes hidden>
+      <h2>Change log <span>Player edits</span></h2>
+      <p class="muted">Scores, spells and portraits players changed on their play sheets, newest first.</p>
+      <div class="row">
+        <label class="muted" for="changes-filter">Character</label>
+        <select id="changes-filter" data-changes-filter>
+          <option value="">Everyone</option>
+          <option value="karne-blackbeard">Karne</option><option value="baldwin-eisenstrom">Baldwin</option>
+          <option value="erwin-eisenstrom">Erwin</option><option value="eldrad-eldradsson">Eldrad</option>
+          <option value="kaelen-nightshade">Kaelen</option><option value="silas-crane">Silas</option>
+        </select>
+        <button type="button" data-changes-refresh>Refresh</button>
+      </div>
+      <p data-changes-msg class="muted" role="status" aria-live="polite"></p>
+      <ol data-changes-list></ol>
+    </section>
     <footer class="muted">Updates every few seconds</footer>
   </div>
 </div>

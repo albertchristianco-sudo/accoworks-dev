@@ -107,16 +107,34 @@
   window.RF_PARTY_HEALTH = health;
 
   // Both views use the canonical roster slug. The adjacent heading names the hero.
-  function portrait(slug) {
-    return el('img', { class: 'portrait', src: new URL('party/' + slug + '.webp', BASE).href, alt: '' });
+  // v is the uploaded portrait's version (GET party / c/<slug> portrait): its
+  // address changes with every upload, so a browser never shows a stale one.
+  // Without one, or when it fails to load, the default portrait shows.
+  function portraitSrc(slug, v) {
+    if (!SLUG_RE.test(slug)) return '';
+    if (typeof v === 'string' && /^[0-9a-f]{16}$/.test(v)) return API + 'c/' + slug + '/portrait?v=' + v;
+    return new URL('party/' + slug + '.webp', BASE).href;
+  }
+  var brokenPortrait = {};
+  function setPortrait(img, slug, v) {
+    var fallback = portraitSrc(slug, null), src = portraitSrc(slug, v);
+    /* An upload that failed to load once stays on the default, no retry loop. */
+    if (brokenPortrait[src]) src = fallback;
+    img.onerror = src === fallback ? null : function () { img.onerror = null; brokenPortrait[src] = true; img.src = fallback; };
+    if (!img.getAttribute || img.getAttribute('src') !== src) img.src = src;
+    return img;
+  }
+  function portrait(slug, v) {
+    return setPortrait(el('img', { class: 'portrait', alt: '', 'data-portrait': slug }), slug, v);
   }
   window.RF_PARTY_PORTRAIT = portrait;
+  window.RF_PARTY_PORTRAIT_SET = setPortrait;
 
   function signed(value) { return value >= 0 ? '+' + value : String(value); }
 
-  function buildReference(slug, name, R) {
+  function buildReference(slug, name, R, portraitV) {
     var hero = el('header', { class: 'party-hero' });
-    hero.appendChild(portrait(slug));
+    hero.appendChild(portrait(slug, portraitV));
     var title = el('div');
     title.appendChild(el('span', { class: 'caption' }, 'Level ' + R.level + ' · ' + R.species + ' ' + R.cls));
     title.appendChild(el('h1', {}, name));
@@ -197,7 +215,9 @@
     var init = { method: method, headers: {}, cache: 'no-store' };
     if (actor) init.headers['x-forge-actor'] = actor;
     if (background) init.headers['x-forge-poll'] = '1';
-    if (body !== undefined) { init.headers['content-type'] = 'application/json'; init.body = JSON.stringify(body); }
+    /* A Blob (a portrait) goes as raw bytes; the server reads its type from them. */
+    if (typeof Blob !== 'undefined' && body instanceof Blob) { init.headers['content-type'] = body.type || 'application/octet-stream'; init.body = body; }
+    else if (body !== undefined) { init.headers['content-type'] = 'application/json'; init.body = JSON.stringify(body); }
     return fetch(API + path, init).then(function (res) {
       return res.json().catch(function () { return {}; }).then(function (data) { return { status: res.status, data: data }; });
     });
@@ -655,7 +675,7 @@
     function showSheet() {
       document.body.classList.add('party-open');
       var expanded = reference.querySelector('details[open]');
-      var parts = buildReference(slug, state.name, APP.compute(state.saved));
+      var parts = buildReference(slug, state.name, APP.compute(state.saved), state.portrait);
       reference.replaceChildren(parts[0], parts[1]);
       if (expanded) reference.querySelector('details').open = true;
       titleEl.textContent = 'Character Forge';
@@ -715,6 +735,7 @@
         return false;
       }
       state.version = data.sheetVersion; state.role = data.role; state.feats = data.feats || []; state.name = data.name || slug;
+      state.portrait = data.portrait || null;
       state.baseline = snapshot();
       state.saved = JSON.parse(JSON.stringify(APP.getState()));
       state.loaded = true;
@@ -965,6 +986,8 @@
       if (r.status !== 200) return;
       r.data.characters.forEach(function (c) {
         if (!SLUG_RE.test(c.slug)) return;
+        var img = list.querySelector('[data-slug="' + c.slug + '"] img[data-portrait]');
+        if (img) setPortrait(img, c.slug, c.portrait);
         var meta = list.querySelector('[data-slug="' + c.slug + '"] [data-roster-meta]');
         if (!meta) return;
         var line = 'Level ' + c.level + ' ' + c.cls + (c.subclass ? ' · ' + c.subclass : '');

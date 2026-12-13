@@ -30,6 +30,8 @@
       <span class="caption" data-hub-level>Play sheet</span>
       <h1 data-hub-name>Character</h1>
       <dl class="locked" data-hub-locked aria-label="Build choices, locked on the play sheet"></dl>
+      <div class="portrait-edit" data-hub-portrait-edit hidden></div>
+      <p class="edit-msg" data-hub-portrait-msg role="status" aria-live="polite"></p>
     </div>
   </header>
 
@@ -62,6 +64,8 @@
       <section id="abilities" class="hub-sec" aria-labelledby="h-abilities">
         <h2 id="h-abilities">Abilities &amp; saving throws</h2>
         <div class="hub-abilities" data-hub-abilities></div>
+        <div class="edit-bar" data-hub-score-bar hidden></div>
+        <p class="edit-msg" data-hub-score-msg role="status" aria-live="polite"></p>
         <p class="muted small">◆ Proficient</p>
       </section>
 
@@ -74,6 +78,9 @@
         <h2 id="h-spells">Spells</h2>
         <div class="hub-slots party-table" data-hub-slots></div>
         <div data-hub-spells></div>
+        <div class="edit-bar" data-hub-spell-bar hidden></div>
+        <p class="edit-msg" data-hub-spell-msg role="status" aria-live="polite"></p>
+        <div class="spell-edit" data-hub-spell-edit hidden></div>
       </section>
 
       <section id="skills" class="hub-sec" aria-labelledby="h-skills">
