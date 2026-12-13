@@ -19,14 +19,16 @@ CREATE TABLE IF NOT EXISTS change_log (
 CREATE INDEX IF NOT EXISTS change_log_newest ON change_log (id DESC);
 CREATE INDEX IF NOT EXISTS change_log_character ON change_log (character_id, id DESC);
 
--- The uploaded portrait per character: the image itself lives in R2
--- (binding FORGE_PORTRAITS) under object_key; this row decides which one is
--- shown, so a portrait appears only together with its change_log row.
+-- The uploaded portrait per character, image bytes included (a BLOB of at
+-- most 1 MB, well inside D1's 2,000,000-byte row limit). Kept apart from
+-- characters.sheet_json and the characters row, so sheet loads and polls
+-- never read it: only GET /api/forge/c/:slug/portrait selects image. The
+-- row is written in the same batch as its change_log row.
 CREATE TABLE IF NOT EXISTS portraits (
   character_id INTEGER PRIMARY KEY REFERENCES characters(id),
-  object_key   TEXT    NOT NULL,
   content_type TEXT    NOT NULL CHECK (content_type IN ('image/png', 'image/jpeg', 'image/webp')),
-  bytes        INTEGER NOT NULL CHECK (bytes > 0),
+  bytes        INTEGER NOT NULL CHECK (bytes BETWEEN 1 AND 1048576),
   sha256       TEXT    NOT NULL CHECK (length(sha256) = 64),
+  image        BLOB    NOT NULL CHECK (typeof(image) = 'blob' AND length(image) BETWEEN 1 AND 1048576),
   updated_at   TEXT    NOT NULL
 );

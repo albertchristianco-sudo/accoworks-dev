@@ -964,7 +964,7 @@
 
     /* The portrait: shrunk in the browser (at most 768 px, WebP or JPEG)
        before upload; the server checks the bytes again and is the authority. */
-    var PORTRAIT_TYPES = ['image/png', 'image/jpeg', 'image/webp'], PORTRAIT_MAX = 2.5 * 1024 * 1024;
+    var PORTRAIT_TYPES = ['image/png', 'image/jpeg', 'image/webp'], PORTRAIT_MAX = 1024 * 1024;
     function shrink(file) {
       return new Promise(function (resolve) {
         var url = URL.createObjectURL(file), img = new Image();
@@ -999,7 +999,7 @@
         editSay('portrait', 'Preparing…');
         shrink(f).then(function (b) {
           var blob = b || f;
-          if (blob.size > PORTRAIT_MAX) { editSay('portrait', 'That image is too large (at most 2.5 MB).', true); return; }
+          if (blob.size > PORTRAIT_MAX) { editSay('portrait', 'That image is still too large after shrinking (at most 1 MB). Try a smaller picture.', true); return; }
           sendEdit('portrait', 'PUT', 'c/' + slug + '/portrait', blob);
         });
       });

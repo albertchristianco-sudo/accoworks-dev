@@ -40,7 +40,8 @@ import {
 //   GET  /api/forge/changes?c=&limit=      -> { changes[] } newest first  DM only
 //        Every edit above writes change_log rows in the same batch as the
 //        change (migrations/0006_player_edits.sql, 503 until applied). The
-//        portrait image lives in R2 (binding FORGE_PORTRAITS; 503 without it).
+//        portrait image is a BLOB in D1 (portraits.image, at most 1 MB); only
+//        GET c/:slug/portrait reads it, so sheet loads and polls stay light.
 //
 // Live play state (migrations/0002_live.sql) stores only what has been used:
 // damage taken, temp HP, slots used per level (Pact Magic as "pact"), hit
@@ -68,7 +69,7 @@ export const LIMITS = {
   // Loot, coin and used-up gear (POST inventory): its own budget, so a busy
   // looting session at one address never blocks sheet saves or level-ups.
   inventoryWrites: { max: 120, windowSeconds: 10 * 60 },
-  // Portrait uploads and removals: a few MB each, so a small budget.
+  // Portrait uploads and removals: up to 1 MB each, so a small budget.
   portraitWrites: { max: 20, windowSeconds: 10 * 60 },
 };
 
@@ -1660,20 +1661,33 @@ const PORTRAIT_HEADERS = {
   'x-robots-tag': 'noindex, nofollow',
 };
 
-async function getPortrait(DB, bucket, slug, url) {
-  const row = await DB.prepare('SELECT p.* FROM portraits p JOIN characters c ON c.id = p.character_id WHERE c.slug = ?1').bind(slug).first();
+// A BLOB as D1 hands it back (ArrayBuffer, a typed array, or an array of
+// byte numbers, depending on the runtime) as a Uint8Array.
+function blobBytes(v) {
+  if (v instanceof Uint8Array) return v;
+  if (v instanceof ArrayBuffer) return new Uint8Array(v);
+  if (ArrayBuffer.isView(v)) return new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
+  if (Array.isArray(v)) return Uint8Array.from(v);
+  return null;
+}
+
+// The only route that reads the image bytes.
+async function getPortrait(DB, slug, url) {
+  const row = await DB.prepare(
+    'SELECT p.content_type, p.sha256, p.image FROM portraits p JOIN characters c ON c.id = p.character_id WHERE c.slug = ?1',
+  ).bind(slug).first();
   const none = () => fail(404, 'No uploaded portrait.');
-  if (!row || !bucket || !PORTRAIT_TYPES[row.content_type]) return none();
-  const obj = await bucket.get(row.object_key);
-  if (!obj) return none();
+  const bytes = row && blobBytes(row.image);
+  if (!row || !bytes || !bytes.length || !PORTRAIT_TYPES[row.content_type]) return none();
   const current = new URL(url).searchParams.get('v') === portraitVersion(row);
-  return new Response(obj.body, {
+  return new Response(bytes, {
     status: 200,
     headers: {
       ...PORTRAIT_HEADERS,
       // The type the server found in the bytes at upload, never the client's.
       'content-type': row.content_type,
       'content-disposition': `inline; filename="portrait.${PORTRAIT_TYPES[row.content_type]}"`,
+      'content-length': String(bytes.length),
       // A versioned address never changes; anything else is checked each time.
       'cache-control': current ? 'public, max-age=31536000, immutable' : 'no-cache',
     },
@@ -1701,59 +1715,50 @@ async function readCapped(request, max) {
 
 const hex = (u8) => [...u8].map((b) => b.toString(16).padStart(2, '0')).join('');
 
-async function putPortrait(DB, bucket, role, actor, slug, request) {
-  if (!bucket) {
-    console.error('forge api: FORGE_PORTRAITS R2 binding missing');
-    return fail(503, 'Portrait uploads are not set up yet: the portrait storage (R2 bucket) is missing.');
-  }
+const portraitTooLarge = () => fail(413, `A portrait can be at most ${PORTRAIT_MAX_BYTES / 1024 / 1024} MB.`);
+
+// The current portrait as the change log describes it (portraitNote in
+// src/lib/forge-edits.js, same text), read inside the batch that replaces it.
+const PORTRAIT_NOTE_SQL = `COALESCE((SELECT content_type || ', ' || MAX(1, CAST(ROUND(bytes / 1024.0) AS INTEGER)) || ' KB, sha256 ' || substr(sha256, 1, 16)
+  FROM portraits WHERE character_id = ?1), 'default portrait')`;
+
+async function putPortrait(DB, role, actor, slug, request) {
   const declared = Number(request.headers.get('content-length') || 0);
-  if (declared > PORTRAIT_MAX_BYTES) return fail(413, `A portrait can be at most ${Math.round(PORTRAIT_MAX_BYTES / 1024 / 1024 * 10) / 10} MB.`);
+  if (declared > PORTRAIT_MAX_BYTES) return portraitTooLarge();
   // Read with a cap, so a body without a length (chunked) cannot run past it.
   const bytes = await readCapped(request, PORTRAIT_MAX_BYTES);
-  if (!bytes) return fail(413, `A portrait can be at most ${Math.round(PORTRAIT_MAX_BYTES / 1024 / 1024 * 10) / 10} MB.`);
+  if (!bytes) return portraitTooLarge();
   if (!bytes.length) return fail(400, 'Send the image as the request body.');
   const type = sniffImage(bytes);
   if (!type) return fail(415, 'A portrait must be a PNG, JPEG or WebP image.');
-  const cur = await DB.prepare('SELECT id, slug FROM characters WHERE slug = ?1').bind(slug).first();
+  const cur = await DB.prepare('SELECT id FROM characters WHERE slug = ?1').bind(slug).first();
   if (!cur) return fail(404, 'No such character.');
-  const old = await DB.prepare('SELECT * FROM portraits WHERE character_id = ?1').bind(cur.id).first();
   const sha = hex(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)));
-  const key = `portraits/${slug}/${sha}`;
   const meta = { content_type: type, bytes: bytes.length, sha256: sha };
-  // The image goes up under its own hash first; the D1 batch then makes it
-  // the shown one together with its log row. A failed batch leaves only an
-  // unused object, never a portrait without a log row.
-  await bucket.put(key, bytes, { httpMetadata: { contentType: type } });
   const at = nowIso();
-  const shownKey = async () => ((await DB.prepare('SELECT object_key FROM portraits WHERE character_id = ?1').bind(cur.id).first()) || {}).object_key;
-  try {
-    await DB.batch([
+  // One batch: the log row (naming the portrait it replaces, read in the
+  // same transaction, so racing uploads each log what they really replaced)
+  // and the image row itself. One row per character, so a replaced image
+  // goes with it; nothing is left behind.
+  await DB.batch([
     DB.prepare(`INSERT INTO change_log (character_id, actor, field, old_value, new_value, note, created_at)
-      VALUES (?1, ?2, 'portrait', ?3, ?4, 'uploaded', ?5)`).bind(cur.id, actorOf(role, actor), portraitNote(old), portraitNote(meta), at),
-    DB.prepare(`INSERT INTO portraits (character_id, object_key, content_type, bytes, sha256, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-      ON CONFLICT(character_id) DO UPDATE SET object_key = excluded.object_key, content_type = excluded.content_type,
-        bytes = excluded.bytes, sha256 = excluded.sha256, updated_at = excluded.updated_at`)
-      .bind(cur.id, key, type, bytes.length, sha, at),
-    ]);
-  } catch (err) {
-    // Not shown, so not kept (unless another upload of the same image is).
-    if ((await shownKey().catch(() => key)) !== key) await bucket.delete(key).catch(() => {});
-    throw err;
-  }
-  // The replaced image goes, unless a racing upload made it the shown one
-  // again; this one goes too if a racing upload replaced it in between.
-  const shown = await shownKey();
-  if (old && old.object_key !== key && shown !== old.object_key) await bucket.delete(old.object_key).catch(() => {});
-  if (shown !== key) await bucket.delete(key).catch(() => {});
+      VALUES (?1, ?2, 'portrait', ${PORTRAIT_NOTE_SQL}, ?3, 'uploaded', ?4)`)
+      .bind(cur.id, actorOf(role, actor), portraitNote(meta), at),
+    DB.prepare(`INSERT INTO portraits (character_id, content_type, bytes, sha256, image, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+      ON CONFLICT(character_id) DO UPDATE SET content_type = excluded.content_type, bytes = excluded.bytes,
+        sha256 = excluded.sha256, image = excluded.image, updated_at = excluded.updated_at`)
+      .bind(cur.id, type, bytes.length, sha, bytes, at),
+  ]);
   return json({ slug, portrait: { v: portraitVersion(meta), type, bytes: bytes.length } });
 }
 
-async function deletePortrait(DB, bucket, role, actor, slug) {
+async function deletePortrait(DB, role, actor, slug) {
   const cur = await DB.prepare('SELECT id FROM characters WHERE slug = ?1').bind(slug).first();
   if (!cur) return fail(404, 'No such character.');
-  const old = await DB.prepare('SELECT * FROM portraits WHERE character_id = ?1').bind(cur.id).first();
+  const old = await DB.prepare('SELECT content_type, bytes, sha256 FROM portraits WHERE character_id = ?1').bind(cur.id).first();
   if (!old) return fail(404, 'This character already has the default portrait.');
-  // Delete only the row read above (same hash), with its log row.
+  // Delete only the portrait read above (same hash), with its log row: a
+  // racing upload in between makes this a 409, not a silent removal.
   const [, gone] = await DB.batch([
     DB.prepare(`INSERT INTO change_log (character_id, actor, field, old_value, new_value, note, created_at)
       SELECT ?1, ?2, 'portrait', ?3, ?4, 'removed', ?5 WHERE EXISTS (SELECT 1 FROM portraits WHERE character_id = ?1 AND sha256 = ?6)`)
@@ -1761,7 +1766,6 @@ async function deletePortrait(DB, bucket, role, actor, slug) {
     DB.prepare('DELETE FROM portraits WHERE character_id = ?1 AND sha256 = ?2 RETURNING character_id').bind(cur.id, old.sha256),
   ]);
   if (!(gone.results || []).length) return fail(409, 'The portrait changed while you removed it. Reload and try again.');
-  if (bucket) await bucket.delete(old.object_key).catch(() => {});
   return json({ slug, portrait: null });
 }
 
@@ -1893,12 +1897,12 @@ export async function onRequest(context) {
     if (r.name === 'spells') return await editsGuard(() => postSpells(DB, role, actor, r.slug, request));
     if (r.name === 'changes') return await editsGuard(() => getChanges(DB, request.url));
     if (r.name === 'portrait') {
-      const bucket = env.FORGE_PORTRAITS || null;
+      // Before migration 0006 a read is just "no upload" (the page shows the default).
       if (request.method === 'GET') {
-        return await editsGuard(() => getPortrait(DB, bucket, r.slug, request.url)).then((res) => (res.status === 503 ? fail(404, 'No uploaded portrait.') : res));
+        return await editsGuard(() => getPortrait(DB, r.slug, request.url)).then((res) => (res.status === 503 ? fail(404, 'No uploaded portrait.') : res));
       }
-      if (request.method === 'PUT') return await editsGuard(() => putPortrait(DB, bucket, role, actor, r.slug, request));
-      return await editsGuard(() => deletePortrait(DB, bucket, role, actor, r.slug));
+      if (request.method === 'PUT') return await editsGuard(() => putPortrait(DB, role, actor, r.slug, request));
+      return await editsGuard(() => deletePortrait(DB, role, actor, r.slug));
     }
     return await postFeat(DB, r.slug, r.slot, request);
   } catch (err) {

@@ -1,7 +1,7 @@
 // Player edits on the play-sheet hub: ability scores, spells and portrait,
 // applied at once and recorded in the DM's change log (migrations/0006).
-// The API runs against the in-memory D1 (real migrations, real seed) and a
-// small in-memory R2 bucket.
+// The API runs against the in-memory D1 (real migrations, real seed); the
+// portrait image is a BLOB in D1 (portraits.image), no other storage.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -20,30 +20,12 @@ const DM = 'dm';
 
 /* ---------- fakes ---------- */
 
-function fakeR2() {
-  const store = new Map();
-  return {
-    store,
-    async put(key, value, opts = {}) {
-      store.set(key, { bytes: new Uint8Array(value), httpMetadata: opts.httpMetadata || {} });
-      return { key };
-    },
-    async get(key) {
-      const o = store.get(key);
-      if (!o) return null;
-      return { body: new Blob([o.bytes]).stream(), httpMetadata: o.httpMetadata, size: o.bytes.length };
-    },
-    async delete(key) { store.delete(key); },
-  };
-}
-
-function setup({ r2 = true } = {}) {
+function setup() {
   const DB = createD1();
   DB.raw.exec(buildSeedSQL());
-  const env = { DB };
-  if (r2) env.FORGE_PORTRAITS = fakeR2();
-  return env;
+  return { DB };
 }
+const portraitCount = (env) => env.DB.raw.prepare('SELECT COUNT(*) AS n FROM portraits').get().n;
 
 let ip = 0;
 async function call(env, method, path, { actor, body, raw, headers = {} } = {}) {
@@ -102,7 +84,7 @@ test('sniffImage knows png, jpeg and webp by their bytes and nothing else', () =
     new Uint8Array(0),
     Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0b, 0, 0, 0, 0]), // one byte off
   ]) assert.equal(sniffImage(bad), null);
-  assert.ok(PORTRAIT_MAX_BYTES >= 2 * 1024 * 1024 && PORTRAIT_MAX_BYTES <= 3 * 1024 * 1024);
+  assert.equal(PORTRAIT_MAX_BYTES, 1024 * 1024, 'the D1 cap (AC, follow-up on PR #40)');
 });
 
 /* ---------- spell data ---------- */
@@ -423,7 +405,7 @@ test('portrait validation goes by the bytes: svg, html and lies about the type a
   const up = await putPortrait(env, PLAYER, PLAYER, WEBP, 'image/png');
   assert.equal(up.status, 200);
   assert.equal((await call(env, 'GET', `/c/${PLAYER}/portrait`)).headers.get('content-type'), 'image/webp');
-  assert.equal(env.FORGE_PORTRAITS.store.size, 1);
+  assert.equal(portraitCount(env), 1);
   assert.equal(logRows(env).length, 1);
 });
 
@@ -432,7 +414,7 @@ test('only the character or the DM can change a portrait', async () => {
   assert.equal((await putPortrait(env, PLAYER, OTHER, PNG)).status, 403);
   assert.equal((await putPortrait(env, PLAYER, undefined, PNG)).status, 403);
   assert.equal((await call(env, 'DELETE', `/c/${PLAYER}/portrait`, { actor: OTHER })).status, 403);
-  assert.equal(env.FORGE_PORTRAITS.store.size, 0);
+  assert.equal(portraitCount(env), 0);
   assert.equal((await putPortrait(env, PLAYER, DM, JPEG)).status, 200);
 });
 
@@ -441,10 +423,10 @@ test('a new portrait replaces the old one and Remove resets it; both are logged'
   const a = await putPortrait(env, PLAYER, PLAYER, PNG);
   const b = await putPortrait(env, PLAYER, PLAYER, JPEG);
   assert.notEqual(a.json.portrait.v, b.json.portrait.v);
-  assert.equal(env.FORGE_PORTRAITS.store.size, 1, 'the old image is deleted');
+  assert.equal(portraitCount(env), 1, 'one image per character');
   const rm = await call(env, 'DELETE', `/c/${PLAYER}/portrait`, { actor: PLAYER });
   assert.equal(rm.status, 200);
-  assert.equal(env.FORGE_PORTRAITS.store.size, 0);
+  assert.equal(portraitCount(env), 0);
   assert.equal((await call(env, 'GET', `/c/${PLAYER}/portrait`)).status, 404);
   assert.equal((await call(env, 'GET', '/c/' + PLAYER)).json.portrait, null);
   assert.equal((await call(env, 'DELETE', `/c/${PLAYER}/portrait`, { actor: PLAYER })).status, 404);
@@ -454,14 +436,71 @@ test('a new portrait replaces the old one and Remove resets it; both are logged'
   assert.match(rows[2].new_value, /default|none|removed/i);
 });
 
-test('without the R2 binding portrait uploads answer 503 and reads fall back cleanly', async () => {
-  const env = setup({ r2: false });
+test('portrait bytes live only in D1 portraits.image: not in the sheet, the characters row or the light reads', async () => {
+  const env = setup();
+  const img = new Uint8Array(200 * 1024);
+  img.set(PNG);
+  img.fill(7, PNG.length);
+  const up = await putPortrait(env, PLAYER, PLAYER, img);
+  assert.equal(up.status, 200, JSON.stringify(up.json));
+  const row = env.DB.raw.prepare('SELECT p.image, p.bytes, p.content_type FROM portraits p JOIN characters c ON c.id = p.character_id WHERE c.slug = ?').get(PLAYER);
+  assert.deepEqual([...new Uint8Array(row.image)], [...img]);
+  assert.equal(row.bytes, img.length);
+  assert.equal(row.content_type, 'image/png');
+  const chars = env.DB.raw.prepare('SELECT * FROM characters WHERE slug = ?').get(PLAYER);
+  assert.ok(JSON.stringify(chars).length < 64 * 1024, 'the characters row stays light');
+  assert.equal(Object.values(chars).some((v) => v instanceof Uint8Array), false);
+  for (const path of ['/party', '/c/' + PLAYER, '/poll?since=0']) {
+    const r = await call(env, 'GET', path, { actor: PLAYER });
+    assert.ok(r.bytes.length < 64 * 1024, path + ' does not carry the image');
+  }
+  const got = await call(env, 'GET', `/c/${PLAYER}/portrait?v=${up.json.portrait.v}`);
+  assert.deepEqual([...got.bytes], [...img], 'only the portrait route reads the bytes');
+});
+
+test('portraits are capped at 1 MB: exactly 1 MB is stored, one byte more is 413', async () => {
+  const env = setup();
+  assert.equal(PORTRAIT_MAX_BYTES, 1024 * 1024);
+  const max = new Uint8Array(PORTRAIT_MAX_BYTES);
+  max.set(JPEG);
+  assert.equal((await putPortrait(env, PLAYER, PLAYER, max, 'image/jpeg')).status, 200);
+  const over = new Uint8Array(PORTRAIT_MAX_BYTES + 1);
+  over.set(JPEG);
+  assert.equal((await putPortrait(env, PLAYER, PLAYER, over, 'image/jpeg')).status, 413);
+  assert.equal(logRows(env).length, 1);
+  assert.throws(() => env.DB.raw.prepare(
+    `INSERT INTO portraits (character_id, content_type, bytes, sha256, image, updated_at) VALUES (2, 'image/png', 1, ?, ?, 'now')`,
+  ).run('a'.repeat(64), new Uint8Array(PORTRAIT_MAX_BYTES + 1)), 'the table refuses a larger image too');
+});
+
+test('without migration 0006 a portrait upload answers 503 and reads fall back cleanly', async () => {
+  const env = setup();
+  env.DB.raw.exec('DROP TABLE portraits');
   const up = await putPortrait(env, PLAYER, PLAYER, PNG);
   assert.equal(up.status, 503);
-  assert.match(up.json.error, /portrait/i);
+  assert.match(up.json.error, /migration|set up/i);
   assert.equal((await call(env, 'GET', `/c/${PLAYER}/portrait`)).status, 404);
   assert.equal((await call(env, 'GET', '/party')).status, 200);
   assert.equal(logRows(env).length, 0);
+});
+
+test('the change log names the portrait it replaced, read in the same batch', async () => {
+  const env = setup();
+  const a = await putPortrait(env, PLAYER, PLAYER, PNG);
+  await putPortrait(env, PLAYER, PLAYER, WEBP);
+  const rows = logRows(env);
+  assert.match(rows[0].old_value, /default portrait/);
+  assert.match(rows[1].old_value, new RegExp('image/png, 1 KB, sha256 ' + a.json.portrait.v));
+  assert.match(rows[1].new_value, /image\/webp/);
+});
+
+test('no R2 is left: no bucket binding and no R2 code', () => {
+  const read = (f) => readFileSync(new URL(f, import.meta.url), 'utf8');
+  assert.doesNotMatch(read('../wrangler.toml'), /r2_buckets|FORGE_PORTRAITS/);
+  for (const f of ['../functions/api/forge/[[path]].js', '../src/lib/forge-edits.js', '../migrations/0006_player_edits.sql',
+    '../public/ravenloft-forge/party-sheet.js', '../scripts/fixtures/api-stubs.mjs']) {
+    assert.doesNotMatch(read(f), /\bR2\b|FORGE_PORTRAITS|object_key|r2_buckets/, f);
+  }
 });
 
 /* ---------- API: the DM's change log ---------- */

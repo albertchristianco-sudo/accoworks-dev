@@ -18,7 +18,9 @@ export const SPELL_LISTS = ['cantrips', 'prepared', 'spellbook'];
 export const SPELL_LIST_MAX = 60;
 const SPELL_NAME_MAX = 80;
 const LOG_VALUE_MAX = 2000;
-export const PORTRAIT_MAX_BYTES = 2.5 * 1024 * 1024;
+// 1 MB: well inside D1's 2,000,000-byte limit for one BLOB or row. The hub
+// shrinks images to at most 768 px (WebP or JPEG) first, usually far below.
+export const PORTRAIT_MAX_BYTES = 1024 * 1024;
 export const PORTRAIT_TYPES = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' };
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
