@@ -35,8 +35,8 @@ if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 
 const browser = await chromium.launch({ executablePath: CHROME });
 const errors = [];
-async function open(actor, label = actor) {
-  const ctx = await browser.newContext({ viewport: { width: 375, height: 812 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, reducedMotion: 'reduce' });
+async function open(actor, label = actor, desktop = false) {
+  const ctx = await browser.newContext(desktop ? { viewport: { width: 1280, height: 800 } } : { viewport: { width: 375, height: 812 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, reducedMotion: 'reduce' });
   if (actor) await ctx.addInitScript((a) => localStorage.setItem('forge-party-actor', a), actor);
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errors.push(`${label}: ${e.message}`));
@@ -85,7 +85,33 @@ function full(s, who) {
   assert.deepEqual(s.small, [], who + ' touch targets under 44px');
 }
 
+async function portraitPicker(desktop) {
+  const { ctx, page } = await open(PARTY[0], 'portrait', desktop);
+  await page.goto(HUB + PARTY[0]);
+  await ready(page);
+  const label = page.locator('label[for="hub-portrait-file"]');
+  const input = page.getByLabel('Upload portrait');
+  async function choose(action) {
+    const [picker] = await Promise.all([page.waitForEvent('filechooser', { timeout: SYNC_MS }), action()]);
+    assert.equal(await picker.element().getAttribute('id'), 'hub-portrait-file');
+    await picker.setFiles([]);
+  }
+  if (desktop) {
+    await choose(() => label.click());
+    for (const key of ['Enter', 'Space']) {
+      await input.focus();
+      await choose(() => page.keyboard.press(key));
+    }
+  } else {
+    await choose(() => label.tap());
+  }
+  await ctx.close();
+  log('portrait chooser via ' + (desktop ? 'mouse, Enter and Space' : 'tap'));
+}
+
 try {
+  await portraitPicker(true);
+  await portraitPicker(false);
   // 1. Each character on their own hub, then the DM on all six.
   for (const slug of PARTY) {
     const { ctx, page } = await open(slug);

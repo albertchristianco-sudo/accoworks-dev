@@ -969,20 +969,23 @@
     function shrink(file) {
       return new Promise(function (resolve) {
         var url = URL.createObjectURL(file), img = new Image();
-        img.onload = function () {
-          URL.revokeObjectURL(url);
-          var w = img.naturalWidth, h = img.naturalHeight;
-          if (!w || !h) { resolve(null); return; }
-          var k = Math.min(1, 768 / Math.max(w, h)), c = document.createElement('canvas');
-          c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
-          c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-          c.toBlob(function (b) {
-            if (b && b.type === 'image/webp') { resolve(b); return; }
-            c.toBlob(function (j) { resolve(j && j.type === 'image/jpeg' ? j : null); }, 'image/jpeg', 0.86);
-          }, 'image/webp', 0.86);
-        };
+        img.onload = function () { URL.revokeObjectURL(url); resolve(img); };
         img.onerror = function () { URL.revokeObjectURL(url); resolve(null); };
         img.src = url;
+      }).then(function (img) {
+        if (!img) return null;
+        var w = img.naturalWidth, h = img.naturalHeight;
+        if (!w || !h) return null;
+        var k = Math.min(1, 768 / Math.max(w, h)), c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        function encode(type) {
+          return new Promise(function (resolve) { c.toBlob(resolve, type, 0.86); });
+        }
+        return encode('image/webp').then(function (b) {
+          if (b && b.type === 'image/webp') return b;
+          return encode('image/jpeg').then(function (j) { return j && j.type === 'image/jpeg' ? j : null; });
+        });
       });
     }
     function renderPortraitEdit() {
@@ -1003,6 +1006,8 @@
           if (!b && f.size > PORTRAIT_MAX) { editSay('portrait', 'This browser could not prepare that image, and it is over 1 MB. Try a different file.', true); return; }
           if (blob.size > PORTRAIT_MAX) { editSay('portrait', 'That image is still too large after shrinking (at most 1 MB). Try a smaller picture.', true); return; }
           sendEdit('portrait', 'PUT', 'c/' + slug + '/portrait', blob);
+        }).catch(function () {
+          editSay('portrait', 'Could not prepare that image. Try a different PNG, JPEG or WebP file.', true);
         });
       });
       box.appendChild(pick);
