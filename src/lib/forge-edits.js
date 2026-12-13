@@ -159,9 +159,10 @@ export function applySpellEdit(sheet, edit) {
     if (list === 'cantrips' && level !== 0) return { error: `${spell} is not a cantrip.`, status: 400 };
     if (list !== 'cantrips' && !(level >= 1)) return { error: `${spell} is a cantrip: add it to the cantrips.`, status: 400 };
     if (held.includes(spell)) return { error: `${spell} is already on the list.`, status: 409 };
+    if (list === 'spellbook' && current(sheet.savant).includes(spell)) return { error: `${spell} is already one of your free savant spells.`, status: 409 };
     if (held.length >= SPELL_LIST_MAX) return { error: `At most ${SPELL_LIST_MAX} spells on one list.`, status: 409 };
     if (list === 'prepared' && sheet.cls === 'Wizard') {
-      const book = [...(sheet.spellbook || []), ...(sheet.savant || [])];
+      const book = [...current(sheet.spellbook), ...current(sheet.savant)];
       if (!book.includes(spell)) return { error: 'A Wizard prepares spells from the spellbook: add it to the book first.', status: 400 };
     }
     next[list] = [...held, spell];

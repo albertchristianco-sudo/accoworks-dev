@@ -1740,8 +1740,11 @@ async function putPortrait(DB, bucket, role, actor, slug, request) {
     if ((await shownKey().catch(() => key)) !== key) await bucket.delete(key).catch(() => {});
     throw err;
   }
-  // The replaced image goes, unless a racing upload made it the shown one again.
-  if (old && old.object_key !== key && (await shownKey()) !== old.object_key) await bucket.delete(old.object_key).catch(() => {});
+  // The replaced image goes, unless a racing upload made it the shown one
+  // again; this one goes too if a racing upload replaced it in between.
+  const shown = await shownKey();
+  if (old && old.object_key !== key && shown !== old.object_key) await bucket.delete(old.object_key).catch(() => {});
+  if (shown !== key) await bucket.delete(key).catch(() => {});
   return json({ slug, portrait: { v: portraitVersion(meta), type, bytes: bytes.length } });
 }
 

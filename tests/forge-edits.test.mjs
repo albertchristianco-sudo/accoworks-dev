@@ -588,3 +588,20 @@ test('SPELL_ALIASES is the engine alias map', async () => {
   const { SPELL_ALIASES } = await import('../src/lib/forge-edits.js');
   assert.deepEqual({ ...SPELL_ALIASES }, JSON.parse(JSON.stringify(D.SPELL_ALIASES)));
 });
+
+/* ---------- review round 2 ---------- */
+
+test('a Wizard cannot add a savant spell to the book again, and prepares old-named book spells', () => {
+  const wiz = { cls: 'Wizard', cantrips: [], prepared: [], spellbook: ["Tasha's Hideous Laughter"], savant: ['Burning Hands'] };
+  assert.equal(applySpellEdit(wiz, { op: 'add', list: 'spellbook', spell: 'Burning Hands' }).status, 409);
+  assert.ok(![...HUB.spellOptions(D, wiz, 'spellbook', 2, false)].includes('Burning Hands'), 'not offered either');
+  const prep = applySpellEdit(wiz, { op: 'add', list: 'prepared', spell: 'Hideous Laughter' });
+  assert.deepEqual(prep.sheet.prepared, ['Hideous Laughter']);
+});
+
+test('an untouched ability at 0 does not block a score edit', () => {
+  const R = { scores: { str: 0, dex: 14, con: 12, int: 8, wis: 13, cha: 16 } };
+  const out = HUB.scoreChanges(R, {}, { str: '0', cha: '17' });
+  assert.equal(out.error, undefined);
+  assert.equal(out.changes.length, 1);
+});

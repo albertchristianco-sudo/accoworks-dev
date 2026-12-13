@@ -115,9 +115,12 @@
     if (typeof v === 'string' && /^[0-9a-f]{16}$/.test(v)) return API + 'c/' + slug + '/portrait?v=' + v;
     return new URL('party/' + slug + '.webp', BASE).href;
   }
+  var brokenPortrait = {};
   function setPortrait(img, slug, v) {
     var fallback = portraitSrc(slug, null), src = portraitSrc(slug, v);
-    img.onerror = src === fallback ? null : function () { img.onerror = null; img.src = fallback; };
+    /* An upload that failed to load once stays on the default, no retry loop. */
+    if (brokenPortrait[src]) src = fallback;
+    img.onerror = src === fallback ? null : function () { img.onerror = null; brokenPortrait[src] = true; img.src = fallback; };
     if (!img.getAttribute || img.getAttribute('src') !== src) img.src = src;
     return img;
   }

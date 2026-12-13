@@ -65,6 +65,7 @@
       var a = ABILITY_KEYS[i], raw = inputs ? inputs[a] : undefined;
       if (raw === undefined || raw === null || String(raw).trim() === '') continue;
       var n = Number(raw);
+      if (n === R.scores[a]) continue;
       if (!wholeIn(n, 1, 30)) return { error: 'A score must be a whole number from 1 to 30.' };
       if (n === R.scores[a]) continue;
       var change = { ability: a, from: R.scores[a], to: n, adjust: wholeIn(adj[a], -29, 29) ? adj[a] : 0 };
@@ -93,6 +94,7 @@
     }
     return spells.filter(function (x) {
       if (list === 'cantrips' ? x.l !== 0 : !(x.l >= 1 && x.l <= maxLevel)) return false;
+      if (list === 'spellbook' && has(sheet.savant, x.n)) return false;
       return (anyClass || has(x.cl, abbr)) && !has(held, x.n);
     }).map(function (x) { return x.n; }).sort();
   }
@@ -430,7 +432,7 @@
     function renderAbilities(m) {
       /* A poll-driven reload re-renders while the editor is open: keep what was typed. */
       var typed = {};
-      document.querySelectorAll('[data-score]').forEach(function (i) { typed[i.getAttribute('data-score')] = i.value; });
+      document.querySelectorAll('[data-score][data-dirty]').forEach(function (i) { typed[i.getAttribute('data-score')] = i.value; });
       fill('[data-hub-abilities]', m.abilities.map(function (a) {
         var d = el('div', { class: 'ability' + (a.adjust ? ' edited' : '') });
         d.appendChild(el('span', { class: 'ab-name' }, a.name));
@@ -440,6 +442,9 @@
           l.appendChild(el('span', {}, 'Score'));
           var i = el('input', { type: 'number', min: '1', max: '30', step: '1', inputmode: 'numeric', value: typed[a.key] !== undefined ? typed[a.key] : String(a.score),
             'data-score': a.key, 'aria-label': a.name + ' score' });
+          /* Only values the player typed survive a reload; the rest show the new score. */
+          if (typed[a.key] !== undefined) i.setAttribute('data-dirty', '');
+          i.addEventListener('input', function () { i.setAttribute('data-dirty', ''); });
           l.appendChild(i);
           d.appendChild(l);
         } else {
@@ -831,11 +836,13 @@
       return call(method, path, body).then(function (r) {
         editBusy = false;
         if (r.status === 200) { editSay(which, 'Saved.'); load(); return r; }
+        lastAdd = null;
         editSay(which, editErr(r), true);
         if (r.status === 409) load();
         return false;
       }, function () {
         editBusy = false;
+        lastAdd = null;
         editSay(which, 'Not saved. Check the connection and try again.', true);
         return false;
       });
@@ -856,7 +863,7 @@
       var cancel = el('button', { type: 'button', class: 'ghost' }, 'Cancel');
       save.addEventListener('click', function () {
         var inputs = {};
-        document.querySelectorAll('[data-score]').forEach(function (i) { inputs[i.getAttribute('data-score')] = i.value; });
+        document.querySelectorAll('[data-score][data-dirty]').forEach(function (i) { inputs[i.getAttribute('data-score')] = i.value; });
         var plan = scoreChanges(state.R, state.saved, inputs);
         if (plan.error) { editSay('score', plan.error, true); return; }
         sendEdit('score', 'POST', 'c/' + slug + '/scores', { expectedVersion: state.version, changes: plan.changes })
