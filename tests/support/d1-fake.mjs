@@ -33,9 +33,9 @@ class Statement {
   }
 }
 
-export function createD1() {
+export function createD1(migrationCount) {
   const db = new DatabaseSync(':memory:');
-  for (const f of readdirSync(MIGRATIONS).filter((n) => n.endsWith('.sql')).sort()) {
+  for (const f of readdirSync(MIGRATIONS).filter((n) => n.endsWith('.sql')).sort().slice(0, migrationCount)) {
     db.exec(readFileSync(new URL(f, MIGRATIONS), 'utf8'));
   }
   return {
