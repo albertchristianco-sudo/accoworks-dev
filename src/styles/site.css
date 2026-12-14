@@ -490,13 +490,13 @@ html.nav-dark .nav-sheet { background: rgba(30, 30, 33, 0.86); }
   pointer-events: none;
   grid-column: 2 / 3;
   grid-row: 1 / 2;
-  inset: -9% -14%;
+  inset: -14% -14% -7%;
   background:
-    radial-gradient(ellipse 36% 31% at 69% 26%, #ffcf86, #ff8355 24%, transparent 79%),
-    radial-gradient(ellipse 52% 41% at 60% 39%, #fb5356, transparent 80%),
-    radial-gradient(ellipse 48% 60% at 37% 57%, #245bfa 5%, #3831ba 47%, transparent 88%),
-    radial-gradient(ellipse 50% 48% at 58% 56%, #905afa, transparent);
-  mask-image: radial-gradient(ellipse 50% 50%, black 36%, transparent);
+    radial-gradient(ellipse 33% 32% at 61% 24%, #ffdcaa, #ff945d 29%, transparent 85%),
+    radial-gradient(ellipse 44% 43% at 58% 34%, #f54d63 12%, transparent 85%),
+    radial-gradient(ellipse 45% 47% at 34% 62%, #427fff, #273adc 44%, transparent 94%),
+    radial-gradient(ellipse 50% 48% at 60% 52%, #762bcd, transparent);
+  mask-image: radial-gradient(ellipse 50% 50%, black 43%, transparent);
 }
 .hero-glow-grain {
   position: absolute;
@@ -607,6 +607,7 @@ html.nav-dark .nav-sheet { background: rgba(30, 30, 33, 0.86); }
 }
 .hero-glow-back {
   --back-x: clamp(14px, 2.4vw, 34px);
+  opacity: 0.52;
   position: absolute;
   grid-column: 2 / 3;
   grid-row: 1 / 2;
@@ -637,14 +638,17 @@ html.nav-dark .nav-sheet { background: rgba(30, 30, 33, 0.86); }
 }
 .hero-glow-silhouette {
   z-index: 2;
-  mask-image: radial-gradient(ellipse 36% 58% at 53% 45%, black 29%, transparent 96%);
+  /* The source has transparent edges. Keep the face and shoulders fully opaque. */
+  mask-image: linear-gradient(black 45%, transparent 88%);
 }
 .hero-glow-silhouette img {
+  filter: brightness(2.15) saturate(0.6);
   object-fit: cover;
   object-position: 50% 50%;
 }
 .hero-glow-canvas {
   z-index: 3;
+  opacity: 0.10;
 }
 .hero-glow-stats {
   position: relative;
@@ -694,7 +698,7 @@ html.nav-dark .nav-sheet { background: rgba(30, 30, 33, 0.86); }
   .hero-glow-inner::before {
     grid-column: 1 / 2;
     grid-row: 3 / 4;
-    inset: 0 -10% -10%;
+    inset: -6% -10% -8%;
     max-width: 495px;
     margin-inline: auto;
   }
@@ -1081,6 +1085,11 @@ html.nav-dark .nav-sheet { background: rgba(30, 30, 33, 0.86); }
   container-type: inline-size;
   margin-top: clamp(64px, 9vw, 130px);
 }
+/* Keep the full fade inside the contact section's overflow clip. */
+.contact:not(.contact-page) {
+  --closing-fade: clamp(32px, 5vw, 80px);
+  padding-bottom: var(--closing-fade);
+}
 .contact:not(.contact-page) .closing {
   position: relative;
   isolation: isolate;
@@ -1088,7 +1097,7 @@ html.nav-dark .nav-sheet { background: rgba(30, 30, 33, 0.86); }
 .contact:not(.contact-page) .closing::before {
   content: "";
   position: absolute;
-  inset: -55% -20% -12%;
+  inset: -60% -20% calc(-1 * var(--closing-fade));
   pointer-events: none;
   z-index: -1;
   background:
@@ -1096,7 +1105,7 @@ html.nav-dark .nav-sheet { background: rgba(30, 30, 33, 0.86); }
     radial-gradient(ellipse 32% 60% at 67% 56%, #ffb68c, transparent),
     radial-gradient(ellipse 40% 53% at 36% 63%, #97b6ff, transparent);
   background-blend-mode: soft-light, normal, normal;
-  mask-image: linear-gradient(transparent, black 42%, black 63%, transparent);
+  mask-image: linear-gradient(transparent, black 39%, black 60%, transparent 98%);
 }
 @media (forced-colors: active) {
   .hero-glow-inner::before, .hero-glow-grain, .contact:not(.contact-page) .closing::before, .pcard-art { display: none; }
