@@ -47,6 +47,7 @@
   --blue-press: #0950BE;
   --blue-on-black: #5AA2FF;
   --error: #B3261E;
+  --film-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
   --glow-bg: #050a15;
 
   /* radius scale: media, card, tile, pill */
@@ -482,28 +483,29 @@ html.nav-dark .nav-sheet { background: rgba(30, 30, 33, 0.86); }
   background-image: radial-gradient(ellipse 74% 68% at 62% 44%, rgba(14, 30, 62, 0.32) 0%, rgba(7, 15, 32, 0.18) 52%, rgba(2, 4, 10, 0.9) 100%);
   color: #F5F5F7;
 }
-/* Faint 1px architectural grid overlay fading toward the edges */
-.hero-glow::before {
+/* Anchor the wash to the portrait's grid cell, away from the text. */
+.hero-glow-inner::before {
   content: "";
   position: absolute;
-  inset: 0;
-  z-index: 0;
   pointer-events: none;
-  background-image:
-    repeating-linear-gradient(to right, rgba(148, 179, 255, 0.028) 0 1px, transparent 1px 48px),
-    repeating-linear-gradient(to bottom, rgba(148, 179, 255, 0.028) 0 1px, transparent 1px 48px);
-  -webkit-mask-image: radial-gradient(ellipse 84% 78% at 50% 48%, #000 18%, transparent 82%);
-  mask-image: radial-gradient(ellipse 84% 78% at 50% 48%, #000 18%, transparent 82%);
+  grid-column: 2 / 3;
+  grid-row: 1 / 2;
+  inset: -9% -14%;
+  background:
+    radial-gradient(ellipse 36% 31% at 69% 26%, #ffcf86, #ff8355 24%, transparent 79%),
+    radial-gradient(ellipse 52% 41% at 60% 39%, #fb5356, transparent 80%),
+    radial-gradient(ellipse 48% 60% at 37% 57%, #245bfa 5%, #3831ba 47%, transparent 88%),
+    radial-gradient(ellipse 50% 48% at 58% 56%, #905afa, transparent);
+  mask-image: radial-gradient(ellipse 50% 50%, black 36%, transparent);
 }
-/* Faint film grain using an inline SVG feTurbulence data URI (<300B, zero network request) */
 .hero-glow-grain {
   position: absolute;
   inset: 0;
-  z-index: 0;
+  z-index: 2;
   pointer-events: none;
-  opacity: 0.05;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-  background-size: 160px 160px;
+  opacity: 0.17;
+  mix-blend-mode: overlay;
+  background-image: var(--film-grain);
 }
 .hero-glow-inner {
   position: relative;
@@ -601,7 +603,7 @@ html.nav-dark .nav-sheet { background: rgba(30, 30, 33, 0.86); }
   inset: 0;
   z-index: 0;
   pointer-events: none;
-  background: radial-gradient(ellipse 30% 24% at calc(var(--head-x) * 100%) calc(var(--head-y) * 100%), rgba(57, 255, 136, 0.18) 0%, rgba(255, 210, 63, 0.08) 48%, transparent 76%);
+  background: radial-gradient(ellipse 30% 24% at calc(var(--head-x) * 100%) calc(var(--head-y) * 100%), rgba(255, 145, 98, 0.1) 0%, rgba(255, 210, 63, 0.08) 48%, transparent 76%);
 }
 .hero-glow-back {
   --back-x: clamp(14px, 2.4vw, 34px);
@@ -635,6 +637,7 @@ html.nav-dark .nav-sheet { background: rgba(30, 30, 33, 0.86); }
 }
 .hero-glow-silhouette {
   z-index: 2;
+  mask-image: radial-gradient(ellipse 36% 58% at 53% 45%, black 29%, transparent 96%);
 }
 .hero-glow-silhouette img {
   object-fit: cover;
@@ -676,7 +679,7 @@ html.nav-dark .nav-sheet { background: rgba(30, 30, 33, 0.86); }
   font-size: 13px;
   font-weight: 500;
   letter-spacing: 0.01em;
-  color: #8A96AB;
+  color: #A8B4C7;
   white-space: nowrap;
 }
 @media (max-width: 999px) {
@@ -687,6 +690,13 @@ html.nav-dark .nav-sheet { background: rgba(30, 30, 33, 0.86); }
   .hero-glow-inner {
     grid-template-columns: minmax(0, 1fr);
     gap: 20px;
+  }
+  .hero-glow-inner::before {
+    grid-column: 1 / 2;
+    grid-row: 3 / 4;
+    inset: 0 -10% -10%;
+    max-width: 495px;
+    margin-inline: auto;
   }
   .hero-glow-copy {
     max-width: 100%;
@@ -754,7 +764,7 @@ html.nav-dark .nav-sheet { background: rgba(30, 30, 33, 0.86); }
     font-size: 26px;
   }
   .hero-stat-label {
-    font-size: 12px;
+    font-size: 13px;
   }
   .hero-glow-stage {
     width: min(220px, 58vw);
@@ -762,10 +772,12 @@ html.nav-dark .nav-sheet { background: rgba(30, 30, 33, 0.86); }
 }
 @media (max-width: 440px) {
   .hero-glow-stats {
+    flex-wrap: wrap;
     gap: 8px;
   }
+  .hero-stat { flex: none; }
   .hero-stat-label {
-    font-size: clamp(10.5px, 2.9vw, 12px);
+    font-size: 12px;
     letter-spacing: -0.01em;
   }
 }
@@ -906,8 +918,25 @@ html.nav-dark .nav-sheet { background: rgba(30, 30, 33, 0.86); }
   overflow: hidden;
   aspect-ratio: 720 / 400;
 }
-.pcard-media picture, .pcard-media img { width: 100%; height: 100%; }
-.pcard-media img { object-fit: cover; object-position: 50% 0; }
+/* Let the art shrink before the copy in the pinned desktop row. */
+.pcard-art {
+  flex: 0 1 clamp(90px, 14svh, 152px);
+  min-height: 0;
+  aspect-ratio: auto;
+  --sun: #ff9367;
+  --shade: #6733cf;
+  --spot: 28% 130%;
+  background:
+    var(--film-grain),
+    radial-gradient(ellipse 64% 140% at var(--spot), #ffe6bf, var(--sun) 36%, transparent 76%),
+    linear-gradient(155deg, #090d20, var(--shade) 58%, #0d1022);
+  background-blend-mode: soft-light, normal, normal;
+}
+.pcard-art[data-palette="money"] { --sun: #429cff; --shade: #4125b1; --spot: 74% 124%; }
+.pcard-art[data-palette="business"] { --sun: #ffb734; --shade: #bc461f; --spot: 49% -30%; }
+.pcard-art[data-palette="training"] { --sun: #33e4b2; --shade: #00676d; --spot: 24% -40%; }
+.pcard-art[data-palette="site"] { --sun: #ff755b; --shade: #254ade; --spot: 76% -26%; }
+.pcard-note .link { display: inline-flex; align-items: center; min-height: 44px; margin-top: 18px; }
 .pcard-note { justify-content: flex-end; background: transparent; outline: 1.5px solid #2A2A2E; outline-offset: -1.5px; }
 .pcard-note:hover { background: transparent; scale: 1; }
 .pcard-note p {
@@ -1051,6 +1080,27 @@ html.nav-dark .nav-sheet { background: rgba(30, 30, 33, 0.86); }
 .closing {
   container-type: inline-size;
   margin-top: clamp(64px, 9vw, 130px);
+}
+.contact:not(.contact-page) .closing {
+  position: relative;
+  isolation: isolate;
+}
+.contact:not(.contact-page) .closing::before {
+  content: "";
+  position: absolute;
+  inset: -55% -20% -12%;
+  pointer-events: none;
+  z-index: -1;
+  background:
+    var(--film-grain),
+    radial-gradient(ellipse 32% 60% at 67% 56%, #ffb68c, transparent),
+    radial-gradient(ellipse 40% 53% at 36% 63%, #97b6ff, transparent);
+  background-blend-mode: soft-light, normal, normal;
+  mask-image: linear-gradient(transparent, black 42%, black 63%, transparent);
+}
+@media (forced-colors: active) {
+  .hero-glow-inner::before, .hero-glow-grain, .contact:not(.contact-page) .closing::before, .pcard-art { display: none; }
+  .hero-glow-silhouette { mask-image: none; }
 }
 .closing-name {
   font-size: 11.6vw;

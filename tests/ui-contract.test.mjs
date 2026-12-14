@@ -478,7 +478,8 @@ test('sizes the About photo to its layout widths and loads it lazily on home', (
   // Below the fold on home (lazy); the first image on /about/ (eager).
   assert.match(profile, /loading=\{level === 1 \? 'eager' : 'lazy'\}/);
   assert.match(css, /\.about-photo \{[^}]*aspect-ratio: 4 \/ 5;/);
-  assert.match(projectsFeature, /<img [^>]*loading="lazy" decoding="async" \/>/);
+  assert.match(projectsFeature, /class="pcard-media pcard-art"[^>]*aria-hidden="true"/);
+  assert.doesNotMatch(projectsFeature, /<img|<picture/);
 });
 
 test('marks the nav item as the current page only on an exact match', () => {
@@ -522,11 +523,12 @@ test('builds home from real data: notes, projects, the lede and the race line', 
   for (const [, to, shown] of facts.matchAll(/data-count="(\d+)"[^>]*>(\d+)</g)) assert.equal(to, shown);
   // The other facts restate the About copy and the projects data.
   assert.match(profile, /I've coached CrossFit for more than ten years, hold the Level 3 credential/);
-  assert.match(profile, /two gyms in Cebu City/);
+  assert.match(profile, /two gyms in Cebu,/);
+  assert.match(facts, /CrossFit gyms in Cebu\./);
   assert.match(projectsData, /character builder for levels 1 to 6/);
   // Projects come from the data file.
   assert.match(projectsFeature, /import \{ atHome, projects, type Project \} from '\.\.\/\.\.\/data\/projects';/);
-  assert.match(home, /I run two CrossFit gyms in Cebu, serve as Country Manager for CrossFit Philippines, and operate a building materials business\./);
+  assert.match(home, /I own two CrossFit gyms in Cebu, serve as Country Manager for CrossFit Philippines, and operate a building materials business\./);
   assert.match(home, /<Statement text=\{lede\} \/>/);
 
   assert.match(home, /<NextRace \/>/);
@@ -620,9 +622,9 @@ test('removes decorative terminal pills, gradient headings, and static card grid
   assert.doesNotMatch(home + notes + links, /command-line|gradient-title|gword/);
   assert.doesNotMatch(home, /card-grid/);
   assert.doesNotMatch(projectsPage + projectsFeature, /card-grid|card--link/);
-  // Approved gradients: the coaching select chevron and the dark code-glow hero backdrop/grid/glow/masks.
+  // Approved gradients: the select chevron, portrait, project art and home closing wash.
   const gradients = styleRules(css).filter((rule) => /gradient\(/.test(rule.body)).map((rule) => rule.selector);
-  assert.deepEqual([...new Set(gradients)].sort(), ['.coach__form select', '.hero-glow-back', '.hero-glow-stage', '.hero-glow-stage::after', '.hero-glow::before', '.hero.hero-glow']);
+  assert.deepEqual([...new Set(gradients)].sort(), ['.coach__form select', '.contact:not(.contact-page) .closing::before', '.hero-glow-back', '.hero-glow-inner::before', '.hero-glow-silhouette', '.hero-glow-stage', '.hero-glow-stage::after', '.hero.hero-glow', '.pcard-art']);
   assert.doesNotMatch(css, /box-shadow|text-shadow|drop-shadow/);
 });
 
@@ -633,10 +635,18 @@ test('uses honest evidence-led projects and only verified public destinations', 
   assert.match(projectsData, /summary:/);
   const githubLinks = [...projectSources.matchAll(/https:\/\/github\.com\/[^'"\s]+/g)].map((match) => match[0]);
   assert.deepEqual(githubLinks, ['https://github.com/albertchristianco-sudo/accoworks-dev']);
-  // Private, internal and local work stays unlinked.
-  for (const name of ['Cortex Orchestrator', 'Life Dashboard', 'Flame & Finish systems', 'Gym programming automation']) {
-    const entry = projectsData.slice(projectsData.indexOf(`name: '${name}'`)).split('},')[0];
-    assert.doesNotMatch(entry, /link:/, `${name} must not be linked`);
+  assert.doesNotMatch(projectSources, /Life Dashboard|Cortex Orchestrator|storefront|field-build|party\//);
+  assert.match(projectsFeature, /row \? projects\.filter\(\(project\) => project\.featured\) : projects/);
+  assert.match(projectsFeature, /href="\/projects\/"/);
+  const entries = projectsData.split("    name: '").slice(1);
+  const names = entries.map(entry => entry.split("'")[0]);
+  assert.deepEqual(names.slice(0, 3), ['Character Forge', 'Yamira', 'accoworks.dev']);
+  assert.equal(entries.length, 5);
+  assert.deepEqual(entries.map(entry => entry.includes('featured: true')), entries.map((_, i) => i < 3));
+  assert.deepEqual([...projectsData.matchAll(/href: '([^']+)'/g)].map(m => m[1]), ['https://forge.accoworks.dev/', 'https://yamira.app/', ...githubLinks]);
+  for (const name of ['Flame & Finish systems', 'Gym programming automation']) {
+    assert.ok(names.includes(name));
+    assert.doesNotMatch(entries[names.indexOf(name)], /link:/);
   }
 });
 

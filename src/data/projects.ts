@@ -1,44 +1,49 @@
-// Things Ac builds. Copy comes from the approved personal content brief.
+// Things Ac builds. The home row follows the order of featured entries.
 // Only link destinations that are public and verified; private work stays unlinked.
 
 export type Project = {
   name: string;
   summary: string;
   status: string;
+  palette: 'play' | 'money' | 'site' | 'business' | 'training';
+  featured?: boolean;
   link?: { href: string; label: string };
 };
 
 export const projects: Project[] = [
   {
     name: 'Character Forge',
-    summary: 'A D&D 2024 character builder for levels 1 to 6. Every number is calculated for you, and the sheet prints to PDF.',
+    summary: 'A free D&D 2024 character builder for levels 1 to 6. It handles the math and prints your sheet to PDF.',
     status: 'Live, public',
+    palette: 'play',
+    featured: true,
     link: { href: 'https://forge.accoworks.dev/', label: 'Open Character Forge' },
   },
   {
+    name: 'Yamira',
+    summary: 'A money app for housemates and couples. See what’s safe to spend after setting aside money for bills.',
+    status: 'Open beta',
+    palette: 'money',
+    featured: true,
+    link: { href: 'https://yamira.app/', label: 'Explore Yamira' },
+  },
+  {
     name: 'accoworks.dev',
-    summary: 'This site and its publishing system.',
+    summary: 'The site you’re reading and the publishing system behind Field Notes.',
+    palette: 'site',
+    featured: true,
     status: 'Live, open source',
     link: { href: 'https://github.com/albertchristianco-sudo/accoworks-dev', label: 'View the source' },
   },
   {
-    name: 'Cortex Orchestrator',
-    summary: 'Approval-gated agent operations: keeps consequential agent actions behind explicit approval before execution.',
-    status: 'Active, private',
-  },
-  {
-    name: 'Life Dashboard',
-    summary:
-      'A personal operations dashboard. Version 0.1 renders 2 of 8 planned adapters into one local view of training, business, and daily operations.',
-    status: 'In progress, local only',
-  },
-  {
     name: 'Flame & Finish systems',
-    summary: 'Inventory, ordering, reporting, and storefront work inside systems built for the trade business.',
+    summary: 'Our team checks stock, reviews orders and prepares reports for the building materials business.',
+    palette: 'business',
     status: 'Active, internal',
   },
   {
     name: 'Gym programming automation',
+    palette: 'training',
     summary: 'Reduces repetitive platform entry while keeping programming decisions with the coach.',
     status: 'Active, internal',
   },

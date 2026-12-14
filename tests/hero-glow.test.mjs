@@ -49,7 +49,7 @@ test('HeroGlow copy matches the brief and obeys plain-wording rules', () => {
   assert.match(hero, /<p class="hero-name">Albert Christian Co\. Goes by Ac\.<\/p>/);
   assert.match(
     hero,
-    /I run two CrossFit gyms in Cebu, serve as Country Manager for CrossFit Philippines, and operate a building materials business\. I build tools around the problems those jobs reveal\./,
+    /I own two CrossFit gyms in Cebu, serve as Country Manager for CrossFit Philippines, and operate a building materials business\. I build tools around the problems those jobs reveal\./,
   );
 
   // Primary pill CTA + secondary link
@@ -62,7 +62,7 @@ test('HeroGlow copy matches the brief and obeys plain-wording rules', () => {
   assert.doesNotMatch(markup, /\boperators?\b/i);
 });
 
-test('HeroGlow renders 3 confirmed stats with no placeholder markup or copy', () => {
+test('HeroGlow renders confirmed stats with no placeholder markup or copy', () => {
   const hero = read('src/components/site/HeroGlow.astro');
   const markup = hero.slice(0, hero.indexOf('<script'));
   assert.doesNotMatch(markup, /data-placeholder/i, 'must not retain data-placeholder attributes');
@@ -73,16 +73,13 @@ test('HeroGlow renders 3 confirmed stats with no placeholder markup or copy', ()
     .map((m) => [m[1], m[2]]);
   assert.deepEqual(pairs, [
     ['10+', 'Years coaching'],
-    ['25+', 'Code repositories'],
-    ['5+', 'Business start\u2011ups'],
+    ['2', 'CrossFit gyms'],
+    ['5', 'Public repositories'],
   ]);
 });
 
-test('HeroGlow stat labels prevent hyphen breaks and stay single-line at 360px', () => {
-  const hero = read('src/components/site/HeroGlow.astro');
+test('HeroGlow keeps stat labels on a single line', () => {
   const css = read('src/styles/site.css');
-  const markup = hero.slice(0, hero.indexOf('<script'));
-  assert.ok(markup.includes('Business start\u2011ups'), 'must use non-breaking hyphen (U+2011) in Business start-ups');
   const labelRule = css.match(/\.hero-stat-label\s*\{([^}]*)\}/);
   assert.ok(labelRule, '.hero-stat-label rule must exist');
   assert.match(labelRule[1], /white-space:\s*nowrap;/, '.hero-stat-label must set white-space: nowrap');
