@@ -12,20 +12,23 @@ const filters = [
 ];
 ---
 
-<SiteLayout title="Field Notes | accoworks.dev" description="Notes from training, building, and operating in the real world.">
+<SiteLayout title="Field Notes | accoworks.dev" description="What I learn coaching athletes, building software and running businesses in Cebu.">
   <section class="archive s-light" aria-labelledby="archive-title">
     <div class="wrap">
       <div class="archive-head">
-        <h1 id="archive-title" class="h1">Field Notes</h1>
-        <p class="lead">Notes from training, building, and operating in the real world.</p>
+        <h1 id="archive-title" class="h1">Field <em>Notes</em></h1>
+        <p class="lead">What I learn coaching athletes, building software and running businesses in Cebu.</p>
         <!-- CSS-only filter: radios plus :has(). Without :has support the fieldset stays hidden and every note shows. -->
         <fieldset class="filter">
-          <legend>Show notes on</legend>
+          <legend class="vh">Show notes on</legend>
           <div class="filter-opts">
             {filters.map((filter, index) => (
               <>
                 <input type="radio" name="label" id={filter.id} checked={index === 0} />
-                <label for={filter.id}>{filter.label}</label>
+                <label for={filter.id}>
+                  {filter.label}
+                  <small>{index === 0 ? notes.length : notes.filter((note) => note.data.label === filter.label).length}</small>
+                </label>
               </>
             ))}
           </div>

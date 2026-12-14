@@ -1,5 +1,5 @@
 ---
-// Field Notes as a grid of tiles: the archive, and "More Field Notes" under a post.
+// The archive has a lead essay and rows. Related notes under a post stay in tiles.
 import { isoDay, noteHref, shortDate, type Note } from '../../lib/notes';
 
 interface Props {
@@ -22,6 +22,14 @@ const Title = level === 2 ? 'h2' : 'h3';
         <Title>{note.data.title}</Title>
         <p class="tile-sum">{note.data.summary}</p>
         <p class="tile-meta meta"><time datetime={isoDay(note.data.date)}>{shortDate(note.data.date)}</time><span>{note.data.label}</span></p>
+        {labelled && (
+          <>
+            <span class="read-note">Read essay</span>
+            <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+              <path d="M5 19 19 5M5 5h14v14" />
+            </svg>
+          </>
+        )}
       </a>
     </li>
   ))}

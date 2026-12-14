@@ -1162,39 +1162,319 @@ html.nav-dark .nav-sheet { background: rgba(30, 30, 33, 0.86); }
 /* the pinned row gives its cards a fixed height with motion on; the grid does not */
 html.motion .projects-grid .pcard { height: auto; min-height: 360px; }
 
-/* /field-notes/: head, label filter, tiles */
-.archive { padding-bottom: var(--section); }
-.archive-head { display: grid; gap: 18px; justify-items: start; margin-bottom: clamp(32px, 4vw, 56px); }
-.archive-head .lead { max-width: 22em; }
+/* Field Notes masthead and topic navigation. */
+.archive {
+  padding-top: clamp(108px, 9.5vw, 144px);
+}
+.archive-head {
+  display: grid;
+  justify-items: start;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 32px 24px;
+}
+.archive-head .h1 {
+  font-size: clamp(62px, 7.2vw, 106px);
+}
+.archive-head em {
+  font: italic 1.1em/0.9 var(--font-serif);
+  letter-spacing: -0.035em;
+}
+.archive-head .lead {
+  max-width: 29ch;
+  text-wrap: balance;
+  font-size: clamp(18px, 1.6vw, 23px);
+  line-height: 1.32;
+  padding-bottom: 5px;
+}
+
+.filter label small {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.filter-note {
+  align-self: center;
+  justify-self: end;
+}
+@media (min-width: 851px) {
+  .archive-head .filter {
+    grid-area: 2 / 1 / 3 / -1;
+    max-width: calc(100% - 120px);
+  }
+  .filter-note {
+    grid-area: 2 / 2;
+  }
+}
 /* The filter needs :has() to do anything, so it only appears where :has() works.
    Everywhere else (and with JS off it needs nothing) every note stays listed. */
-.filter { display: none; min-width: 0; margin: 10px 0 0; padding: 0; border: 0; }
+.filter { display: none;
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
 @supports selector(:has(*)) {
   .filter { display: block; }
 }
-.filter legend { padding: 0; margin-bottom: 10px; font-weight: 600; letter-spacing: -0.015em; }
-.filter-opts { position: relative; display: flex; flex-wrap: wrap; gap: 8px; }
-.filter input { position: absolute; width: 1px; height: 1px; margin: 0; opacity: 0; }
+.filter-opts {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.filter input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  opacity: 0;
+}
 .filter label {
   display: inline-flex;
   align-items: center;
   min-height: 44px;
-  padding: 0 18px;
+  gap: 7px;
+  padding: 0 15px;
   border-radius: var(--r-pill);
-  background: var(--soft);
+  background: transparent;
   font-size: 16px;
   font-weight: 500;
   letter-spacing: -0.015em;
   cursor: pointer;
-  transition: background-color 0.2s ease, color 0.2s ease, scale 0.3s var(--ease);
+  transition:
+    background-color 0.2s ease,
+    color 0.2s ease,
+    scale 0.3s var(--ease);
 }
-.filter label:hover { background: var(--soft-hover); }
-.filter label:active { scale: 0.96; }
-/* Selected is ink on paper, 17:1 against the unselected chip: not colour alone. */
-.filter input:checked + label { background: var(--ink); color: var(--white); }
-.filter input:focus-visible + label { outline: 3px solid var(--accent); outline-offset: 3px; }
-.note-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
-.note-item a { min-height: 232px; }
+.filter label:hover {
+  background: var(--soft);
+}
+.filter label:active {
+  scale: 0.96;
+}
+/* The selected topic has a solid background, even without hover. */
+.filter input:checked + label {
+  background: var(--ink);
+  color: var(--white);
+}
+.filter input:focus-visible + label { outline: 3px solid var(--accent);
+  outline-offset: 3px;
+}
+.note-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.note-item a {
+  min-height: 232px;
+}
+
+.archive .note-list {
+  display: block;
+  margin-top: 18px;
+  border-bottom: 1px solid #d4d4da;
+}
+.archive .note-item {
+  border-top: 1px solid #d4d4da;
+}
+.archive .note-item a {
+  display: grid;
+  grid-template-columns: minmax(120px, 17%) minmax(0, 1fr) 32px;
+  grid-template-areas: 'meta title arrow' 'meta sum arrow';
+  align-items: start;
+  gap: 9px 22px;
+  padding: 34px 0;
+  min-height: 0;
+  border-radius: 0;
+  background: transparent;
+  scale: none;
+}
+.archive .tile-meta {
+  grid-area: meta;
+  margin: 0;
+  padding-top: 4px;
+  gap: 7px;
+  flex-direction: column-reverse;
+  align-items: start;
+}
+.archive .tile-meta span {
+  color: var(--ink);
+  font-weight: 600;
+}
+.archive .tile-sum {
+  grid-area: sum;
+  margin: 0;
+  max-width: 64ch;
+  color: #515158;
+  font-size: clamp(16px, 1.25vw, 18px);
+}
+.archive .note-item h2 {
+  grid-area: title;
+  max-width: 36ch;
+  font-size: clamp(26px, 2.35vw, 35px);
+  overflow-wrap: anywhere;
+}
+.archive .note-item a:is(:hover, :focus-visible) h2 {
+  color: var(--blue);
+}
+.archive .note-item svg {
+  grid-area: arrow;
+  justify-self: end;
+  align-self: center;
+}
+.archive .note-item .read-note {
+  display: none;
+}
+.archive .note-item[data-label='Training'] {
+  --sky: #063c51;
+  --haze: #27c5b1;
+  --light: #e0fca9;
+  --ridge: #08726c;
+  --land: #042b33;
+  --sun-x: 33%;
+}
+.archive .note-item[data-label='Operating'] {
+  --sky: #542548;
+  --haze: #fb7040;
+  --light: #ffdf7d;
+  --ridge: #b33838;
+  --land: #4c192e;
+  --sun-x: 67%;
+}
+.archive .note-item a::before {
+  content: '';
+  display: none;
+  grid-area: art;
+  align-self: stretch;
+  min-height: clamp(235px, 22vw, 330px);
+  border-radius: var(--r-tile);
+  background:
+    var(--film-grain),
+    radial-gradient(ellipse 90% 72% at 96% 147%, var(--land, #0b1744) 98%, transparent 99%),
+    radial-gradient(ellipse 104% 67% at 10% 131%, var(--ridge, #304eba) 98%, transparent 99%),
+    radial-gradient(ellipse 110% 64% at 89% 120%, var(--haze, #fd857d) 98%, transparent 99%),
+    radial-gradient(circle at var(--sun-x, 61%) 49%, #fff4cc 0 14%, transparent 14.4%),
+    radial-gradient(
+      ellipse 63% 64% at var(--sun-x, 61%) 65%,
+      var(--light, #ffdc92) 13%,
+      var(--haze, #ff857d) 39%,
+      transparent 78%
+    ),
+    linear-gradient(160deg, var(--sky, #172775) 2%, var(--ridge, #536ce6) 42%, var(--haze, #ff857d) 89%);
+  background-blend-mode: soft-light, normal, normal, normal, normal, normal, normal;
+}
+/* The first matching essay leads. Older browsers still get the full list. */
+.archive:not(:has(.filter input:not(#f-all):checked)) .note-item:first-child,
+.archive:has(#f-training:checked) .note-item:nth-child(1 of [data-label='Training']),
+.archive:has(#f-building:checked) .note-item:nth-child(1 of [data-label='Building']),
+.archive:has(#f-operating:checked) .note-item:nth-child(1 of [data-label='Operating']) {
+  & a {
+    grid-template-columns: minmax(0, 1fr) 46%;
+    grid-template-areas: 'meta art' 'title art' 'sum art' 'cta art';
+    gap: 14px 6%;
+    grid-template-rows: 1fr auto auto 1fr;
+    padding-block: clamp(26px, 3vw, 46px);
+  }
+  & a::before {
+    display: block;
+  }
+  & .tile-meta {
+    flex-direction: row-reverse;
+    justify-content: flex-end;
+    align-self: end;
+    gap: 15px;
+    padding-top: 0;
+  }
+  & h2 {
+    font-size: clamp(36px, 4.4vw, 70px);
+    line-height: 1;
+    max-width: 18ch;
+    letter-spacing: -0.045em;
+  }
+  & .tile-sum {
+    max-width: 48ch;
+  }
+  & .read-note {
+    display: block;
+    grid-area: cta;
+    color: var(--blue);
+    font-weight: 600;
+    margin-top: 6px;
+    font-size: 17px;
+  }
+  & a > svg {
+    display: none;
+  }
+  @media (max-width: 850px) {
+    & a {
+      grid-template-columns: 1fr;
+      grid-template-rows: auto;
+      grid-template-areas: 'art' 'meta' 'title' 'sum' 'cta';
+      gap: 12px;
+    }
+    & a::before {
+      min-height: 0;
+      aspect-ratio: 2.35;
+      width: 100%;
+      margin-bottom: 8px;
+    }
+  }
+}
+@media (max-width: 850px) {
+  .archive-head {
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
+  .archive-head .lead {
+    max-width: 38ch;
+  }
+  .archive .filter-note {
+    display: none;
+  }
+  .archive .note-item a {
+    grid-template-columns: 1fr 24px;
+    grid-template-areas: 'meta arrow' 'title title' 'sum sum';
+    padding-block: 23px;
+  }
+  .archive .tile-meta {
+    flex-direction: row-reverse;
+    justify-content: flex-end;
+    padding: 0;
+    gap: 14px;
+    font-size: 14px;
+  }
+}
+@media (max-width: 590px) {
+  .filter label {
+    font-size: 14px;
+    padding-inline: 10px;
+  }
+  .filter-opts {
+    gap: 1px;
+  }
+  .filter label small {
+    display: none;
+  }
+  .archive .note-list {
+    margin-top: 9px;
+  }
+}
+@media (max-width: 390px) {
+  .filter label {
+    padding-inline: 6px;
+  }
+}
+
+@media (forced-colors: active) {
+  .filter input:checked + label {
+    outline: 2px solid Highlight;
+  }
+  .archive .note-item a::before {
+    display: none !important;
+  }
+}
+
 .archive:has(#f-training:checked) .note-item:not([data-label='Training']),
 .archive:has(#f-building:checked) .note-item:not([data-label='Building']),
 .archive:has(#f-operating:checked) .note-item:not([data-label='Operating']) { display: none; }

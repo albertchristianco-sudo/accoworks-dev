@@ -583,7 +583,9 @@ test('filters Field Notes by label without JavaScript', () => {
   for (const id of ['f-all', 'f-training', 'f-building', 'f-operating']) assert.match(notes, new RegExp(`id: '${id}'`));
   assert.match(notes, /type="radio" name="label"/);
   assert.match(notes, /<NoteList notes=\{notes\} labelled level=\{2\} \/>/);
-  // A count would be wrong under a filter, and the filter has no JS to update it.
+  // Counts belong to their individual filters; the overall sort stays fixed.
+  assert.match(notes, /notes\.filter\(\(note\) => note\.data\.label === filter\.label\)\.length/);
+  assert.match(noteList, /labelled &&/);
   assert.match(notes, /<p class="filter-note meta">Newest first\.<\/p>/);
   assert.match(noteList, /data-label=\{labelled \? note\.data\.label : undefined\}/);
   for (const label of ['Training', 'Building', 'Operating']) {
@@ -622,9 +624,9 @@ test('removes decorative terminal pills, gradient headings, and static card grid
   assert.doesNotMatch(home + notes + links, /command-line|gradient-title|gword/);
   assert.doesNotMatch(home, /card-grid/);
   assert.doesNotMatch(projectsPage + projectsFeature, /card-grid|card--link/);
-  // Approved gradients: the select chevron, portrait, project art and home closing wash.
+  // Approved gradients: archive art, the select chevron, portrait, project art and home closing wash.
   const gradients = styleRules(css).filter((rule) => /gradient\(/.test(rule.body)).map((rule) => rule.selector);
-  assert.deepEqual([...new Set(gradients)].sort(), ['.coach__form select', '.contact:not(.contact-page) .closing::before', '.hero-glow-back', '.hero-glow-inner::before', '.hero-glow-silhouette', '.hero-glow-stage', '.hero-glow-stage::after', '.hero.hero-glow', '.pcard-art']);
+  assert.deepEqual([...new Set(gradients)].sort(), ['.archive .note-item a::before', '.coach__form select', '.contact:not(.contact-page) .closing::before', '.hero-glow-back', '.hero-glow-inner::before', '.hero-glow-silhouette', '.hero-glow-stage', '.hero-glow-stage::after', '.hero.hero-glow', '.pcard-art']);
   assert.doesNotMatch(css, /box-shadow|text-shadow|drop-shadow/);
 });
 
