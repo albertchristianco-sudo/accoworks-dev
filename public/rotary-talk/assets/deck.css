@@ -355,3 +355,18 @@ blockquote { margin:1em 0 0; font-size:var(--body); max-width:45ch; padding-top:
 @keyframes draw-gap { from { stroke-dashoffset:1; } to { stroke-dashoffset:0; } }
 @keyframes show-gap { from { opacity:0; } to { opacity:1; } }
 @media print { .gap .poll { display:none; } }
+
+/* A simplified excerpt of the club menu, readable without a network connection. */
+.club-site { background:white; color:#123f7b; font-size:var(--body); }
+.club-site p { padding:.7em 1em; background:#16549e; color:white; font-weight:700; }
+.club-site h3 { font-size:1.32em; font-weight:800; margin:.65em 0 .25em; padding-inline:.75em; }
+.club-site ul { padding:0 1em 1em; }
+.club-site li { border-top:1px solid #a6b6cd; padding:.25em 0; font-weight:600; }
+.club-site li:last-child { background:#ffca43; padding-inline:.45em; color:var(--ink); }
+.club figcaption { margin-top:.8em; font-size:max(14px,calc(1.7 * var(--unit))); }
+.club a { color:var(--yellow); text-underline-offset:.17em; }
+@media (orientation:portrait) {
+  .club .inner { gap:3dvh; }
+  .club-site { font-size:min(5vw,3dvh); }
+  .club .sub { margin-top:.65em; }
+}
