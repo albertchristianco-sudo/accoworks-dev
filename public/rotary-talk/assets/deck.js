@@ -224,7 +224,7 @@
     var prev = slides[current];
     var hadFocus = !!(prev && prev.contains(document.activeElement));
     if (prev) {
-      prev.classList.remove('is-active');
+      prev.classList.remove('is-active', 'revealed');
       prev.hidden = true;
       prev.inert = true;
       prev.setAttribute('aria-hidden', 'true');
@@ -268,8 +268,25 @@
     show(i);
     location.hash = '#' + (i + 1);
   }
-  function next() { go(current + 1); }
-  function prev() { go(current - 1); }
+  // Keep the show of hands and its reveal on the same numbered slide.
+  function next() {
+    var slide = slides[current];
+    if (slide.matches('.gap:not(.revealed)')) {
+      slide.classList.add('revealed');
+      slide.scrollTop = 0;
+      return;
+    }
+    go(current + 1);
+  }
+  function prev() {
+    var slide = slides[current];
+    if (slide.classList.contains('revealed')) {
+      slide.classList.remove('revealed');
+      slide.scrollTop = 0;
+      return;
+    }
+    go(current - 1);
+  }
 
   slides.forEach(function (s, i) {
     s.setAttribute('aria-label', (i + 1) + ' of ' + total + ': ' + (s.getAttribute('data-title') || ''));
