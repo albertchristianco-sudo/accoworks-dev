@@ -371,3 +371,11 @@ em { font: italic 1.16em/.9 Instrument, Georgia, serif; color: var(--fg-2); lett
   .club-site { font-size:min(5vw,3dvh); }
   .club .sub { margin-top:.65em; }
 }
+
+.start .sub { max-width:none; color:var(--yellow); font-weight:700; }
+.start blockquote { margin:.4em 0 0; max-width:48ch; font-size:calc(1.23 * var(--body)); line-height:1.22; }
+.start .signoff { margin-top:4dvh; padding-top:1em; border-top:1px solid; font-size:max(16px,calc(1.7 * var(--unit))); }
+.start strong { margin-left:.6em; }
+@media (orientation:portrait) {
+  .start blockquote { font-size:min(6.1vw,4.1dvh); }
+}

@@ -7,8 +7,10 @@ On slide 6, advance once to reveal the illustration after the poll.
 Slide 7 illustrates the Rotary donation menu offline. Its source link is optional.
 On slide 12, Space plays or pauses the Suzy clip. Right advances.
 
+Leave slide 14 on screen so guests can photograph the calendar prompt.
+
 Photos under img/
-  father-shop.jpg          8 and 14
+  father-shop.jpg          8
   warehouse-showroom.jpg   9
 
 Suzy assets in this directory
