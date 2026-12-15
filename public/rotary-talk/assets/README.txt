@@ -1,16 +1,15 @@
 Rotary Club of Cebu • 7 January 2027
 
 Serve public/ as the web root so the two local fonts resolve.
-The 17 slides live in ../index.html. Each section is a slide.
+The 14 slides live in ../index.html. Each section is a slide.
 Arrow keys, clicks or swipes advance. F toggles fullscreen.
 On slide 6, advance once to reveal the illustration after the poll.
 Slide 7 illustrates the Rotary donation menu offline. Its source link is optional.
-On slide 13, Space plays or pauses the Suzy clip. Right advances.
+On slide 12, Space plays or pauses the Suzy clip. Right advances.
 
 Photos under img/
-  father-shop.jpg          8 and 17
+  father-shop.jpg          8 and 14
   warehouse-showroom.jpg   9
-  quarterly-count.jpg      10
 
 Suzy assets in this directory
   suzy-clip.mp4 and suzy-poster-16x9.jpg for wide screens

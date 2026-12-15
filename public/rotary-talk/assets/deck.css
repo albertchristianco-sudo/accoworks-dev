@@ -295,14 +295,16 @@ em { font: italic 1.16em/.9 Instrument, Georgia, serif; color: var(--fg-2); lett
 .cloudy .cloud { opacity:1; }
 .flow { stroke:var(--blue); stroke-dasharray:18 8; }
 .cloudy .flow { stroke:var(--yellow); stroke-dasharray:8 18; }
-table { width:100%; border-collapse:collapse; font-size:calc(1.2 * var(--body)); margin-top:5dvh; font-variant-numeric: tabular-nums; }
-td, th { padding:.45em .2em; text-align:right; border-bottom:2px solid; }
-th:first-child { text-align:left; }
-thead { color:var(--blue); font-size:.8em; }
-.brief .inner > p { font-size:var(--body); padding-top:.6em; }
-.brief b { color:var(--yellow); display:inline-block; min-width:5em; }
-blockquote { margin:1em 0 0; font-size:var(--body); max-width:45ch; padding-top:.8em; border-top:1px solid; }
-.turn h2 { line-height:1.32; }
+.s-video .inner { flex-direction:column; align-items:center; }
+.s-video .label { text-align:center; margin-bottom:1.5dvh; }
+.s-video .video-box { max-height:calc(100dvh - var(--pad-top) - var(--pad-bottom) - 9dvh); }
+.brief h2 { font-size:calc(.86 * var(--big)); }
+.brief dl { margin:3dvh 0; font-size:var(--body); }
+.brief dl div { display:grid; grid-template-columns:8em 1fr; padding:.45em 0; border-bottom:1px solid #ffffff65; }
+.brief dt, .brief small { color:var(--yellow); font-weight:700; }
+.brief dd { margin:0; }
+.brief blockquote { margin:0; font-size:var(--body); max-width:45ch; }
+.brief small { display:block; margin-bottom:.4em; }
 @media (prefers-reduced-motion:no-preference) {
   .is-active .flow { animation: charge .45s linear infinite; }
   .cloudy.is-active .flow { animation-duration:1.9s; }
@@ -323,10 +325,9 @@ blockquote { margin:1em 0 0; font-size:var(--body); max-width:45ch; padding-top:
   .message { font-size:min(5.4vw,3.5dvh); }
   .solar em { display:block; margin-top:.2em; }
   .scene { width:100%; }
-  table { font-size:4.8vw; }
-  th:first-child { width:46%; }
-  .brief b { display:block; }
-  .turn h2 { font-size:9.3vw; }
+  .brief dl div { display:block; }
+  .brief { --body:min(5.2vw,3.5dvh); }
+  .brief dt { margin-bottom:.2em; }
 }
 @media (orientation:landscape) and (max-height:540px) {
   :root { --bar-h:46px; --pad-top:3dvh; --pad-bottom:52px; }
