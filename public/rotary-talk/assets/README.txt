@@ -14,6 +14,6 @@ Suzy assets in this directory
   suzy-clip.mp4 and suzy-poster-16x9.jpg for wide screens
   suzy-clip-9x16.mp4 and suzy-poster.jpg for portrait phones
 
-Slide 4 uses selected lines from the list. Slide 5 is illustrative.
+Slide 4 uses selected lines from the list. Slide 5 shows actual cart totals before payment.
 Solar flow is an illustration. The invoice and brief are fictional.
 Do not commit raw private messages or personal account screenshots.

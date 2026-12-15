@@ -278,8 +278,15 @@ em { font: italic 1.16em/.9 Instrument, Georgia, serif; color: var(--fg-2); lett
 .message { font-size: calc(1.08 * var(--body)); justify-self: center; }
 .message p { margin-top: .45em; background: #e4e8ee; border-radius: 1em 1em 1em .12em; padding: .7em 1em; line-height: 1.32; }
 .message b { background: var(--yellow); }
-.receipt { transform: rotate(3deg); }
-.receipt small, .receipt strong { display:block; color:var(--blue); }
+.receipt { transform: rotate(3deg); padding:7%; font-variant-numeric:tabular-nums; }
+.receipt p, .receipt strong { display:flex; justify-content:space-between; gap:.4em; }
+.receipt p { line-height:1.65; }
+.receipt small { display:block; }
+.receipt small, .receipt strong { color:var(--blue); }
+@media (orientation:portrait) {
+  .pair .receipt { width:min(82vw,55dvh); font-size:min(5vw,3.4dvh); }
+  .receipt small { font-size:min(3.6vw,2.5dvh); }
+}
 .receipt small { padding-bottom:.8em; border-bottom:2px dashed; margin-bottom:.7em; }
 .receipt strong { border-top:2px dashed; margin-top:.7em; padding-top:.7em; }
 .solar .inner { text-align:center; }
