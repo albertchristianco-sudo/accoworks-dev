@@ -259,9 +259,22 @@ em { font: italic 1.16em/.9 Instrument, Georgia, serif; color: var(--fg-2); lett
 .calendar div { display: grid; grid-template-columns: repeat(7,1fr); padding: 6%; gap: 3%; }
 .calendar i { display:grid; place-items:center; aspect-ratio:1; background:#f5eee3; }
 .calendar i::after { content:'×'; color:#b63516; font-weight:700; line-height:1; }
-.ticket { background: var(--yellow); font-weight: 800; letter-spacing: .1em; }
-.ticket b { display: block; font: italic 2.8em/1.5 Instrument, Georgia, serif; border-bottom: .04em dashed; letter-spacing:0; }
-.barcode { margin-top: 9%; height: 2em; background: repeating-linear-gradient(90deg,currentColor 0 3px,transparent 3px 6px,currentColor 6px 7px,transparent 7px 11px,currentColor 11px 18px,transparent 18px 20px); }
+.exchange { font-size:min(2.3vw,3.7dvh); line-height:1.22; }
+.exchange small { display:block; margin-bottom:1em; }
+.exchange p {
+  width:fit-content;
+  margin-top:.52em;
+  padding:.6em .85em;
+  border-radius:1em 1em 1em .12em;
+  background:var(--paper);
+  color:var(--ink);
+}
+.exchange p:last-child { background:var(--yellow); font-weight:700; }
+@media (orientation:portrait) {
+  .exchange { font-size:min(5.3vw,3.15dvh); }
+  .concert .inner { gap:3.5dvh; }
+  .exchange small { font-size:min(3.7vw,2.25dvh); }
+}
 .message { font-size: calc(1.08 * var(--body)); justify-self: center; }
 .message p { margin-top: .45em; background: #e4e8ee; border-radius: 1em 1em 1em .12em; padding: .7em 1em; line-height: 1.32; }
 .message b { background: var(--yellow); }
