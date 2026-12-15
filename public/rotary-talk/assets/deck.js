@@ -58,7 +58,7 @@
     });
   }
 
-  /* ---------- Video (slide 15) ---------- */
+  /* ---------- Video (Suzy) ---------- */
 
   var videoBox = deck.querySelector('.video-box');
   var video = videoBox ? videoBox.querySelector('video') : null;
