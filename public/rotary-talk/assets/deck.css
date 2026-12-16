@@ -421,7 +421,7 @@ button { font: inherit; color: inherit; }
 .oldnew .label { display: block; font-size: var(--fs-lead); font-weight: 600; letter-spacing: -0.015em; margin-bottom: 0.25em; color: var(--fg-2); }
 .oldnew__old { opacity: 1; }
 
-/* ---------- 18 consultant vs staff: the field itself is split ---------- */
+/* ---------- 21 consultant vs staff: the field itself is split ---------- */
 .s-vs { padding: 0; }
 .s-vs .inner { margin: 0; flex: 1; display: flex; }
 .vs { display: grid; flex: 1; grid-template-rows: 1fr 1fr; padding-bottom: calc(env(safe-area-inset-bottom, 0px) + var(--bar-h)); }
@@ -433,7 +433,7 @@ button { font: inherit; color: inherit; }
 .vs__card--muted { background: var(--concrete); color: var(--ink); }
 .vs__card--strong { background: var(--char); color: var(--oak-pale); }
 
-/* ---------- 20 home lab: the photo carries the slide ---------- */
+/* ---------- 23 home lab: the photo carries the slide ---------- */
 .s-wide { padding-top: 0; padding-bottom: calc(env(safe-area-inset-bottom, 0px) + var(--bar-h)); }
 .s-wide .inner { display: flex; justify-content: center; align-items: stretch; margin: 0; flex: 1; }
 /* The file is a portrait clip framed with black bars baked in (2515x1078, picture in x 893..1620).
@@ -444,14 +444,14 @@ button { font: inherit; color: inherit; }
 .ph--homelab.has-img > .ph__label { display: none; }
 .ph--homelab:not(.has-img) { aspect-ratio: 21 / 9; width: 100%; height: auto; align-self: center; }
 
-/* ---------- 21 pair: two tall photos ---------- */
+/* ---------- 24 pair: two tall photos ---------- */
 .pair { display: grid; gap: var(--gap); }
 .pair__item { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .pair__item .ph--photo { max-height: 34dvh; aspect-ratio: 3 / 4; }
 .pair__item figcaption { font-size: var(--fs-body); font-weight: 500; }
 .pair__item figcaption strong { display: block; font-size: var(--fs-head); font-weight: 800; letter-spacing: -0.035em; line-height: 1; color: var(--oak); margin-bottom: 0.15em; }
 
-/* ---------- 22 org chart: banded rows, no outlines ---------- */
+/* ---------- 25 org chart: banded rows, no outlines ---------- */
 .s-org .inner { display: flex; flex-direction: column; gap: clamp(14px, 3dvh, 36px); }
 .s-org .h-title { font-size: var(--fs-head); }
 .org { display: flex; flex-direction: column; align-items: flex-start; }
@@ -480,7 +480,7 @@ button { font: inherit; color: inherit; }
 .org__group .agent b { font-size: clamp(16px, calc(7px + 0.95 * var(--u)), 26px); font-weight: 750; letter-spacing: -0.01em; }
 .org__group .agent span { font-size: clamp(16px, calc(6px + 0.75 * var(--u)), 21px); color: var(--ink-2); }
 
-/* ---------- 23 morning brief ---------- */
+/* ---------- 26 morning brief ---------- */
 .s-brief .inner.brief-layout {
   margin: 0;
   height: 100%;
@@ -510,7 +510,7 @@ button { font: inherit; color: inherit; }
 .mail li::before { content: ""; position: absolute; left: 0; top: 0.55em; width: 0.38em; height: 0.38em; background: var(--brick); }
 .mail__close { margin-top: 0.9em; padding: 0.6em 0.8em; background: var(--concrete); font-weight: 800; font-size: var(--fs-lead); line-height: 1.1; letter-spacing: -0.02em; }
 
-/* ---------- 24 hybrid: three filled discs merge into one ---------- */
+/* ---------- 27 hybrid: three filled discs merge into one ---------- */
 .s-hybrid .inner { display: flex; flex-direction: column; align-items: center; text-align: center; gap: clamp(14px, 3.5dvh, 48px); }
 .hybrid__words { font-size: var(--fs-head); line-height: 1; }
 .hybrid {
@@ -557,7 +557,7 @@ button { font: inherit; color: inherit; }
   @keyframes oneIn { 0%, 70% { opacity: 0; transform: scale(0.6); } 100% { opacity: 1; transform: scale(1); } }
 }
 
-/* ---------- 26 final ---------- */
+/* ---------- 29 final ---------- */
 .s-final .inner { display: flex; justify-content: center; margin: auto; }
 .wordmark--final { align-items: center; }
 .wordmark--final.has-img { width: min(86vw, 1400px); min-height: clamp(120px, 50dvh, 620px); }
@@ -628,17 +628,17 @@ button { font: inherit; color: inherit; }
   .s-suzy .suzy-grid { width: min(calc(100dvh - var(--pad-top) - var(--pad-bottom) - 2rem), 46vw); }
   .s-suzy .suzy-cap { font-size: clamp(60px, min(calc(6px + 12 * var(--u)), 12vw), 260px); max-width: 6ch; }
 
-  /* 18: the field splits in two, side by side. */
+  /* 21: the field splits in two, side by side. */
   .vs { grid-template-rows: none; grid-template-columns: 1fr 1fr; }
 
-  /* 21: one row per machine, photo left, words right. */
+  /* 24: one row per machine, photo left, words right. */
   .pair { grid-template-columns: 1fr; row-gap: clamp(14px, 3dvh, 40px); }
   .pair__item { flex-direction: row; align-items: center; gap: var(--gap); }
   .pair__item .ph--photo { max-height: none; height: calc((100dvh - var(--pad-top) - var(--pad-bottom) - clamp(14px, 3dvh, 40px)) / 2); width: auto; flex: none; }
   .pair__item figcaption { font-size: var(--fs-say); line-height: 1.28; max-width: 36ch; }
   .pair__item figcaption strong { white-space: nowrap; }
 
-  /* 22 */
+  /* 25 */
   /* Heading, then Albert, then the Chief of Staff down the left; the three teams on the right. */
   .s-org .inner { display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto auto auto minmax(0, 1fr); column-gap: calc(var(--gap) * 1.4); row-gap: 0; align-items: start; justify-items: start; height: 100%; margin: 0; }
   .s-org .h-title { grid-column: 1; grid-row: 1; max-width: 9ch; font-size: var(--fs-line); line-height: 0.94; margin-bottom: clamp(16px, 4dvh, 56px); }
@@ -651,7 +651,7 @@ button { font: inherit; color: inherit; }
   .s-org .org__notes { grid-column: 1; grid-row: 5; order: 0; margin-top: clamp(16px, 3dvh, 40px); max-width: 22ch; font-size: clamp(16px, min(calc(6px + 2.15 * var(--u)), 3.5dvh), 48px); }
   .org__groups { grid-column: 2; grid-row: 1 / -1; margin-top: 0; align-self: start; padding-top: clamp(0px, 4dvh, 64px); }
 
-  /* 23 */
+  /* 26 */
   .s-brief .inner.brief-layout { flex-direction: row; align-items: stretch; }
   .brief-side { width: 34%; flex: none; }
   .brief-photo.ph--photo { height: auto; width: 100%; flex: 1 1 auto; min-height: 0; }
@@ -696,7 +696,7 @@ button { font: inherit; color: inherit; }
 .progress { position: fixed; top: 0; left: 0; right: 0; height: 6px; z-index: 20; background: transparent; }
 .progress__bar { height: 100%; width: 0; background: var(--ink); }
 body.theme-dark .progress__bar { background: var(--oak-pale); }
-/* Slide 18 is half concrete, half charcoal: brick reads on both. */
+/* Slide 21 is half concrete, half charcoal: brick reads on both. */
 body:has(.s-vs.is-active) .progress__bar { background: var(--brick); }
 @media (prefers-reduced-motion: no-preference) { .progress__bar { transition: width 0.4s var(--ease-out); } }
 
@@ -872,12 +872,12 @@ body.theme-dark .btn[aria-expanded="true"] { background: var(--dark-ink); color:
 /* 16 */
 .oldnew p.say { text-wrap: pretty; font-size: var(--fs-say); font-weight: 500; letter-spacing: -0.012em; line-height: 1.28; max-width: 32ch; margin-top: 0.4em; }
 
-/* 18 */
+/* 21 */
 .vs__card { flex-direction: column; justify-content: flex-end; align-items: flex-start; gap: clamp(14px, 3dvh, 40px); }
 .vs__card p.say { text-wrap: pretty; font-size: var(--fs-say); font-weight: 500; letter-spacing: -0.012em; line-height: 1.28; max-width: 32ch; }
 .vs__card--strong p.say { color: var(--paper); }
 
-/* 20 home lab: the words beside the photo */
+/* 23 home lab: the words beside the photo */
 .lab-text { display: flex; flex-direction: column; justify-content: center; gap: clamp(14px, 3dvh, 40px); padding-block: var(--pad-top) clamp(14px, 3dvh, 40px); }
 .lab-text .h-line { font-size: var(--fs-line); max-width: 14ch; color: var(--fg-2); }
 .lab-text .say { max-width: 24ch; }
@@ -888,15 +888,15 @@ body.theme-dark .btn[aria-expanded="true"] { background: var(--dark-ink); color:
   .s-wide .ph--homelab:not(.has-img) { width: auto; flex: 0 1 45%; height: auto; align-self: center; }
 }
 
-/* 22 org chart notes */
+/* 25 org chart notes */
 .org__notes { display: grid; gap: 0.5em; font-size: var(--fs-say); font-weight: 500; line-height: 1.3; margin-top: 18px; order: 1; }
 .org__notes p:last-child { font-weight: 700; }
 
-/* 23 brief */
+/* 26 brief */
 .brief-side { display: flex; flex-direction: column; gap: clamp(14px, 3dvh, 36px); }
 .brief-side .say { font-weight: 600; }
 
-/* 24 hybrid: discs on the left, the words on the right */
+/* 27 hybrid: discs on the left, the words on the right */
 .hybrid-text { display: flex; flex-direction: column; gap: clamp(14px, 3dvh, 40px); align-items: flex-start; text-align: left; }
 .hybrid-text .say { max-width: 46ch; }
 @media (orientation: landscape) and (min-width: 640px) {
@@ -910,7 +910,7 @@ body.theme-dark .btn[aria-expanded="true"] { background: var(--dark-ink); color:
 @media (orientation: landscape) and (min-width: 640px) {
   .mail { font-size: clamp(16px, calc(6px + 1.05 * var(--u)), 30px); padding-block: clamp(14px, 2dvh, 40px); }
 }
-/* 20 on portrait screens: the photo first, the words under it. */
+/* 23 on portrait screens: the photo first, the words under it. */
 @media (orientation: portrait), (max-width: 639px) {
   .s-wide .inner { flex-direction: column; align-items: center; gap: clamp(14px, 3dvh, 32px); }
   .s-wide .ph--homelab.has-img { height: 52dvh; width: auto; flex: none; }
@@ -933,7 +933,14 @@ body.theme-dark .btn[aria-expanded="true"] { background: var(--dark-ink); color:
   .s-org .org__chief ~ .org__line { display: none; }
 }
 
-/* Slide 18 side by side: both headlines start at the same height across the split. */
+/* Slide 21 side by side: both headlines start at the same height across the split. */
 @media (orientation: landscape) and (min-width: 640px) and (min-height: 561px) {
   .vs__card { justify-content: flex-start; padding-top: max(var(--pad-top), 16dvh); }
 }
+
+/* ---------- 17-19 sunglasses ad: one image per slide ---------- */
+/* Each image fills the space inside the slide padding and is shown whole (contain),
+   letterboxed on a dark field (charcoal, walnut, charcoal so neighbours still differ). */
+.s-showcase .inner { flex: 1; min-height: 0; margin: 0; display: flex; }
+.showcase { flex: 1; min-height: 0; width: 100%; height: calc(100dvh - var(--pad-top) - var(--pad-bottom)); }
+.showcase.has-img > .ph__img { object-fit: contain; }
