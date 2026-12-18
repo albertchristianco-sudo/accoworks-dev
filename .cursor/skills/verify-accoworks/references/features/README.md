@@ -16,7 +16,7 @@ This directory is the maintained source for verifying what a visitor can do on a
 - Each drive opens a fresh browser context: empty `localStorage` and reduced motion. Recipes start from the page they name.
 - Prefer accessible names (`getByRole`, `getByLabel`) and the repo's `data-*` handles over CSS position.
 - Run the mobile path with `--viewport mobile` whenever a feature changes layout. The hero, the nav and the coaching form all reflow at 760px.
-- Treat `/api/*` as production-only. Locally it is either stubbed in the browser (coaching, reactions) or a 404.
+- Treat `/api/*` (and `/ravenloft-forge/api/*`) as production-only. Locally it is either stubbed in the browser (coaching, reactions, Forge reads) or a 404.
 - Cleanup with `control-app stop` keeps every artifact under `--out`.
 
 ## Proof and skip reporting
@@ -25,7 +25,7 @@ This directory is the maintained source for verifying what a visitor can do on a
 - For page appearance, add `control-app shot <route> --viewport desktop` and `--viewport mobile`.
 - For stubbed submissions, quote the `captured` payload as the side-effect proof.
 - Report the feature ID, viewport and any `--dry-run`/`--stub` flag with every artifact.
-- Some paths cannot be verified locally: Cloudflare `_redirects` (`/writing/*`), real email delivery, and real KV counts. Report those as not verified locally. Do not count them as passed through a stub.
+- Some paths cannot be verified locally: Cloudflare `_redirects` (`/writing/*`), real email delivery, and real KV counts. Forge party writes (HP, rests, level-up picks, portraits, loot, DM grants) go to D1 and are never driven. Report those as not verified locally. Do not count them as passed through a stub.
 
 ## Feature entry contract
 
@@ -39,3 +39,5 @@ Each feature file starts with an H1 and one paragraph on the visitor-facing beha
 - [Navigation and footer](./nav-footer.md) covers the Main nav and `aria-current`, the `Ac, home` mark and the footer links.
 - [About, contact and projects](./about-contact.md) covers the three profile pages and their outbound links.
 - [Subtero at QOMPLEX deck](./subtero-deck.md) covers the unlisted `/subtero-banilad/` slide deck: cue, keys, progress bar, arrows, tap and hash deep links.
+- [Rotary talk deck](./rotary-deck.md) covers the unlisted `/rotary-talk/` slide deck: keys, Next/Previous, the help dialog, hash deep links and phone swipes.
+- [Character Forge and the Barovia party](./forge.md) covers the `/ravenloft-forge/` solo builder and the party roster and play sheets, with the Forge API reads stubbed.
