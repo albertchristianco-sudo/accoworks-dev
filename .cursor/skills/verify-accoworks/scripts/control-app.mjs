@@ -69,6 +69,11 @@ Commands
         subtero-deck   unlisted /subtero-banilad/ slide deck: cue, keys, progress bar, arrows,
                        tap (mobile), #13 deep link. Its Google Fonts requests are aborted
                        and listed under "blocked" but do not fail the drive.
+        rotary-deck    unlisted /rotary-talk/ deck: keys, Next/Previous, help dialog, #5 deep
+                       link; on mobile real touch swipes (left/right step, vertical/edge do not)
+        forge          /ravenloft-forge/ solo builder (Class -> Fighter -> Review, no API), then the
+                       Barovia party roster and a play sheet with GET /api/forge/* answered from
+                       scripts/fixtures/api-stubs.mjs; writes are refused and must be zero
   stop
       Stops only the pid recorded in the state file, after checking it is this
       checkout's astro preview on the recorded --port (its process group too when it
@@ -416,7 +421,7 @@ async function openBrowser(state, args) {
   page.on('pageerror', (e) => consoleErrors.push(`pageerror: ${e.message}`));
   const httpErrors = [];
   page.on('response', (r) => { if (r.status() >= 400) httpErrors.push({ status: r.status(), url: r.url() }); });
-  page.on('request', (r) => { if (new URL(r.url()).pathname.startsWith('/api/')) api.push({ method: r.method(), url: r.url(), body: r.postData() }); });
+  page.on('request', (r) => { if (/^\/(ravenloft-forge\/)?api\//.test(new URL(r.url()).pathname)) api.push({ method: r.method(), url: r.url(), body: r.postData() }); });
   const go = async (route) => {
     const res = await page.goto(new URL(route, state.url).href, { waitUntil: 'load' });
     await page.evaluate(() => document.fonts.ready);
@@ -600,21 +605,26 @@ const DRIVES = {
       total = (await visibleLabels()).length;
       return assert((await page.getByRole('heading', { level: 1 }).textContent()).trim() === 'Field Notes' && total === notes.length, { total, expected: notes.length });
     });
+    // Each label reads "<Label> <count>" (the count is a <small>), so match the name plus an optional number.
+    const filterLabel = (label) => page.locator('.filter label').filter({ hasText: new RegExp(`^\\s*${label}\\s*\\d*\\s*$`) });
+    const badge = async (label) => Number((await filterLabel(label).locator('small').textContent()).trim());
     let sum = 0;
     for (const label of ['Training', 'Building', 'Operating']) {
-      await step(`filter-${label.toLowerCase()}`, `Choose the "${label}" filter`, `Only ${label} notes are visible`, async () => {
-        await page.locator('.filter label').getByText(label, { exact: true }).click();
+      await step(`filter-${label.toLowerCase()}`, `Choose the "${label}" filter`, `Only ${label} notes are visible, as many as the label's count`, async () => {
+        await filterLabel(label).click();
         const checked = await page.getByRole('radio', { name: label }).isChecked();
         const shown = await visibleLabels();
+        const count = await badge(label);
         sum += shown.length;
-        return assert(checked && shown.length > 0 && shown.every((l) => l === label), { checked, shown: shown.length });
+        return assert(checked && shown.length > 0 && shown.every((l) => l === label) && count === shown.length, { checked, shown: shown.length, count });
       });
     }
     await snap('field-notes-filter-operating');
-    await step('filter-everything', 'Choose "Everything"', 'All notes visible again and the three filters partition them', async () => {
-      await page.locator('.filter label').getByText('Everything', { exact: true }).click();
+    await step('filter-everything', 'Choose "Everything"', 'All notes visible again, the three filters partition them, and the Everything count matches', async () => {
+      await filterLabel('Everything').click();
       const shown = (await visibleLabels()).length;
-      return assert(shown === total && sum === total, { shown, sumOfFilters: sum });
+      const count = await badge('Everything');
+      return assert(shown === total && sum === total && count === total, { shown, sumOfFilters: sum, count });
     });
     await step('open-post', 'Click the first note', 'Post page: h1 matches, body has paragraphs, "Back to all Field Notes" link', async () => {
       const first = items.first().locator('a');
@@ -790,6 +800,148 @@ const DRIVES = {
       return assert(s.active === 's13' && s.title.startsWith("Let's talk") && s.last && Boolean(mail), { ...s, mail });
     });
     await snap('subtero-deck-close');
+  },
+
+  async 'rotary-deck'({ b, step, snap }) {
+    const { page, go } = b;
+    const route = '/rotary-talk/';
+    const state = () => page.evaluate(() => ({
+      hash: location.hash, counter: document.getElementById('counter').textContent.trim(),
+      active: [...document.querySelectorAll('.slide')].findIndex((s) => s.classList.contains('is-active')) + 1,
+      helpOpen: !document.getElementById('help').hidden,
+    }));
+    await step('open-deck', `Open ${route}`, 'noindex,nofollow; 26 slides; slide 1 active, counter "1 / 26"', async () => {
+      await go(route);
+      const robots = await page.locator('meta[name="robots"]').getAttribute('content');
+      const slides = await page.locator('.slide').count();
+      const s = await state();
+      return assert(/noindex/.test(robots) && slides === 26 && s.active === 1 && s.counter === '1 / 26', { robots, slides, ...s });
+    });
+    await snap('rotary-deck-title');
+    await step('keys', 'Press ArrowRight, then End, then Home', 'Slide 2 with hash #2; then 26 / 26; then 1 / 26', async () => {
+      await page.keyboard.press('ArrowRight');
+      const a = await state();
+      await page.keyboard.press('End');
+      const e = await state();
+      await page.keyboard.press('Home');
+      const h = await state();
+      return assert(a.counter === '2 / 26' && a.hash === '#2' && e.counter === '26 / 26' && h.counter === '1 / 26', { afterRight: a, afterEnd: e.counter, afterHome: h.counter });
+    });
+    await step('buttons', 'Click "Next slide", then "Previous slide"', '2 / 26, then 1 / 26', async () => {
+      await page.getByRole('button', { name: 'Next slide' }).click();
+      const n = await state();
+      await page.getByRole('button', { name: 'Previous slide' }).click();
+      const p = await state();
+      return assert(n.counter === '2 / 26' && p.counter === '1 / 26', { afterNext: n.counter, afterPrev: p.counter });
+    });
+    await step('help', 'Click "Keyboard help", then press Escape', 'The help dialog opens, then closes', async () => {
+      await page.getByRole('button', { name: 'Keyboard help' }).click();
+      const open = (await state()).helpOpen && await page.getByRole('dialog').isVisible();
+      await page.keyboard.press('Escape');
+      const closed = !(await state()).helpOpen;
+      return assert(open && closed, { open, closed });
+    });
+    await step('deep-link', `Open ${route}#5`, 'Slide 5 active, counter "5 / 26"', async () => {
+      await go(`${route}#5`);
+      const s = await state();
+      return assert(s.active === 5 && s.counter === '5 / 26', s);
+    });
+    await snap('rotary-deck-slide5');
+    if (b.viewport === 'mobile') {
+      // Real touch input through CDP, so deck.js gets touchstart/touchmove/touchend (62988a3).
+      const cdp = await b.context.newCDPSession(page);
+      const swipe = async (x0, y0, x1, y1) => {
+        const pt = (x, y) => [{ x, y, id: 1 }];
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: pt(x0, y0) });
+        for (let i = 1; i <= 6; i += 1) {
+          await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: pt(x0 + ((x1 - x0) * i) / 6, y0 + ((y1 - y0) * i) / 6) });
+        }
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        await page.waitForTimeout(500);
+      };
+      const { width, height } = page.viewportSize();
+      const y = Math.round(height * 0.45);
+      await step('swipe', 'Swipe left, then right, across the middle of the slide (touch)', '6 / 26, then back to 5 / 26', async () => {
+        await swipe(Math.round(width * 0.8), y, Math.round(width * 0.2), y);
+        const l = await state();
+        await swipe(Math.round(width * 0.2), y, Math.round(width * 0.8), y);
+        const r = await state();
+        return assert(l.counter === '6 / 26' && r.counter === '5 / 26', { afterLeft: l.counter, afterRight: r.counter });
+      });
+      await step('no-swipe', 'Swipe vertically, then sideways from the screen edge (touch)', 'Neither changes the slide (stays 5 / 26)', async () => {
+        await swipe(Math.round(width * 0.5), Math.round(height * 0.7), Math.round(width * 0.5), Math.round(height * 0.3));
+        const v = await state();
+        await swipe(8, y, Math.round(width * 0.7), y);
+        const e = await state();
+        return assert(v.counter === '5 / 26' && e.counter === '5 / 26', { afterVertical: v.counter, afterEdge: e.counter });
+      });
+    }
+  },
+
+  async forge({ b, step, snap }) {
+    const { page, go, context } = b;
+    // The party pages read D1 through Pages Functions that preview does not run. Reads are
+    // answered from the repo's own sample data (scripts/fixtures/api-stubs.mjs, as in
+    // check:pages); every write is refused and recorded, and the drive asserts there were none.
+    const { apiStub } = await import(pathToFileURL(join(REPO, 'scripts/fixtures/api-stubs.mjs')).href);
+    const forgeApi = [];
+    await context.route(/\/(ravenloft-forge\/)?api\/forge\//, (route) => {
+      const r = route.request();
+      const url = new URL(r.url());
+      forgeApi.push({ method: r.method(), path: url.pathname, actor: r.headers()['x-forge-actor'] ?? null });
+      if (r.method() !== 'GET') return route.fulfill({ status: 405, contentType: 'application/json', body: '{"error":"writes are not stubbed in verify-accoworks"}' });
+      const stub = apiStub(url, 'GET', r.headers()['x-forge-actor']);
+      return route.fulfill({ status: stub.status ?? 200, contentType: stub.contentType ?? 'application/json', body: stub.body ?? JSON.stringify(stub.json) });
+    });
+    await step('builder', 'Open /ravenloft-forge/', 'h1 "Character Forge", the Level select and the Next/Review controls; no Forge API call', async () => {
+      await go('/ravenloft-forge/');
+      const h1 = (await page.getByRole('heading', { level: 1 }).textContent()).replace(/\s+/g, ' ').trim();
+      const level = await page.getByLabel('Character level').inputValue();
+      return assert(h1 === 'Character Forge' && level && await page.locator('#btn-next').isVisible() && forgeApi.length === 0, { h1, level, forgeApi: forgeApi.length });
+    });
+    await snap('forge-builder');
+    await step('pick-class', 'Click the "Class" step, then the "Fighter" card', 'Fighter card aria-pressed=true; localStorage character-forge-v1 holds cls Fighter', async () => {
+      await page.locator('#progress .pstep').filter({ hasText: /^Class$/ }).click();
+      const card = page.locator('.card[data-group="cls"][data-value="Fighter"]');
+      await card.click();
+      await page.locator('.card[data-group="cls"][data-value="Fighter"][aria-pressed="true"]').waitFor();
+      const saved = await page.evaluate(() => { try { return JSON.parse(localStorage.getItem('character-forge-v1') || 'null'); } catch { return 'bad json'; } });
+      const cls = saved?.cls ?? saved?.state?.cls ?? (JSON.stringify(saved ?? '').includes('"cls":"Fighter"') ? 'Fighter' : null);
+      return assert(cls === 'Fighter', { cls });
+    });
+    await step('review', 'Click "Review" in the Builder controls toolbar', 'The sheet (#sheet) shows and names the Fighter class', async () => {
+      // The step tabs also have a "Review" button; use the toolbar's.
+      await page.getByRole('navigation', { name: 'Builder controls' }).getByRole('button', { name: 'Review', exact: true }).click();
+      const sheet = page.locator('#sheet');
+      await sheet.waitFor();
+      const text = await sheet.innerText();
+      return assert(/Fighter/.test(text) && forgeApi.length === 0, { hasFighter: /Fighter/.test(text), chars: text.length, forgeApi: forgeApi.length });
+    });
+    await snap('forge-review', { fullPage: false });
+    await step('party-roster', 'Open /ravenloft-forge/party/ (GET /api/forge/party stubbed)', 'h1 "The Barovia party", 6 characters, "DM Login Here", roster lines rewritten from the API ("Level N ...")', async () => {
+      await go('/ravenloft-forge/party/');
+      const h1 = (await page.getByRole('heading', { level: 1 }).textContent()).trim();
+      const items = page.locator('[data-party-roster] [data-slug]');
+      await page.locator('[data-roster-meta]').first().filter({ hasText: /^Level \d/ }).waitFor();
+      const metas = await page.locator('[data-roster-meta]').allTextContents();
+      const dm = await page.getByRole('button', { name: 'DM Login Here' }).isVisible();
+      return assert(h1 === 'The Barovia party' && await items.count() === 6 && dm && metas.every((m) => /^Level \d/.test(m)), { h1, count: await items.count(), dm, first: metas[0] });
+    });
+    await snap('forge-party-roster');
+    await step('choose-character', 'Click "Karne Blackbeard"', 'Lands on party/sheet/?c=karne-blackbeard, remembers the choice (forge-party-actor) and the hub renders [data-live-hp]', async () => {
+      await page.getByRole('link', { name: /Karne Blackbeard/ }).click();
+      await page.waitForURL(/\/ravenloft-forge\/party\/sheet\/\?c=karne-blackbeard$/);
+      const actor = await page.evaluate(() => localStorage.getItem('forge-party-actor'));
+      await page.locator('[data-hub-ready] [data-live-hp]').first().waitFor();
+      const sentAs = forgeApi.filter((r) => r.path.includes('/c/karne-blackbeard')).map((r) => r.actor);
+      return assert(actor === 'karne-blackbeard' && sentAs.length > 0 && sentAs.every((a) => a === 'karne-blackbeard'), { url: page.url(), actor, sheetReads: sentAs.length });
+    });
+    await snap('forge-party-hub');
+    await step('no-writes', 'Review every Forge API call the drive made', 'Only GETs; nothing tried to write', async () => {
+      const writes = forgeApi.filter((r) => r.method !== 'GET');
+      return assert(writes.length === 0, { calls: forgeApi.length, writes });
+    });
+    return { forgeApi };
   },
 };
 
