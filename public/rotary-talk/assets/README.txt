@@ -1,52 +1,44 @@
-ROTARY TALK DECK: ASSETS
-Served at https://accoworks.dev/rotary-talk/ (repo folder: public/rotary-talk/)
+ROTARY TALK DECK
+Rotary Club of Cebu, January 7, 2027. Served at /rotary-talk/ (repo folder: public/rotary-talk/).
+22 slides for the 19 beats of the final script. No build step and no internet needed.
 
-HOW TO ADD A PHOTO
-Save the file with the exact name below into public/rotary-talk/assets/img/
-It replaces its placeholder automatically. No code changes needed.
-Photos fill their frame (object-fit: cover), so the center of the photo matters most.
-The logo is shown whole (object-fit: contain); use a PNG with a transparent background.
-Keep each photo under about 400 KB (JPEG, about 1600 px on the long side).
+RUN IT LOCALLY
+  cd public/rotary-talk && python3 -m http.server 8899      then open http://localhost:8899
 
-EXPECTED FILES (assets/img/)
-father-shop.jpg ............ slide 3, old photo of the surplus shop floor
-flame-finish-logo.png ...... slides 4 and 26, Flame & Finish logo
-warehouse-showroom.jpg ..... slide 4, warehouse or showroom
-warehouse-gate.jpg ......... slide 6, warehouse gate with the guard on duty
-quarterly-count.jpg ........ slide 8, staff counting stock with a clipboard or tablet
-ai-slop-flyer.jpg .......... slide 9, generic AI "slop" flyer, portrait 4:5
-flame-finish-ad.jpg ........ slide 9, real Flame & Finish ad, portrait 4:5
-suzy-grid.jpg .............. slide 13, ONE square screenshot of Suzy's page grid (covers all 9 tiles)
-suzy-tile-1.jpg to suzy-tile-9.jpg ... slide 13, OR nine single square posts
-commercial-shoot.jpg ....... slide 16, traditional shoot with models, crew and lights
-home-lab-rack.jpg .......... slide 20, home lab photo. The current file is a portrait clip with black bars
-                             baked in; the "ph--homelab" class crops the bars. Remove that class from the
-                             figure in index.html if you replace it with an ordinary wide photo.
-mac-mini.jpg ............... slide 21, Mac Mini close-up
-linux-server.jpg ........... slide 21, Linux server close-up
-phone-coffee.jpg ........... slide 23, phone beside a cup of coffee
+KEYS
+  Right, Down, Page Down, Space ... next build, then next slide
+  Left, Up, Page Up ............... back
+  Home, End ....................... first slide, last slide
+  Space or P on the Suzy slide .... play and pause (Next also starts it the first time, so a clicker works)
+  N speaker notes    G all slides    F full screen    Esc close
+  Screen edges and swipes also move. On slide 9 the gold divider can be dragged.
+  The small dots beside the slide number show how many builds are left.
+  Notes open on the same screen as the slides. Close them before you mirror to the projector.
 
-VIDEO (slide 15, files in assets/, not assets/img/)
-Two files of the same 15 second Suzy take. The deck picks one by screen shape:
-suzy-clip.mp4 .......... 16:9 (1920x1080), wide screens: projector, laptop, phone held sideways
-suzy-poster-16x9.jpg ... 16:9 still shown before play
-suzy-clip-9x16.mp4 ..... 9:16 (1080x1920), phones and other narrow portrait screens
-suzy-poster.jpg ........ 9:16 still shown before play
-Portrait screens at 3:4 or narrower get the 9:16 file; everything else gets 16:9. The frame
-takes the shape of the chosen file. Rotating mid-clip does not restart it: the switch waits
-until the clip is paused.
-Nothing loads until slide 15 is on screen.
-To replace a clip, overwrite the file with the same name. Encode like this (plays on iPhone Safari and Android Chrome):
-  ffmpeg -i in.mov -c:v libx264 -profile:v high -pix_fmt yuv420p -crf 23 -preset slow -c:a aac -b:a 128k -movflags +faststart out.mp4
-Aim for about 25 MB or less for a 15 to 20 second clip.
-If the chosen file is missing or fails, the slide shows "The Suzy clip failed to load." over the poster.
-To use YouTube or Vimeo instead, put the URL in data-embed-url on the video-box in index.html.
+LINKS
+  #slide-8 or #8 opens slide 8 with its builds shown. #slide-8/1 opens build 1.
 
-ORG CHART (slide 22)
-Edit the <li class="agent agent--named"> items in index.html (search for EDIT ME). Keep exactly 22.
-Use class="agent agent--named"; a plain class="agent" is drawn as an empty outlined tile (a placeholder).
+SLIDES AND BEATS
+   1 Beat 1    2 Beat 2    3 Beat 3    4 Beat 4    5 Beat 5    6 and 7 Beat 6    8 Beat 7
+   9 Beat 8   10 Beat 9   11 Beat 10  12 Beat 11  13 Beat 12  14 Beat 13  15 Beat 14
+  16 Beat 15  17 Beat 15b 18 to 20 Beat 16  21 Beat 17  22 Beat 18
 
-DECK
-The deck has 26 slides (slide 12, SEO and AEO, was added on 2026-12-03). It is one standard
-deck run from the computer at the front: arrow keys, Page Up/Down, Space, Home/End, clicks
-and swipes move through every slide. #N in the URL opens slide N.
+FILES
+  index.html ........ the slides. The comment at the top explains the data attributes.
+  assets/deck.css ... layout on a fixed 1920x1080 stage that scales to any window
+  assets/deck.js .... navigation, the gold line, the solar graph, video controls
+  assets/notes.js ... speaker notes, word for word from the final script. {1} marks where to press Next.
+  assets/fonts/ ..... self-hosted Google Fonts (SIL Open Font License)
+  assets/thumbs/ .... pictures for the G overview. After changing a slide, serve the folder and run:
+                      node scripts/rotary-thumbs.mjs http://localhost:8899/
+
+DRAWN MOCKUPS THAT CAN BECOME REAL SCREENSHOTS
+  Slide 1 a photo of AC at the gym       Slide 12 the DFA appointment page
+  Slide 8 the Flame & Finish website     Slide 13 the TicketNet messages
+  Slide 15 the grocery text and the Landers cart     Slide 17 a real morning brief
+  Save the image in assets/img/ and put an <img> inside the matching block in index.html.
+
+PHOTO NOTES
+  home-lab-rack, mac-mini and linux-server have captions burned in. Slide 20 crops them out.
+  ai-slop-flyer.jpg: slide 9 leaves out its bottom row, which has a flyer with a swear word.
+  father-shop.jpg: slide 5 covers the map pin with the caption panel.
