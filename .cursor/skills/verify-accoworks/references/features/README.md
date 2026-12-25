@@ -13,7 +13,7 @@ This directory is the maintained source for verifying what a visitor can do on a
 ## Driving conventions
 
 - Every command below is `control-app <command>`, short for `node .cursor/skills/verify-accoworks/scripts/control-app.mjs <command>`.
-- Each drive opens a fresh browser context: empty `localStorage` and reduced motion. Recipes start from the page they name.
+- Each drive opens a fresh browser context: empty `localStorage` and reduced motion (`home-motion` switches motion on itself). Recipes start from the page they name.
 - Prefer accessible names (`getByRole`, `getByLabel`) and the repo's `data-*` handles over CSS position.
 - Run the mobile path with `--viewport mobile` whenever a feature changes layout. The hero, the nav and the coaching form all reflow at 760px.
 - Treat `/api/*` (and `/ravenloft-forge/api/*`) as production-only. Locally it is either stubbed in the browser (coaching, reactions, Forge reads) or a 404.
@@ -33,7 +33,7 @@ Each feature file starts with an H1 and one paragraph on the visitor-facing beha
 
 ## Features
 
-- [Home hero and next race](./home-cover.md) covers the hero, the nav, the Field Notes bento, the next race line and its build-time selection, and the click-through to the lead post.
+- [Home hero and next race](./home-cover.md) covers the hero, the nav, the Field Notes bento, the next race line and its build-time selection, the click-through to the lead post, and the Anime.js entrances and link nudge (`home-motion`).
 - [Field Notes and the like button](./field-notes.md) covers the archive, its CSS-only label filter, post pages and the stubbed like button.
 - [Remote coaching application](./coaching.md) covers `/coaching/`, form validation, fill, and stubbed submission in its success and error states.
 - [Navigation and footer](./nav-footer.md) covers the Main nav and `aria-current`, the `Ac, home` mark and the footer links.
