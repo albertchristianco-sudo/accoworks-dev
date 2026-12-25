@@ -57,6 +57,8 @@ Commands
       ok/detail plus artifact paths. Features:
         home-cover     hero h1 and name line, Field Notes bento, next-race line vs src/data/races.json,
                        click the lead cover line through to its post
+        home-motion    home with motion allowed: hero entrance, "Read the writing" nudge, one-shot
+                       project card reveal, and the static page under reduced motion
         coaching-form  /coaching/ application: empty-submit validation, fill every field,
                        submit with POST /api/coaching STUBBED in the browser (--stub ok shows
                        "Received", --stub error shows the server error). --dry-run fills
@@ -531,6 +533,113 @@ const DRIVES = {
       return assert(h1 === title, { href, title, h1 });
     });
     await snap('home-cover-lead-post');
+  },
+
+  // Anime.js entrances and the link nudge (src/scripts/home-motion.js). Every other drive runs
+  // with reduced motion, so this one turns motion on for its own page and samples the inline
+  // styles the script writes, frame by frame.
+  async 'home-motion'({ b, step, snap }) {
+    const { page, go } = b;
+    const errorsBefore = b.consoleErrors.length;
+    await page.addInitScript(() => {
+      const groups = { hero: '.hero-glow-copy > *, .hero-glow-stats .hero-stat', projects: '.projects .projects-head > *, .projects .pcard' };
+      window.__motion = { hero: { moved: 0, minOpacity: 1 }, projects: { moved: 0, minOpacity: 1 } };
+      const sample = () => {
+        for (const [name, selector] of Object.entries(groups)) {
+          const els = [...document.querySelectorAll(selector)];
+          const rec = window.__motion[name];
+          rec.moved = Math.max(rec.moved, els.filter((el) => el.style.transform).length);
+          for (const el of els) if (el.style.opacity) rec.minOpacity = Math.min(rec.minOpacity, Number(el.style.opacity));
+        }
+        requestAnimationFrame(sample);
+      };
+      requestAnimationFrame(sample);
+    });
+    const record = (name) => page.evaluate((n) => window.__motion[n], name);
+    const inlineLeft = (selector) => page.locator(selector).evaluateAll((els) => els.filter((el) => el.style.transform || el.style.opacity).length);
+    const heroParts = '.hero-glow-copy > *, .hero-glow-stats .hero-stat';
+    const projectParts = '.projects .projects-head > *, .projects .pcard';
+    const secondary = page.locator('.hero-secondary');
+    const shift = () => secondary.evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).m41);
+    const wheel = async (dy, times) => {
+      for (let i = 0; i < times; i += 1) { await page.mouse.wheel(0, dy); await page.waitForTimeout(60); }
+    };
+    const trackTop = () => page.locator('.projects-track').evaluate((el) => el.getBoundingClientRect().top / innerHeight);
+
+    await step('reduced-static', 'Open / with reduced motion and scroll to the projects row', 'Nothing is animated: no inline transform or opacity on the hero or the project cards', async () => {
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await go('/');
+      await page.waitForTimeout(600);
+      await page.locator('.projects-track').scrollIntoViewIfNeeded();
+      await page.waitForTimeout(800);
+      const [hero, projects] = [await record('hero'), await record('projects')];
+      return assert(hero.moved === 0 && projects.moved === 0 && hero.minOpacity === 1 && projects.minOpacity === 1, { hero, projects });
+    });
+    await step('hero-entrance', 'Open / with motion allowed', 'Hero copy and stats shift while loading, never fade, and end with no inline styles', async () => {
+      await page.emulateMedia({ reducedMotion: 'no-preference' });
+      await go('/');
+      await page.waitForTimeout(1500);
+      const hero = await record('hero');
+      const left = await inlineLeft(heroParts);
+      return assert(hero.moved > 0 && hero.minOpacity === 1 && left === 0, { ...hero, inlineLeft: left });
+    });
+    if (b.viewport === 'desktop') {
+      await step('link-hover', 'Hover "Read the writing", then move the mouse away', 'The link moves 4px right, then returns to 0 with no inline style', async () => {
+        await secondary.hover();
+        await page.waitForTimeout(500);
+        const over = await shift();
+        await page.mouse.move(5, 5);
+        await page.waitForTimeout(600);
+        const away = await shift();
+        const left = await inlineLeft('.hero-secondary');
+        return assert(over === 4 && away === 0 && left === 0, { over, away, inlineLeft: left });
+      });
+    }
+    await step('link-focus', 'Tab to "Read the writing", then Tab on', 'Keyboard focus moves the link 4px right; blur returns it to 0', async () => {
+      let presses = 0;
+      while (presses < 15 && !(await secondary.evaluate((el) => el === document.activeElement))) { await page.keyboard.press('Tab'); presses += 1; }
+      await page.waitForTimeout(500);
+      const focused = await shift();
+      await secondary.evaluate((el) => el.blur());
+      await page.waitForTimeout(600);
+      const blurred = await shift();
+      return assert(focused === 4 && blurred === 0, { presses, focused, blurred });
+    });
+    await step('projects-reveal', 'Reload, then wheel down until the project cards are on screen', 'Heading/cards dip in opacity and rise once as the row enters, then settle with no inline styles', async () => {
+      await go('/');
+      await page.waitForTimeout(1200);
+      const before = await record('projects');
+      const size = page.viewportSize();
+      await page.mouse.move(size.width / 2, size.height / 2);
+      for (let i = 0; i < 200 && (await trackTop()) > 0.7; i += 1) await wheel(80, 1);
+      await page.waitForTimeout(1200);
+      const after = await record('projects');
+      const left = await inlineLeft(projectParts);
+      return assert(before.moved === 0 && after.moved > 0 && after.minOpacity < 1 && left === 0, { before, after, inlineLeft: left, trackTop: await trackTop() });
+    });
+    await snap('home-motion-projects');
+    await step('reveal-once', 'Wheel back up past the row, then down to it again', 'The reveal does not replay', async () => {
+      await page.evaluate(() => { window.__motion.projects = { moved: 0, minOpacity: 1 }; });
+      for (let i = 0; i < 60 && (await trackTop()) < 1.2; i += 1) await wheel(-120, 1);
+      const away = await trackTop();
+      for (let i = 0; i < 60 && (await trackTop()) > 0.6; i += 1) await wheel(120, 1);
+      await page.waitForTimeout(800);
+      const again = await record('projects');
+      return assert(away > 1 && again.moved === 0 && again.minOpacity === 1, { trackTopAway: away, ...again });
+    });
+    await step('reduce-mid-visit', 'Reload with motion, focus the link, then switch the preference to reduced motion', 'The nudge is dropped at once: transform 0, no inline style, no page errors', async () => {
+      await go('/');
+      await page.waitForTimeout(1200);
+      for (let i = 0; i < 15 && !(await secondary.evaluate((el) => el === document.activeElement)); i += 1) await page.keyboard.press('Tab');
+      await page.waitForTimeout(500);
+      const nudged = await shift();
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.waitForTimeout(200);
+      const after = await shift();
+      const left = await inlineLeft('.hero-secondary');
+      const errors = b.consoleErrors.slice(errorsBefore);
+      return assert(nudged === 4 && after === 0 && left === 0 && errors.length === 0, { nudged, after, inlineLeft: left, errors });
+    });
   },
 
   async 'coaching-form'({ b, step, snap, args }) {
