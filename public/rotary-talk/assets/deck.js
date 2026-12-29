@@ -142,6 +142,7 @@ function reveal(r, show, delay, bookend) {
   const y = x || ['scene', 'fade', 'iris', 'wipe', 'print'].includes(kind) ? 0 : line ? 28 : 18;
   const duration = show ? (bookend && line ? 650 : 530) : 230;
   const style = r.style;
+  if (!show) r.classList.add('exiting');
   tween(duration, p => {
     const gap = show ? 1 - p : p;
     style.opacity = 1 - gap;
@@ -154,6 +155,10 @@ function reveal(r, show, delay, bookend) {
     if (kind === 'print') style.clipPath = `inset(-60px -60px calc(${100 * gap}% - ${60 * p}px) -60px)`;
   }, () => {
     style.opacity = style.translate = style.scale = style.clipPath = '';
+    if (!show) {
+      r.classList.remove('exiting');
+      if (r.matches('.ans')) typeOut(false);
+    }
   }, delay, show ? settle : 'inQuad');
 }
 
@@ -300,7 +305,11 @@ const hooks = {
     else $('#count').textContent = '00:00';
   },
   's-solar': (s, p, enter) => { if (enter) Solar.run(); },
-  's-aeo': (s, p, enter) => { if (s >= 2 && (enter || p < 2)) typeOut(true); else if (s < 2) typeOut(false); },
+  's-aeo': (s, p, enter) => {
+    if (s >= 2 && (enter || p < 2)) typeOut(true);
+    else if ($('.ans.exiting')) clearTimeout(typeT); // Keep the current result until the fade ends.
+    else if (s < 2) typeOut(false);
+  },
   's-site': s => { if (s === 3) roll($('.tally .num'), 100); },
   's-trust': (s, p, enter) => { if (s >= 1 && (enter || !p)) roll($('.money'), 180); },
   's-gap': s => { if (!s) roll($('.behind'), 900); },
