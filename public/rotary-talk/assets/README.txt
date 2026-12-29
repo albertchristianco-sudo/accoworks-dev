@@ -3,6 +3,9 @@ Rotary Club of Cebu, January 7, 2027. Served at /rotary-talk/ (repo folder: publ
 22 slides for the 19 beats of the final script. No build step and no internet needed.
 
 RUN IT LOCALLY
+  Open index.html directly in Chrome, or serve the whole folder over HTTP.
+  Keep assets/ beside index.html. All fonts, media and scripts are local.
+  No network, npm install or build is needed for presenting.
   cd public/rotary-talk && python3 -m http.server 8899      then open http://localhost:8899
 
 KEYS
@@ -27,6 +30,8 @@ FILES
   index.html ........ the slides. The comment at the top explains the data attributes.
   assets/deck.css ... layout on a fixed 1920x1080 stage that scales to any window
   assets/deck.js .... navigation, the gold line, the solar graph, video controls
+  assets/anime.min.js ... Anime.js 5.1.0, classic browser bundle (animate, spring, stagger)
+  assets/anime-LICENSE.md ... MIT license for Anime.js
   assets/notes.js ... speaker notes, word for word from the final script. {1} marks where to press Next.
   assets/fonts/ ..... self-hosted Google Fonts (SIL Open Font License)
   assets/thumbs/ .... pictures for the G overview. After changing a slide, serve the folder and run:

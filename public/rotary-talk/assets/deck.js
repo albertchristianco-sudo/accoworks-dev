@@ -1,10 +1,11 @@
-/* Rotary talk deck engine. No dependencies. */
+/* Rotary talk deck engine. Anime.js is bundled beside this file. */
 (() => {
 'use strict';
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const W = 1920, H = 1080;
 const stage = $('#stage'), slides = $$('.slide'), notes = window.DECK_NOTES || [];
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
+let reduced = calm.matches;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const smooth = t => t * t * (3 - 2 * t);
 let cur = -1, step = 0, scale = 1;
@@ -41,7 +42,7 @@ $$('.fly li').forEach((li, n) => { // where each grocery lands in the cart
 
 /* ---------- the gold line: one stroke that reshapes itself from slide to slide ---------- */
 const Thread = (() => {
-  const cv = $('#thread'), cx = cv.getContext('2d'), N = 260, DUR = 950, LAG = 420;
+  const cv = $('#thread'), cx = cv.getContext('2d'), N = 260, DUR = 510, LAG = 130;
   const probe = document.createElementNS('http://www.w3.org/2000/svg', 'path');
   const cache = new Map();
   let from = null, to = null, now = new Float32Array(N * 2), t0 = 0, raf = 0, dir = 1, wF = 7, wT = 7, w = 7, pulse = false, k = 1;
@@ -60,7 +61,7 @@ const Thread = (() => {
     cx.beginPath(); cx.moveTo(now[0], now[1]);
     for (let i = 1; i < N; i++) cx.lineTo(now[i * 2], now[i * 2 + 1]);
     cx.stroke();
-    if (pulse && !calm.matches) {
+    if (pulse && !reduced) {
       cx.fillStyle = stage.classList.contains('dark') ? '#FFF3D6' : '#17150F';
       for (let j = 0; j < 3; j++) {
         const u = ((t / 4200 + j / 3) % 1) * (N - 1), i = Math.min(N - 2, u | 0), f = u - i;
@@ -70,7 +71,7 @@ const Thread = (() => {
   };
   const tick = t => {
     raf = 0;
-    const e = t - t0, end = e >= DUR + LAG || calm.matches;
+    const e = t - t0, end = e >= DUR + LAG || reduced;
     if (to) {
       for (let i = 0; i < N; i++) {
         const u = dir > 0 ? 1 - i / (N - 1) : i / (N - 1), p = end ? 1 : ease(clamp((e - u * LAG) / DUR, 0, 1));
@@ -80,7 +81,7 @@ const Thread = (() => {
       if (end) to = null;
     }
     draw(t);
-    if (to || (pulse && !calm.matches)) raf = requestAnimationFrame(tick);
+    if (to || (pulse && !reduced)) raf = requestAnimationFrame(tick);
   };
   return {
     size() { k = clamp(scale * devicePixelRatio, .25, 2); cv.width = Math.round(W * k); cv.height = Math.round(H * k); if (!raf) raf = requestAnimationFrame(tick); },
@@ -88,39 +89,112 @@ const Thread = (() => {
       const s = sample(d);
       if (!from) { now.fill(0); for (let i = 0; i < N; i++) { now[i * 2] = -40; now[i * 2 + 1] = s[1]; } }
       from = now.slice(); to = s; dir = o.dir; wF = w; wT = o.w || 7; pulse = o.pulse; t0 = performance.now();
-      if (!raf) raf = requestAnimationFrame(tick);
+      if (reduced) { cancelAnimationFrame(raf); tick(t0); }
+      else if (!raf) raf = requestAnimationFrame(tick);
     }
   };
 })();
 const threadFor = (el, s) => { for (let n = s; n > 0; n--) if (el.dataset['thread-' + n] || el.getAttribute('data-thread-' + n)) return el.getAttribute('data-thread-' + n); return el.dataset.thread; };
 
-/* ---------- background: a slanted panel sweeps across in the direction of travel ---------- */
-let tone = null;
-function setTone(name, dir) {
-  if (tone && tone.dataset.t === name) return;
-  const el = document.createElement('div'), old = $$('.tone');
-  el.className = 'tone ' + name; el.dataset.t = name; $('#tones').append(el); tone = el;
-  const flip = () => stage.classList.toggle('dark', name === 'obsidian');
-  if (!old.length || calm.matches) { flip(); old.forEach(o => o.remove()); return; }
-  setTimeout(flip, 260);
-  el.animate([{ transform: `translate3d(${dir * 2460}px,0,0) skewX(${-dir * 11}deg)` }, { transform: 'none' }], { duration: 820, easing: 'cubic-bezier(.65,0,.15,1)' }).finished.then(() => old.forEach(o => o.remove()), () => {});
+/* Transient styles belong to one build. Finish them before applying the next
+   state, even when a click arrives during a stagger or a reverse transition. */
+const { animate, spring, stagger } = DeckMotion;
+const settle = spring({ duration: 550, bounce: .14 }).ease;
+const running = new Set();
+function tween(duration, update, done, delay = 0, ease = settle) {
+  const state = { p: 0 };
+  update(0);
+  const job = animate(state, {
+    p: 1, duration, delay, ease,
+    onUpdate: () => update(state.p),
+    onComplete: () => { running.delete(job); done(); }
+  });
+  running.add(job);
+}
+function finishBuild() {
+  for (const job of running) job.complete();
 }
 
-/* ---------- numbers that count up ---------- */
-function countUp(el, to, ms) {
-  if (calm.matches) { el.textContent = to; return; }
-  const t0 = performance.now(), id = el._c = (el._c || 0) + 1;
-  (function f(t) { if (el._c !== id) return; const p = clamp((t - t0) / ms, 0, 1); el.textContent = Math.round(to * (1 - Math.pow(1 - p, 3))); if (p < 1) requestAnimationFrame(f); })(t0);
+const tone = document.createElement('div');
+tone.className = 'tone';
+$('#tones').append(tone);
+let wash;
+function setTone(name) {
+  const color = getComputedStyle(stage).getPropertyValue('--' + name).trim();
+  stage.classList.toggle('dark', name === 'obsidian');
+  if (tone.dataset.t === name && !reduced) return;
+  wash?.cancel();
+  if (!tone.dataset.t || reduced) tone.style.backgroundColor = color;
+  else wash = animate(tone, { backgroundColor: color, duration: 460, ease: 'inOutQuad' });
+  tone.dataset.t = name;
 }
 
-/* ---------- 13: ten minutes in the queue ---------- */
-const count = $('#count'); let countRaf = 0;
-function countdown(run) {
-  cancelAnimationFrame(countRaf);
-  if (!run || calm.matches) { count.textContent = '00:00'; return; }
-  const t0 = performance.now() + 900, D = 5200;
-  count.textContent = '10:00';
-  (function f(t) { const p = clamp((t - t0) / D, 0, 1), s = Math.round(600 * (1 - smooth(p))); count.textContent = String(s / 60 | 0).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); if (p < 1) countRaf = requestAnimationFrame(f); })(performance.now());
+function reveal(r, show, delay, bookend) {
+  const kind = r.dataset.r;
+  const line = kind === 'line' || r.matches('h2, h2 > span:not([data-r])');
+  const x = { left: -36, right: 36, card: -50, slidein: 42, deal: 48 }[kind] || 0;
+  const y = x || ['scene', 'fade', 'iris', 'wipe', 'print'].includes(kind) ? 0 : line ? 28 : 18;
+  const duration = show ? (bookend && line ? 650 : 530) : 230;
+  const style = r.style;
+  tween(duration, p => {
+    const gap = show ? 1 - p : p;
+    style.opacity = 1 - gap;
+    style.translate = x * gap + 'px ' + y * gap * (show ? 1 : -1) + 'px';
+    if (kind === 'pop' || kind === 'stamp') style.scale = 1 + gap * (kind === 'pop' ? -.1 : .14);
+    if (!show) return;
+    if (line) style.clipPath = `inset(-10% -5% ${135 * gap - 25}% -5%)`;
+    if (kind === 'wipe') style.clipPath = `inset(0 ${100 * gap}% 0 0)`;
+    if (kind === 'iris') style.clipPath = `inset(0 ${50 * gap}%)`;
+    if (kind === 'print') style.clipPath = `inset(-60px -60px calc(${100 * gap}% - ${60 * p}px) -60px)`;
+  }, () => {
+    style.opacity = style.translate = style.scale = style.clipPath = '';
+  }, delay, show ? settle : 'inQuad');
+}
+
+/* The real text reserves each final glyph's width and remains readable by AT.
+   Only the two visible faces of each digit move, even on the clock. */
+function roll(el, delay, clock = false) {
+  const node = el.firstChild;
+  if (clock) node.data = '00:00';
+  if (reduced) return;
+  const digits = [], color = getComputedStyle(el).color;
+  const parts = Array.from(node.data, char => {
+    if (!/\d/.test(char)) return document.createTextNode(char);
+    const col = document.createElement('i');
+    col.className = 'digit';
+    col.textContent = char;
+    col.style.setProperty('--ink-digit', color);
+    digits.push(col);
+    return col;
+  });
+  node.replaceWith(...parts);
+  const face = (col, a, b, fraction) => {
+    col.dataset.a = a;
+    col.dataset.b = b;
+    col.style.setProperty('--shift', (a === b ? 0 : -1.2 * fraction) + 'em');
+  };
+  const time = tick => {
+    const seconds = Math.max(0, 600 - tick * 15);
+    return String(Math.floor(seconds / 60)).padStart(2, '0') + String(seconds % 60).padStart(2, '0');
+  };
+  const offset = stagger(55);
+  const duration = clock ? 5200 : 660 + (digits.length - 1) * 55;
+  tween(duration, p => {
+    if (clock) {
+      // Hold each quarter-minute briefly, then roll only the changed columns.
+      const t = 40 * p, k = Math.floor(t), a = time(k), b = time(k + 1);
+      digits.forEach((col, i) => face(col, a[i], b[i], smooth(clamp((t - k - .45) / .55, 0, 1))));
+    } else {
+      digits.forEach((col, i) => {
+        const u = clamp((p * duration - offset(col, i, digits.length)) / 660, 0, 1);
+        const t = +col.textContent + 10 - 4 * (1 - u) ** 2;
+        face(col, Math.floor(t) % 10, (Math.floor(t) + 1) % 10, t % 1);
+      });
+    }
+  }, () => {
+    parts[0].replaceWith(node);
+    parts.slice(1).forEach(part => part.remove());
+  }, delay, 'linear');
 }
 
 /* ---------- 16: a day of sun ---------- */
@@ -155,7 +229,7 @@ const Solar = (() => {
   }
   return {
     size() { k = clamp(scale * devicePixelRatio, .25, 2); cv.width = Math.round(W * k); cv.height = Math.round(H * k); paint(last); },
-    run() { cancelAnimationFrame(raf); if (calm.matches) return paint(1); const t0 = performance.now() + 700; paint(0); (function f(t) { const p = clamp((t - t0) / D, 0, 1); paint(p); if (p < 1) raf = requestAnimationFrame(f); })(performance.now()); },
+    run() { cancelAnimationFrame(raf); if (reduced) return paint(1); const t0 = performance.now() + 700; paint(0); (function f(t) { const p = clamp((t - t0) / D, 0, 1); paint(p); if (p < 1) raf = requestAnimationFrame(f); })(performance.now()); },
     stop() { cancelAnimationFrame(raf); }
   };
 })();
@@ -164,7 +238,7 @@ const Solar = (() => {
 const typed = $('#typed'), QUESTION = typed.textContent; let typeT = 0;
 function typeOut(run) {
   clearTimeout(typeT); const box = $('.ans');
-  if (!run || calm.matches) { typed.textContent = QUESTION; box.parentNode.classList.toggle('typed', !!run); return; }
+  if (!run || reduced) { typed.textContent = QUESTION; box.parentNode.classList.toggle('typed', !!run); return; }
   box.parentNode.classList.remove('typed'); typed.textContent = '\u00a0'; let n = 0;
   (function f() { typed.textContent = QUESTION.slice(0, ++n); typeT = setTimeout(n < QUESTION.length ? f : () => box.parentNode.classList.add('typed'), n < QUESTION.length ? 34 : 420); })();
 }
@@ -205,45 +279,96 @@ const Video = (() => {
 
 /* ---------- navigation ---------- */
 const hooks = {
-  's-uther': (s, p, enter) => { if (enter) countdown(s === 0); else if (s > 0 && p === 0) { cancelAnimationFrame(countRaf); count.textContent = '00:00'; } else if (s === 0) countdown(true); },
+  's-uther': s => {
+    if (s === 0) roll($('#count'), 900, true);
+    else $('#count').textContent = '00:00';
+  },
   's-solar': (s, p, enter) => { if (enter) Solar.run(); },
   's-aeo': (s, p, enter) => { if (s >= 2 && (enter || p < 2)) typeOut(true); else if (s < 2) typeOut(false); },
-  's-site': (s, p) => { if (s === 3 && p !== 3) countUp($('.tally .num'), 7, 1200); },
-  's-org': (s, p, enter) => { if (enter) countUp($('.tot b'), 24, 1500); },
+  's-site': s => { if (s === 3) roll($('.tally .num'), 100); },
+  's-trust': (s, p, enter) => { if (s >= 1 && (enter || !p)) roll($('.money'), 180); },
+  's-gap': s => { if (!s) roll($('.behind'), 900); },
+  's-org': (s, p, enter) => { if (enter) roll($('.tot b'), 150); },
   's-slop': (s, p, enter) => { if (enter) slides[8]._reset(); },
   's-suzy': (s, p, enter) => { if (s > 0) Video.leave(); if (enter && s === 0) Video.reset(); }
 };
 function applyStep(el, s, prev, enter) {
   const n = stepsOf(slides.indexOf(el));
   for (let i = 1; i <= Math.max(n, 5); i++) el.classList.toggle('s' + i, s >= i);
+  const bookend = el.matches('.s-title,.s-close');
+  const spacing = bookend ? 65 : 50;
   for (const r of $$('[data-r]', el)) {
+    const was = r.classList.contains('on');
     const a = +r.dataset.s || 0, z = r.dataset.until ? +r.dataset.until : 99;
-    r.classList.toggle('on', s >= a && s < z); r.classList.toggle('off', s >= z);
+    const show = s >= a && s < z;
+    r.classList.toggle('on', show);
+    r.classList.toggle('off', s >= z);
+    if (reduced || was === show) continue;
+    if (r.parentElement.closest('[data-r=scene]:not(.on)')) continue;
+    if (s && r.matches('.s-solo .col p')) continue; // Already folded into the agent cards.
+    const delay = show ? (enter ? 60 : 100) + spacing * Number(r.style.getPropertyValue('--i')) : 0;
+    const lines = r.matches('h2') ? $$(':scope > span', r) : [];
+    if (show && lines.length) lines.forEach((line, i) => reveal(line, true, delay + i * spacing, bookend));
+    else reveal(r, show, delay, bookend);
   }
   const key = [...el.classList].find(c => hooks[c]); if (key) hooks[key](s, prev, enter);
 }
-let enterT = 0, leaveT = 0;
-function go(i, s, dir, instant) {
+function go(i, s, dir) {
   i = clamp(i, 0, slides.length - 1); s = clamp(s, 0, stepsOf(i));
   const el = slides[i], prev = step, same = i === cur;
   if (same && s === step) return;
+  finishBuild();
   dir = dir || (i > cur || (same && s > step) ? 1 : -1);
   if (!same) {
     const old = slides[cur];
-    slides.forEach(x => { if (x !== old) { x.classList.remove('leaving'); if (x !== el) strip(x); } });
-    if (old) { if (old.contains($('#suzy'))) Video.leave(); if (old.classList.contains('s-solar')) Solar.stop(); old.style.setProperty('--dir', dir); old.classList.remove('active', 'entering'); old.classList.add('leaving'); clearTimeout(leaveT); leaveT = setTimeout(() => { old.classList.remove('leaving'); if (slides[cur] !== old) strip(old); }, 560); }
-    strip(el); cur = i; step = s;
-    void el.offsetWidth;
-    el.classList.remove('leaving'); el.classList.add('active', 'entering');
-    clearTimeout(enterT); enterT = setTimeout(() => el.classList.remove('entering'), 420);
-    setTone(el.dataset.tone, dir);
+    if (old) {
+      if (old.contains($('#suzy'))) Video.leave();
+      if (old.classList.contains('s-solar')) Solar.stop();
+      if (old.classList.contains('s-aeo')) typeOut(false);
+      old.classList.remove('active');
+      const hide = () => {
+        old.style.opacity = old.style.translate = '';
+        old.classList.remove('leaving');
+        strip(old);
+      };
+      if (reduced) hide();
+      else {
+        old.classList.add('leaving');
+        tween(280, p => {
+          old.style.translate = -dir * 44 * p + 'px';
+          old.style.opacity = 1 - p;
+        }, hide, 0, 'inQuad');
+      }
+    }
+    cur = i; step = s;
+    el.classList.add('active');
+    setTone(el.dataset.tone);
     applyStep(el, s, 0, true);
+    if (!reduced) tween(560, p => {
+      el.style.translate = dir * 38 * (1 - p) + 'px';
+      el.style.opacity = p;
+    }, () => { el.style.translate = el.style.opacity = ''; });
     preload(i + 1); preload(i + 2);
-  } else { step = s; el.classList.remove('entering'); applyStep(el, s, prev, false); }
-  Thread.go(threadFor(el, s), { dir, w: +el.dataset.tw || 7, pulse: el.dataset.pulse === '1' && !(el.classList.contains('s-close') && s > 1) });
+  } else { step = s; applyStep(el, s, prev, false); }
+  moveThread(el, s, dir);
   chrome(); if (location.hash !== '#slide-' + (i + 1)) history.replaceState(null, '', '#slide-' + (i + 1));
 }
-function strip(el) { el.classList.remove('active', 'entering', 's1', 's2', 's3', 's4', 's5', 'typed'); $$('.on,.off', el).forEach(r => { if (r.hasAttribute('data-r')) r.classList.remove('on', 'off'); }); }
+function moveThread(el, s, dir) {
+  Thread.go(threadFor(el, s), { dir, w: +el.dataset.tw || 7, pulse: el.dataset.pulse === '1' && !(el.classList.contains('s-close') && s > 1) });
+}
+calm.addEventListener('change', event => {
+  reduced = event.matches;
+  if (cur < 0) return;
+  const el = slides[cur];
+  moveThread(el, step, 1);
+  if (!reduced) return;
+  finishBuild();
+  setTone(el.dataset.tone);
+  if (el.classList.contains('s-solar')) Solar.run();
+  if (el.classList.contains('s-aeo')) typeOut(step >= 2);
+  chrome();
+});
+function strip(el) { el.classList.remove('active', 's1', 's2', 's3', 's4', 's5', 'typed'); $$('.on,.off', el).forEach(r => { if (r.hasAttribute('data-r')) r.classList.remove('on', 'off'); }); }
 // On the Suzy slide the first Next plays the clip, so a stage clicker is enough
 const next = () => Video.fresh() ? Video.toggle() : step < stepsOf(cur) ? go(cur, step + 1, 1) : cur < slides.length - 1 && go(cur + 1, 0, 1);
 const back = () => step > 0 ? go(cur, step - 1, -1) : cur > 0 && go(cur - 1, stepsOf(cur - 1), -1);
@@ -252,11 +377,28 @@ function preload(i) { if (slides[i]) $$('img', slides[i]).forEach(m => m.decode 
 
 /* ---------- counter, notes, overview ---------- */
 const PLATES = { 's-shop': 'plate-l', 's-flow': 'plate-l', 's-site': 'plate-l plate-r', 's-slop': 'plate-l plate-r', 's-suzy': '', 's-brief': 'plate-l', 's-aeo': '' };
+let advance;
+$('#bar i').style.transform = 'scaleX(0)';
 function chrome() {
   const el = slides[cur], n = cur + 1, c = $('#chrome');
   $('#num').textContent = n + ' / ' + slides.length;
-  $('#pips').innerHTML = Array.from({ length: stepsOf(cur) }, (_, i) => `<i class="${i < step ? 'd' : ''}"></i>`).join('');
-  $('#bar i').style.transform = `scaleX(${(n - 1 + (step + 1) / (stepsOf(cur) + 1)) / slides.length})`;
+  const pips = $('#pips');
+  if (pips.dataset.slide !== String(n)) {
+    pips.dataset.slide = n;
+    pips.innerHTML = '<i></i>'.repeat(stepsOf(cur));
+  }
+  $$('i', pips).forEach((dot, i) => {
+    if (dot.classList.contains('d') === (i < step)) return;
+    dot.classList.toggle('d', i < step);
+    if (!reduced) tween(340, p => {
+      dot.style.scale = .72 + .28 * p;
+      dot.style.setProperty('--fill', i < step ? p : 1 - p);
+    }, () => { dot.style.scale = ''; dot.style.removeProperty('--fill'); });
+  });
+  const bar = $('#bar i'), target = (n - 1 + (step + 1) / (stepsOf(cur) + 1)) / slides.length;
+  advance?.cancel();
+  if (reduced) bar.style.transform = `scaleX(${target})`;
+  else advance = animate(bar, { scaleX: target, duration: 560, ease: settle });
   const sec = n >= 4 && n <= 8 ? 0 : n <= 10 && n > 8 ? 1 : n >= 11 && n <= 17 ? 2 : -1, k = $('#kinds');
   k.classList.toggle('show', sec >= 0 && !(n === 4 && step === 0)); if (sec >= 0) $$('li', k).forEach((l, i) => l.classList.toggle('cur', i === sec));
   const key = Object.keys(PLATES).find(x => el.classList.contains(x));
@@ -280,7 +422,7 @@ function renderNotes() {
     })); b.scrollTop = 0;
   }
   $$('mark', b).forEach(m => m.classList.toggle('did', (+m.dataset.n || 1) <= step));
-  if (step) { const m = $(`mark[data-n="${step}"]`, b); if (m) b.scrollTo({ top: m.offsetTop - b.offsetTop - 90, behavior: calm.matches ? 'auto' : 'smooth' }); }
+  if (step) { const m = $(`mark[data-n="${step}"]`, b); if (m) b.scrollTo({ top: m.offsetTop - b.offsetTop - 90, behavior: reduced ? 'auto' : 'smooth' }); }
   $('#n-next').textContent = cur + 1 < slides.length ? 'Up next: ' + slides[cur + 1].dataset.title : 'Last slide';
 }
 const grid = $('#grid'); let gridFrom = null;
