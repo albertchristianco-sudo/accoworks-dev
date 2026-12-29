@@ -12,6 +12,12 @@ let cur = -1, step = 0, scale = 1;
 const stepsOf = i => +slides[i].dataset.steps || 0;
 
 /* ---------- built-up markup ---------- */
+// Department cards enter by row, with each column starting two beats later.
+$$('.s-solo .col p').forEach(card => {
+  const column = Number(card.parentElement.style.getPropertyValue('--c'));
+  const row = Number(card.style.getPropertyValue('--n'));
+  card.style.setProperty('--i', 4 + column * 2 + row);
+});
 $('.roll').innerHTML = '<i></i>'.repeat(16);
 { // January 2027 starts on a Friday
   let h = '<i></i>'.repeat(5);
@@ -151,8 +157,8 @@ function reveal(r, show, delay, bookend) {
   }, delay, show ? settle : 'inQuad');
 }
 
-/* The real text reserves each final glyph's width and remains readable by AT.
-   Only the two visible faces of each digit move, even on the clock. */
+/* Expose one continuous value while the decorative columns reserve the
+   final glyph widths. Restore the original text node on finish or skip. */
 function roll(el, delay, clock = false) {
   const node = el.firstChild;
   if (clock) node.data = '00:00';
@@ -167,7 +173,13 @@ function roll(el, delay, clock = false) {
     digits.push(col);
     return col;
   });
-  node.replaceWith(...parts);
+  const value = document.createElement('span');
+  value.className = 'metric-value';
+  value.textContent = node.data;
+  const faces = document.createElement('span');
+  faces.setAttribute('aria-hidden', 'true');
+  faces.append(...parts);
+  node.replaceWith(value, faces);
   const face = (col, a, b, fraction) => {
     col.dataset.a = a;
     col.dataset.b = b;
@@ -183,7 +195,11 @@ function roll(el, delay, clock = false) {
     if (clock) {
       // Hold each quarter-minute briefly, then roll only the changed columns.
       const t = 40 * p, k = Math.floor(t), a = time(k), b = time(k + 1);
-      digits.forEach((col, i) => face(col, a[i], b[i], smooth(clamp((t - k - .45) / .55, 0, 1))));
+      const fraction = smooth(clamp((t - k - .45) / .55, 0, 1));
+      digits.forEach((col, i) => face(col, a[i], b[i], fraction));
+      const visible = fraction < .5 ? a : b;
+      const label = visible.slice(0, 2) + ':' + visible.slice(2);
+      if (value.textContent !== label) value.textContent = label;
     } else {
       digits.forEach((col, i) => {
         const u = clamp((p * duration - offset(col, i, digits.length)) / 660, 0, 1);
@@ -192,8 +208,8 @@ function roll(el, delay, clock = false) {
       });
     }
   }, () => {
-    parts[0].replaceWith(node);
-    parts.slice(1).forEach(part => part.remove());
+    value.replaceWith(node);
+    faces.remove();
   }, delay, 'linear');
 }
 
@@ -302,7 +318,6 @@ function applyStep(el, s, prev, enter) {
     const a = +r.dataset.s || 0, z = r.dataset.until ? +r.dataset.until : 99;
     const show = s >= a && s < z;
     r.classList.toggle('on', show);
-    r.classList.toggle('off', s >= z);
     if (reduced || was === show) continue;
     if (r.parentElement.closest('[data-r=scene]:not(.on)')) continue;
     if (s && r.matches('.s-solo .col p')) continue; // Already folded into the agent cards.
@@ -324,11 +339,12 @@ function go(i, s, dir) {
     if (old) {
       if (old.contains($('#suzy'))) Video.leave();
       if (old.classList.contains('s-solar')) Solar.stop();
-      if (old.classList.contains('s-aeo')) typeOut(false);
+      if (old.classList.contains('s-aeo')) clearTimeout(typeT);
       old.classList.remove('active');
       const hide = () => {
         old.style.opacity = old.style.translate = '';
         old.classList.remove('leaving');
+        if (old.classList.contains('s-aeo')) typeOut(false);
         strip(old);
       };
       if (reduced) hide();
@@ -368,7 +384,10 @@ calm.addEventListener('change', event => {
   if (el.classList.contains('s-aeo')) typeOut(step >= 2);
   chrome();
 });
-function strip(el) { el.classList.remove('active', 's1', 's2', 's3', 's4', 's5', 'typed'); $$('.on,.off', el).forEach(r => { if (r.hasAttribute('data-r')) r.classList.remove('on', 'off'); }); }
+function strip(el) {
+  el.classList.remove('active', 's1', 's2', 's3', 's4', 's5', 'typed');
+  $$('[data-r].on', el).forEach(r => r.classList.remove('on'));
+}
 // On the Suzy slide the first Next plays the clip, so a stage clicker is enough
 const next = () => Video.fresh() ? Video.toggle() : step < stepsOf(cur) ? go(cur, step + 1, 1) : cur < slides.length - 1 && go(cur + 1, 0, 1);
 const back = () => step > 0 ? go(cur, step - 1, -1) : cur > 0 && go(cur - 1, stepsOf(cur - 1), -1);
