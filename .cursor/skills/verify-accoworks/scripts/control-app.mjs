@@ -71,8 +71,9 @@ Commands
         subtero-deck   unlisted /subtero-banilad/ slide deck: cue, keys, progress bar, arrows,
                        tap (mobile), #13 deep link. Its Google Fonts requests are aborted
                        and listed under "blocked" but do not fail the drive.
-        rotary-deck    unlisted /rotary-talk/ deck: keys, Next/Previous, help dialog, #5 deep
-                       link; on mobile real touch swipes (left/right step, vertical/edge do not)
+        rotary-deck    unlisted /rotary-talk/ deck: click builds, Next/Previous, speaker notes,
+                       slide overview, deep links, images, Suzy clip, then with motion on the
+                       rolling numbers and exits; on mobile also real touch swipes
         forge          /ravenloft-forge/ solo builder (Class -> Fighter -> Review, no API), then the
                        Barovia party roster and a play sheet with GET /api/forge/* answered from
                        scripts/fixtures/api-stubs.mjs; writes are refused and must be zero
@@ -914,77 +915,201 @@ const DRIVES = {
   async 'rotary-deck'({ b, step, snap }) {
     const { page, go } = b;
     const route = '/rotary-talk/';
-    const state = () => page.evaluate(() => ({
-      hash: location.hash, counter: document.getElementById('counter').textContent.trim(),
-      active: [...document.querySelectorAll('.slide')].findIndex((s) => s.classList.contains('is-active')) + 1,
-      helpOpen: !document.getElementById('help').hidden,
-    }));
-    await step('open-deck', `Open ${route}`, 'noindex,nofollow; 26 slides; slide 1 active, counter "1 / 26"', async () => {
-      await go(route);
+    const phone = b.viewport === 'mobile';
+    // `at` is "<slide>/<build>": the slide from the visible counter, the build from the lit dots beside it.
+    const state = () => page.evaluate(() => {
+      const num = document.querySelector('#num')?.textContent.trim() ?? '';
+      const active = [...document.querySelectorAll('.slide')].flatMap((s, i) => (s.classList.contains('active') ? [i + 1] : []));
+      const builds = document.querySelectorAll('#pips .d').length;
+      return { num, at: `${parseInt(num, 10)}/${builds}`, active, url: location.href, hash: location.hash, title: document.title };
+    });
+    // The deck starts once its fonts are ready, so wait for the first active slide after a load.
+    const open = async (hash = '') => {
+      await go('about:blank');
+      await go(route + hash);
+      await page.locator('.slide.active').waitFor({ state: 'attached', timeout: 5000 });
+    };
+    const press = async (...keys) => { for (const k of keys) await page.keyboard.press(k); return state(); };
+
+    await step('open-deck', `Open ${route}`, 'noindex; 22 slides; only slide 1 active, counter "1 / 22", no build shown', async () => {
+      await open();
       const robots = await page.locator('meta[name="robots"]').getAttribute('content');
       const slides = await page.locator('.slide').count();
       const s = await state();
-      return assert(/noindex/.test(robots) && slides === 26 && s.active === 1 && s.counter === '1 / 26', { robots, slides, ...s });
+      return assert(/noindex/.test(robots) && slides === 22 && s.num === '1 / 22' && s.at === '1/0' && s.active.join() === '1', { robots, slides, ...s });
     });
     await snap('rotary-deck-title');
-    await step('keys', 'Press ArrowRight, then End, then Home', 'Slide 2 with hash #2; then 26 / 26; then 1 / 26', async () => {
-      await page.keyboard.press('ArrowRight');
-      const a = await state();
-      await page.keyboard.press('End');
-      const e = await state();
-      await page.keyboard.press('Home');
-      const h = await state();
-      return assert(a.counter === '2 / 26' && a.hash === '#2' && e.counter === '26 / 26' && h.counter === '1 / 26', { afterRight: a, afterEnd: e.counter, afterHome: h.counter });
+    await step('keys', 'Press ArrowRight twice, ArrowLeft, End, Home', 'Build 1 of slide 1, then slide 2, back to slide 1 with its build shown, slide 22, slide 1', async () => {
+      const build = await press('ArrowRight');
+      const slide = await press('ArrowRight');
+      const back = await press('ArrowLeft');
+      const end = await press('End');
+      const home = await press('Home');
+      return assert(build.at === '1/1' && slide.at === '2/0' && slide.hash === '#slide-2' && back.at === '1/1' && end.num === '22 / 22' && home.at === '1/0',
+        { build: build.at, slide: slide.at, hash: slide.hash, back: back.at, end: end.num, home: home.at });
     });
-    await step('buttons', 'Click "Next slide", then "Previous slide"', '2 / 26, then 1 / 26', async () => {
-      await page.getByRole('button', { name: 'Next slide' }).click();
+    await step('buttons', phone ? 'Tap Next, then Back, under the slide' : 'Click the Next, then Previous, screen edge', 'Build 1 of slide 1, then no build', async () => {
+      const button = (name) => (phone ? page.locator('#folio') : page.locator('#stage')).getByRole('button', { name, exact: true });
+      await button('Next').click();
       const n = await state();
-      await page.getByRole('button', { name: 'Previous slide' }).click();
+      await button(phone ? 'Back' : 'Previous').click();
       const p = await state();
-      return assert(n.counter === '2 / 26' && p.counter === '1 / 26', { afterNext: n.counter, afterPrev: p.counter });
+      return assert(n.at === '1/1' && p.at === '1/0', { afterNext: n.at, afterBack: p.at });
     });
-    await step('help', 'Click "Keyboard help", then press Escape', 'The help dialog opens, then closes', async () => {
-      await page.getByRole('button', { name: 'Keyboard help' }).click();
-      const open = (await state()).helpOpen && await page.getByRole('dialog').isVisible();
-      await page.keyboard.press('Escape');
-      const closed = !(await state()).helpOpen;
-      return assert(open && closed, { open, closed });
+    await step('notes', 'Press N, step once, then press Escape', 'Speaker notes open with the script, mark the "Press next" cue as done, then close', async () => {
+      const notes = () => page.evaluate(() => {
+        const n = document.querySelector('#notes');
+        return { open: document.body.classList.contains('notes') && !n.inert, title: n.querySelector('#n-title').textContent, paragraphs: n.querySelectorAll('#n-body p').length, done: n.querySelectorAll('mark.did').length };
+      });
+      await press('n');
+      const opened = await notes();
+      await press('ArrowRight');
+      const stepped = await notes();
+      await press('Escape');
+      const closed = await notes();
+      await press('Home');
+      return assert(opened.open && opened.title && opened.paragraphs > 0 && stepped.done > opened.done && !closed.open, { opened, stepped, closed: !closed.open });
     });
-    await step('deep-link', `Open ${route}#5`, 'Slide 5 active, counter "5 / 26"', async () => {
-      await go(`${route}#5`);
+    await step('overview', 'Press G, then pick slide 7; press G again, then Escape', '"All slides" shows 22 loaded thumbnails; the pick opens slide 7; Escape closes it in place', async () => {
+      const dialog = page.getByRole('dialog', { name: 'All slides' });
+      await press('g');
+      const tiles = dialog.getByRole('button');
+      const count = await tiles.count();
+      for (let i = 0; i < count; i += 1) await tiles.nth(i).scrollIntoViewIfNeeded(); // thumbnails are lazy
+      await page.waitForFunction(() => [...document.querySelectorAll('#grid img')].every((i) => i.complete), null, { timeout: 5000 });
+      const broken = await page.evaluate(() => [...document.querySelectorAll('#grid img')].filter((i) => !i.naturalWidth).map((i) => i.getAttribute('src')));
+      await snap('rotary-deck-overview');
+      await dialog.getByRole('button', { name: /^7\. / }).click();
+      const picked = await state();
+      const hidden = !(await dialog.isVisible());
+      await press('g');
+      const reopened = await dialog.isVisible();
+      await press('Escape');
       const s = await state();
-      return assert(s.active === 5 && s.counter === '5 / 26', s);
+      return assert(count === 22 && !broken.length && picked.num === '7 / 22' && hidden && reopened && !(await dialog.isVisible()) && s.num === '7 / 22', { count, broken, picked: picked.at, hidden, reopened, after: s.at });
     });
-    await snap('rotary-deck-slide5');
-    if (b.viewport === 'mobile') {
-      // Real touch input through CDP, so deck.js gets touchstart/touchmove/touchend (62988a3).
+    await snap('rotary-deck-proof-screens');
+    await step('deep-link', `Open ${route}#slide-8, #slide-8/1 and #5`, 'Slide 8 with all 3 builds, slide 8 at build 1, slide 5', async () => {
+      await open('#slide-8');
+      const full = await state();
+      await snap('rotary-deck-slide8');
+      await open('#slide-8/1');
+      const one = await state();
+      await open('#5');
+      const short = await state();
+      return assert(full.at === '8/3' && one.at === '8/1' && short.num === '5 / 22', { full: full.at, one: one.at, short: short.at });
+    });
+    await step('images', 'Check every image in the slides', 'All images load', async () => {
+      const images = await page.evaluate(() => Promise.all([...document.querySelectorAll('.slide img')].map(async (i) => {
+        await i.decode().catch(() => {});
+        return { src: i.getAttribute('src'), ok: i.naturalWidth > 0 };
+      })));
+      const broken = images.filter((i) => !i.ok);
+      return assert(images.length > 0 && !broken.length, { count: images.length, broken });
+    });
+    await step('video', 'On slide 10 press Space, then Space again', 'The local Suzy clip plays, then pauses, and the slide does not change', async () => {
+      await open('#slide-10');
+      const clip = () => page.evaluate(() => { const v = document.querySelector('#suzy'); return { paused: v.paused, t: v.currentTime }; });
+      await press(' ');
+      await page.waitForFunction(() => document.querySelector('#suzy').currentTime > 0.2, null, { timeout: 8000 });
+      const playing = await clip();
+      await press(' ');
+      const paused = await clip();
+      const s = await state();
+      return assert(!playing.paused && paused.paused && s.at === '10/0', { playing, paused, at: s.at });
+    });
+    if (phone) {
+      // Real touch input through CDP, so deck.js gets touchstart/touchend.
       const cdp = await b.context.newCDPSession(page);
       const swipe = async (x0, y0, x1, y1) => {
         const pt = (x, y) => [{ x, y, id: 1 }];
         await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: pt(x0, y0) });
-        for (let i = 1; i <= 6; i += 1) {
-          await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: pt(x0 + ((x1 - x0) * i) / 6, y0 + ((y1 - y0) * i) / 6) });
-        }
+        for (let i = 1; i <= 6; i += 1) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: pt(x0 + ((x1 - x0) * i) / 6, y0 + ((y1 - y0) * i) / 6) });
         await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-        await page.waitForTimeout(500);
+        await page.waitForTimeout(300);
+        return state();
       };
       const { width, height } = page.viewportSize();
       const y = Math.round(height * 0.45);
-      await step('swipe', 'Swipe left, then right, across the middle of the slide (touch)', '6 / 26, then back to 5 / 26', async () => {
-        await swipe(Math.round(width * 0.8), y, Math.round(width * 0.2), y);
-        const l = await state();
-        await swipe(Math.round(width * 0.2), y, Math.round(width * 0.8), y);
-        const r = await state();
-        return assert(l.counter === '6 / 26' && r.counter === '5 / 26', { afterLeft: l.counter, afterRight: r.counter });
+      await step('swipe', 'From slide 5, swipe up, then left (touch)', 'Up changes nothing, left goes forward one step', async () => {
+        await open('#slide-5/0');
+        const up = await swipe(width * 0.5, height * 0.7, width * 0.5, height * 0.3);
+        const left = await swipe(width * 0.8, y, width * 0.2, y);
+        return assert(up.at === '5/0' && left.at === '5/1', { up: up.at, left: left.at });
       });
-      await step('no-swipe', 'Swipe vertically, then sideways from the screen edge (touch)', 'Neither changes the slide (stays 5 / 26)', async () => {
-        await swipe(Math.round(width * 0.5), Math.round(height * 0.7), Math.round(width * 0.5), Math.round(height * 0.3));
-        const v = await state();
-        await swipe(8, y, Math.round(width * 0.7), y);
-        const e = await state();
-        return assert(v.counter === '5 / 26' && e.counter === '5 / 26', { afterVertical: v.counter, afterEdge: e.counter });
+      // Known app bug since 0688d90 (see rotary-deck.md): Chrome's back gesture also fires and leaves the deck.
+      await step('swipe-back', 'From slide 5 build 1, swipe right (touch)', 'Goes back one step and stays on the deck', async () => {
+        await open('#slide-5/1');
+        const s = await swipe(width * 0.2, y, width * 0.8, y);
+        return assert(new URL(s.url).pathname === route && s.at === '5/0', s);
       });
     }
+
+    // Anime.js motion (095a2b0). Everything above ran with reduced motion.
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    // [name, element, hash before the roll, text at rest]. ArrowRight then starts the roll.
+    const METRICS = [
+      ['ticket clock', '#count', '#slide-12/1', '00:00'],
+      ['issues fixed', '.tally .num', '#slide-8/2', '7'],
+      ['card limit', '.money', '#slide-14/0', null],
+      ['steps behind', '.behind', '#slide-17/1', null],
+      ['agents', '.tot b', '#slide-19/1', '24'],
+    ];
+    await step('metrics-roll', 'With motion on, step into each of the five rolling numbers', 'Digits roll with one screen-reader value, then the original text is back with no roll markup left', async () => {
+      const results = [];
+      for (const [name, sel, hash, rest] of METRICS) {
+        await open(hash);
+        const before = rest ?? (await page.locator(sel).textContent());
+        await page.keyboard.press('ArrowRight');
+        const rolled = await page.waitForFunction((q) => {
+          const el = document.querySelector(q);
+          const digits = el.querySelectorAll('.digit').length;
+          return digits && el.querySelectorAll('.metric-value').length === 1 && el.querySelector('[aria-hidden="true"] .digit') ? digits : 0;
+        }, sel, { timeout: 3000 }).then((h) => h.jsonValue(), () => 0);
+        if (name === 'ticket clock') { await page.waitForTimeout(2500); await snap('rotary-deck-clock-rolling'); }
+        await page.waitForFunction((q) => !document.querySelector(q).querySelector('.digit, .metric-value'), sel, { timeout: 9000 }).catch(() => {});
+        const end = await page.locator(sel).evaluate((el) => ({ text: el.textContent, leftovers: el.querySelectorAll('.digit, .metric-value').length }));
+        results.push({ name, digits: rolled, before, end: end.text, ok: rolled > 0 && end.text === before && end.leftovers === 0 });
+      }
+      return assert(results.every((r) => r.ok), results);
+    });
+    await step('exit-visible', 'With motion on, leave the Suzy clip (slide 10) and the CrossFit answer (slide 21, build 2 back to 1)', 'Each stays visible with its content while it fades, then is hidden', async () => {
+      const watch = async (hash, sel, key) => {
+        await open(hash);
+        await page.waitForTimeout(2600); // entrance and typed question finish
+        await page.evaluate((q) => {
+          const el = document.querySelector(q);
+          const frames = [];
+          window.__exit = frames;
+          const read = () => {
+            const c = getComputedStyle(el);
+            if (el.classList.contains('exiting')) frames.push({ visible: c.visibility === 'visible', opacity: +c.opacity, text: el.textContent.trim() });
+            requestAnimationFrame(read);
+          };
+          read();
+        }, sel);
+        const text = await page.locator(sel).evaluate((el) => el.textContent.trim());
+        if (sel === '#vbox') await page.evaluate(() => document.querySelector('#suzy').dispatchEvent(new Event('play'))); // a played clip: Next then moves on
+        await page.keyboard.press(key);
+        await page.waitForTimeout(700);
+        return page.locator(sel).evaluate((el, was) => {
+          const f = window.__exit;
+          const c = getComputedStyle(el);
+          return { frames: f.length, allVisible: f.every((x) => x.visible), sameText: f.every((x) => x.text === was), faded: f.some((x) => x.opacity > 0 && x.opacity < 1), hiddenAfter: c.visibility === 'hidden' || +c.opacity === 0 };
+        }, text);
+      };
+      const suzy = await watch('#slide-10', '#vbox', 'ArrowRight');
+      const answer = await watch('#slide-21/2', '.ans', 'ArrowLeft');
+      return assert([suzy, answer].every((r) => r.frames > 1 && r.allVisible && r.sameText && r.faded && r.hiddenAfter), { suzy, answer });
+    });
+    await step('skip-ahead', 'With motion on, press ArrowRight 12 times without waiting', 'Interrupted builds settle: one active slide, nothing left animating', async () => {
+      await open();
+      await press(...Array(12).fill('ArrowRight'));
+      await page.waitForTimeout(1500);
+      const s = await state();
+      const residue = await page.evaluate(() => document.querySelectorAll('.slide.leaving, .exiting').length);
+      return assert(s.active.length === 1 && s.num === `${s.active[0]} / 22` && s.active[0] > 4 && residue === 0, { at: s.at, active: s.active, residue });
+    });
   },
 
   async forge({ b, step, snap }) {

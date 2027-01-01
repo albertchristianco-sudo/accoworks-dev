@@ -70,7 +70,8 @@ For anything the drives do not script, write a one-off playwright-core script th
   - Stubs only at the Pages Function boundary (`/api/coaching`, `/api/reactions`, `/api/forge/*`), which is where production talks to Resend, KV and D1.
 - `blocked` must be `[]`. A non-empty list means the page tried to leave localhost, and the drive or shot marks itself failed. One exception: `subtero-deck` loads Google Fonts on purpose, so `EXPECTED_BLOCKED` in `control-app.mjs` lets the drive pass with that aborted request listed. The drive's `unexpectedBlocked` must still be `[]`, and `shot /subtero-banilad/` still reports `ok: false`.
 - Under `--dry-run`, check the JSON rather than trusting the flag (the `dry-run` step asserts it too). `coaching-form`: `captured` and `apiRequests` are both empty. `post-like`: exactly one stubbed `GET /api/reactions` in `captured` and `apiRequests`, and no POST, because the page loads the count on open.
-- Expected noise: post pages (and home, after clicking through to a post) log one `404 /api/reactions?slug=...` in `httpErrors` and `consoleErrors`, because preview has no Functions. `rotary-deck` logs `404 /rotary-talk/assets/img/warehouse-gate.jpg` (once per load of slides 5-7): only `father-shop.jpg` is committed under `public/rotary-talk/assets/img/`, and the deck keeps its labeled placeholder for a missing photo. Any other 404 is a real finding.
+- Expected noise: post pages (and home, after clicking through to a post) log one `404 /api/reactions?slug=...` in `httpErrors` and `consoleErrors`, because preview has no Functions. Any other 404 is a real finding.
+- Known app bug: `drive rotary-deck --viewport mobile` exits 1 on `swipe-back` only (a right swipe leaves the deck; see `rotary-deck.md`). Any other failed step there is new.
 
 ## Cleanup
 
